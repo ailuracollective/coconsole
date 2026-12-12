@@ -6,23 +6,28 @@ Accepted. See [Accepted baseline](README.md#accepted-baseline).
 
 ## Context
 
-Illustrative resource targets were discussed before comparable measurements existed.
+Illustrative resource targets were discussed before comparable measurements
+existed.
 
 ## Decision
 
-Relative and absolute performance budgets established after benchmarks; CI regression checks with measured tolerances.
+Relative and absolute performance budgets established after benchmarks; CI
+regression checks with measured tolerances.
 
 ## Rationale
 
-Equivalent workloads and reproducible measurements establish a defensible absolute and relative budget.
+Equivalent workloads and reproducible measurements establish a defensible
+absolute and relative budget.
 
 ## Alternatives
 
-The earlier example targets of 1/2 MB binary size, 5 ms startup and 5 MB RAM were illustrative, not accepted limits.
+The earlier example targets of 1/2 MB binary size, 5 ms startup and 5 MB RAM
+were illustrative, not accepted limits.
 
 ## Consequences
 
-Do not announce numeric limits or CI thresholds until measurements and variability justify them.
+Do not announce numeric limits or CI thresholds until measurements and
+variability justify them.
 
 ## References
 
@@ -31,4 +36,6 @@ Do not announce numeric limits or CI thresholds until measurements and variabili
 
 ## Evidence
 
-- Implementation evidence: pending; see [POC-10: benchmarks](../specifications/open-evidence.md#poc-10); [POC-11: features and portability](../specifications/open-evidence.md#poc-11).
+- Implementation evidence: pending; see
+  [POC-10: benchmarks](../specifications/open-evidence.md#poc-10);
+  [POC-11: features and portability](../specifications/open-evidence.md#poc-11).

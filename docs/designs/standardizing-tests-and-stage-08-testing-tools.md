@@ -415,7 +415,7 @@ this draft.
   favor of two support homes per crate plus a mechanical checker; revisit
   only if per-crate copies demonstrably drift past the checker.
 
-### Alternative E: Support modules generated from one template, drift-checked in CI
+### Alternative E: Templated support modules, drift-checked in CI
 
 * **Pros**: One authoritative source without a compiled dependency; the
   suite is one because its source is one.

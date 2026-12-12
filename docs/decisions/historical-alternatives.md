@@ -1,7 +1,9 @@
 # Historical alternatives
 
-The original [rejected and superseded options](../../references/decisions.md#superseded-decisions-and-rejected-options)
-and [research chronology](../../references/research.md#evolution-and-rejected-alternatives)
+The original
+[rejected and superseded options](../../references/decisions.md#superseded-decisions-and-rejected-options)
+and
+[research chronology](../../references/research.md#evolution-and-rejected-alternatives)
 remain intact. This page maps them to their replacements or governing decisions,
 not to new numbered ADRs. Earlier ideas without recorded approval are not
 retroactively labeled Accepted or Superseded ADRs.

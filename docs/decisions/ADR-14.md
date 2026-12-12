@@ -6,23 +6,28 @@ Accepted. See [Accepted baseline](README.md#accepted-baseline).
 
 ## Context
 
-Commands, hooks and long-lived consumers need shutdown semantics consistent with Rust.
+Commands, hooks and long-lived consumers need shutdown semantics consistent with
+Rust.
 
 ## Decision
 
-Cooperative cancellation and RAII. Panics retain natural Rust behavior; do not turn them into business errors.
+Cooperative cancellation and RAII. Panics retain natural Rust behavior; do not
+turn them into business errors.
 
 ## Rationale
 
-Cooperative cancellation and RAII let consumers define safe interruption boundaries without promising arbitrary preemption.
+Cooperative cancellation and RAII let consumers define safe interruption
+boundaries without promising arbitrary preemption.
 
 ## Alternatives
 
-Forced interruption of blocking work and converting panics into ordinary business errors are outside the contract.
+Forced interruption of blocking work and converting panics into ordinary
+business errors are outside the contract.
 
 ## Consequences
 
-Do not promise cleanup hooks after abrupt termination; validate portable behavior before making platform guarantees.
+Do not promise cleanup hooks after abrupt termination; validate portable
+behavior before making platform guarantees.
 
 ## References
 
@@ -31,4 +36,6 @@ Do not promise cleanup hooks after abrupt termination; validate portable behavio
 
 ## Evidence
 
-- Implementation evidence: pending; see [POC-03: execution modes](../specifications/open-evidence.md#poc-03); [POC-04: hooks and finalization](../specifications/open-evidence.md#poc-04).
+- Implementation evidence: pending; see
+  [POC-03: execution modes](../specifications/open-evidence.md#poc-03);
+  [POC-04: hooks and finalization](../specifications/open-evidence.md#poc-04).

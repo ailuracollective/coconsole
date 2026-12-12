@@ -11,9 +11,12 @@ Validate approved behavior before committing to production implementations.
 
 ## Dependencies and constraints
 
-00.02, 00.04, 00.05, 00.07; POCs run independently. Keep prototypes isolated; do not automatically promote experimental code to production.
+00.02, 00.04, 00.05, 00.07; POCs run independently. Keep prototypes isolated; do
+not automatically promote experimental code to production.
 
-See [approved decisions](../references/decisions.md) and [master plan](README.md). Dependency notes are planning guidance, not existing GitHub issue links.
+See [approved decisions](../references/decisions.md) and
+[master plan](README.md). Dependency notes are planning guidance, not existing
+GitHub issue links.
 
 ## Substages
 
@@ -65,6 +68,9 @@ residuals named there are tracked per POC in the
 
 ## Completion gate
 
-Evidence for fundamental contracts and justified technology choices; unresolved risks explicitly recorded.
+Evidence for fundamental contracts and justified technology choices; unresolved
+risks explicitly recorded.
 
-All relevant tests, documentation, dependency checks, portability and performance evidence must accompany the work. See [work management](work-management.md).
+All relevant tests, documentation, dependency checks, portability and
+performance evidence must accompany the work. See
+[work management](work-management.md).

@@ -50,9 +50,10 @@ let commands = coconsole::Commands::compose(console::register)?;
 let status = coconsole::Application::new("app").commands(commands)?.run();
 ```
 
-Groups use ordinary Rust composition functions. There is no discovery or
-second registration syntax. For a named command, `#[command(name = "deploy",
-aliases = ["ship"])]` declares the explicit spelling and alias. To reuse the command under a different name, declare
+Groups use ordinary Rust composition functions. There is no discovery or second
+registration syntax. For a named command,
+`#[command(name = "deploy", aliases = ["ship"])]` declares the explicit spelling
+and alias. To reuse the command under a different name, declare
 `#[command(reuse = deploy_project, name = "release")] struct Release;` in
 `console.rs` and call `commands.register(Release::COMMAND)`. The same registry
 uses `release` instead of `deploy`; `ship` remains an alias. The suppressed
@@ -60,9 +61,9 @@ spellings are not implicit aliases.
 
 ## Grouped arguments and flags (supported)
 
-This is the build handler shape used by nested commands:
-`#[derive(Args)]` and `#[args]` are used together; short flags are opt-in and require
-a single ASCII letter or digit, written as a character literal.
+This is the build handler shape used by nested commands: `#[derive(Args)]` and
+`#[args]` are used together; short flags are opt-in and require a single ASCII
+letter or digit, written as a character literal.
 
 ```rust
 use coconsole::{Args, command};
@@ -88,14 +89,14 @@ handler above prints `linux:release` and exits 0.
 ## Defaults and services (future)
 
 `#[flag(default = 4)]` on a value flag declares its default literal: omission
-binds the parsed default, and an explicit value overrides it. `Option<T>`
-value flags are optional and bind `None` when omitted. Flag relations are
-declared with `#[flag(conflicts = ["format"], requires = ["target"])]` and
-validated before the handler runs. `b` does not alias `build`
-without an explicit command or group alias (`group_with_aliases` for manual
-registration). Bare `#[flag(short)]` is not supported; an explicit
-character is required, as shown above. Service declarations and injection below illustrate
-the target design only.
+binds the parsed default, and an explicit value overrides it. `Option<T>` value
+flags are optional and bind `None` when omitted. Flag relations are declared
+with `#[flag(conflicts = ["format"], requires = ["target"])]` and validated
+before the handler runs. `b` does not alias `build` without an explicit command
+or group alias (`group_with_aliases` for manual registration). Bare
+`#[flag(short)]` is not supported; an explicit character is required, as shown
+above. Service declarations and injection below illustrate the target design
+only.
 
 ```rust
 #[singleton]
@@ -109,7 +110,9 @@ async fn migrate(database: Arc<Database>) -> Result<()> {
 }
 ```
 
-Services are explicitly composed by generated descriptors (illustrative: services.register(database::SERVICE)). No manual factories. A sync command cannot request the async database constructor, directly or transitively.
+Services are explicitly composed by generated descriptors (illustrative:
+services.register(database::SERVICE)). No manual factories. A sync command
+cannot request the async database constructor, directly or transitively.
 
 ## Trait-based service consumption (future)
 
@@ -124,7 +127,8 @@ fn save(#[arg] content: String, storage: Arc<dyn Storage>) -> Result<()> {
 }
 ```
 
-The exact declarative binding syntax is an open limitation. A singleton is not silently cloned into an owned service.
+The exact declarative binding syntax is an open limitation. A singleton is not
+silently cloned into an owned service.
 
 ## Structured returns (future)
 
@@ -141,7 +145,9 @@ fn status(project: ProjectService) -> Result<Status> {
 }
 ```
 
-myapp status --json should emit direct data on stdout, e.g. {"running":true,"version":"0.1.0"}. No success envelope. A structured error is emitted on stderr with a nonzero exit status.
+myapp status --json should emit direct data on stdout, e.g.
+{"running":true,"version":"0.1.0"}. No success envelope. A structured error is
+emitted on stderr with a nonzero exit status.
 
 ## Configuration and automation (future)
 
@@ -153,13 +159,22 @@ fn configure(#[flag] timeout: u64, store: ConfigStore<AppConfig>) -> Result<()> 
 }
 ```
 
-This edits the user source, not the merged effective config. Suggested reusable commands: config get/set/unset/list/path/edit/validate/reset/explain. These are proposals, not mandatory built-ins.
+This edits the user source, not the merged effective config. Suggested reusable
+commands: config get/set/unset/list/path/edit/validate/reset/explain. These are
+proposals, not mandatory built-ins.
 
-Proposed introspection examples: myapp schema; myapp schema project build. The actual command name is reserved. Metadata must describe public CLI inputs but exclude injected dependencies and secret values. Noninteractive, no-color, quiet, verbose, yes and dry-run are candidate opt-in flags; never advertise unsupported behavior. Dry-run and idempotence require explicit application guarantees, not inference.
+Proposed introspection examples: myapp schema; myapp schema project build. The
+actual command name is reserved. Metadata must describe public CLI inputs but
+exclude injected dependencies and secret values. Noninteractive, no-color,
+quiet, verbose, yes and dry-run are candidate opt-in flags; never advertise
+unsupported behavior. Dry-run and idempotence require explicit application
+guarantees, not inference.
 
 ## Persistent application
 
-A long-lived handler receives the invocation's cooperative cancellation token through `#[cancellation]`; with the `signals` opt-in, a supported signal requests cancellation on that same token while the invocation is in flight:
+A long-lived handler receives the invocation's cooperative cancellation token
+through `#[cancellation]`; with the `signals` opt-in, a supported signal
+requests cancellation on that same token while the invocation is in flight:
 
 ```rust
 #[command]
@@ -171,7 +186,10 @@ async fn run_worker(
 }
 ```
 
-Or the consumer drives repeated invocations itself: a composed application is reusable through the borrowed `try_run_with_args` (on both `RootApplication` and `CommandApplication`), one independent invocation per call, and the consumer's own code decides polling, pacing, restart and when to stop.
+Or the consumer drives repeated invocations itself: a composed application is
+reusable through the borrowed `try_run_with_args` (on both `RootApplication` and
+`CommandApplication`), one independent invocation per call, and the consumer's
+own code decides polling, pacing, restart and when to stop.
 
 ```rust
 while !shutdown.is_cancelled() {
@@ -183,4 +201,5 @@ while !shutdown.is_cancelled() {
 }
 ```
 
-The consumer owns the loop. Coconsole supplies optional cancellation and signal primitives; it is not a daemon supervisor, scheduler, queue engine or runtime.
+The consumer owns the loop. Coconsole supplies optional cancellation and signal
+primitives; it is not a daemon supervisor, scheduler, queue engine or runtime.

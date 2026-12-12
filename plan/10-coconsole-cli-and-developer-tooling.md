@@ -8,9 +8,12 @@ Build official scaffolding using Coconsole itself.
 
 ## Dependencies and constraints
 
-03.17 plus relevant 04–09 slices. Crate: coconsole-cli; not a normal runtime dependency. No package updater duplicating Cargo.
+03.17 plus relevant 04–09 slices. Crate: coconsole-cli; not a normal runtime
+dependency. No package updater duplicating Cargo.
 
-See [approved decisions](../references/decisions.md) and [master plan](README.md). Dependency notes are planning guidance, not existing GitHub issue links.
+See [approved decisions](../references/decisions.md) and
+[master plan](README.md). Dependency notes are planning guidance, not existing
+GitHub issue links.
 
 ## Substages
 
@@ -36,7 +39,8 @@ See [approved decisions](../references/decisions.md) and [master plan](README.md
 
 ## Traceability
 
-`coconsole-cli` is a stub that prints a not-implemented message; every substage is pending until its issue lands.
+`coconsole-cli` is a stub that prints a not-implemented message; every substage
+is pending until its issue lands.
 
 | Substage | Issue | State | Evidence |
 | --- | --- | --- | --- |
@@ -60,6 +64,9 @@ See [approved decisions](../references/decisions.md) and [master plan](README.md
 
 ## Completion gate
 
-Generate a new app and its components, then compile it without unnecessary manual configuration.
+Generate a new app and its components, then compile it without unnecessary
+manual configuration.
 
-All relevant tests, documentation, dependency checks, portability and performance evidence must accompany the work. See [work management](work-management.md).
+All relevant tests, documentation, dependency checks, portability and
+performance evidence must accompany the work. See
+[work management](work-management.md).

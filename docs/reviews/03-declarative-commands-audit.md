@@ -1,14 +1,15 @@
 # Stage 03 implementation audit
 
-Audit [#109](https://github.com/ailuracollective/coconsole/issues/109).
-Reviewed [main at `f70c79e`](https://github.com/ailuracollective/coconsole/tree/f70c79ee6a694fbc7bc1112a30be8fc5b2788592223f8497b357f3939989b9b4),
+Audit [#109](https://github.com/ailuracollective/coconsole/issues/109). Reviewed
+[main at `f70c79e`](https://github.com/ailuracollective/coconsole/tree/f70c79ee6a694fbc7bc1112a30be8fc5b2788592223f8497b357f3939989b9b4),
 after the executable facade (#62), synchronous executor (#111), and text
 renderer (#112) merged. Linux x86_64, Rust 1.100.1.
 
-The minimal executable gate passes: both downstream applications compile and
-run with declared arguments, scoped help, version, and verified process
+The minimal executable gate passes: both downstream applications compile and run
+with declared arguments, scoped help, version, and verified process
 streams/status. It does not establish full public coverage of naming or globals.
-Keep [the Stage 03 milestone](https://github.com/ailuracollective/coconsole/milestone/4)
+Keep
+[the Stage 03 milestone](https://github.com/ailuracollective/coconsole/milestone/4)
 open until the public integration gaps are resolved or explicitly deferred.
 Treat the return-side-effect defect as a pre-alpha blocker; correct the
 copy/paste examples and install the diagnostic fixture gate before calling the
@@ -39,39 +40,45 @@ developer experience verified. This audit makes no production changes.
 
 ## Prioritized findings
 
-1. **High — unsupported return executes first ([#119](https://github.com/ailuracollective/coconsole/issues/119)).**
-   The selected adapter runs at [execution.rs:78–92](https://github.com/ailuracollective/coconsole/blob/f70c79ee6a694fbc7bc1112a30be8fc5b2788592223f8497b357f3939989b9b4/crates/coconsole/src/execution.rs#L78-L92).
+1. **High — unsupported return executes first
+   ([#119](https://github.com/ailuracollective/coconsole/issues/119)).** The
+   selected adapter runs at
+   [execution.rs:78–92](https://github.com/ailuracollective/coconsole/blob/f70c79ee6a694fbc7bc1112a30be8fc5b2788592223f8497b357f3939989b9b4/crates/coconsole/src/execution.rs#L78-L92).
    The unsupported native-return error is decided only from the boxed result at
    [text_output.rs:19–29](https://github.com/ailuracollective/coconsole/blob/f70c79ee6a694fbc7bc1112a30be8fc5b2788592223f8497b357f3939989b9b4/crates/coconsole/src/text_output.rs#L19-L29).
    A probe printed `handler ran` on stdout, then reported unsupported handler
    return on stderr and exited 1. Validate the selected executable adapter's
    return eligibility before allowing side effects, retaining supported aliases
-   and no-execution display paths. This is a discovered runtime behavior, not
-   a claim that the previous spec already mandated where to reject unsupported
+   and no-execution display paths. This is a discovered runtime behavior, not a
+   claim that the previous spec already mandated where to reject unsupported
    output.
-2. **Medium — naming contract is stranded in core ([#117](https://github.com/ailuracollective/coconsole/issues/117)).**
-   [SPEC-03](../specifications/commands.md#spec-03) describes effective precedence.
-   The input `#[command(name = "deploy")]` yields “command attribute options
-   are not supported yet”; calling `COMMAND.name("ship").alias("s")` yields
-   E0599 on `name`. The macro supplies an inferred identity and empty aliases
-   in [command.rs](../../crates/coconsole-macros/src/command/mod.rs) while
-   `CommandMetadata::resolve_names` is exercised only by technical tests
+2. **Medium — naming contract is stranded in core
+   ([#117](https://github.com/ailuracollective/coconsole/issues/117)).**
+   [SPEC-03](../specifications/commands.md#spec-03) describes effective
+   precedence. The input `#[command(name = "deploy")]` yields “command attribute
+   options are not supported yet”; calling `COMMAND.name("ship").alias("s")`
+   yields E0599 on `name`. The macro supplies an inferred identity and empty
+   aliases in [command.rs](../../crates/coconsole-macros/src/command/mod.rs)
+   while `CommandMetadata::resolve_names` is exercised only by technical tests
    in this workspace. Approve one public declaration syntax and wire the
    existing validation, not a separate builder or public manual registration.
-3. **Medium — no public declaration path for globals ([#118](https://github.com/ailuracollective/coconsole/issues/118)).**
-   The technical path has real placement/collision coverage. However,
+3. **Medium — no public declaration path for globals
+   ([#118](https://github.com/ailuracollective/coconsole/issues/118)).** The
+   technical path has real placement/collision coverage. However,
    [CommandApplication::run](https://github.com/ailuracollective/coconsole/blob/f70c79ee6a694fbc7bc1112a30be8fc5b2788592223f8497b357f3939989b9b4/crates/coconsole/src/application.rs#L108-L117)
    passes a literal empty global slice, and `Application` has no declarative
-   source for it. The sample application therefore cannot exercise the
-   accepted global behavior. Connect a single approved declarative source;
-   preserve explicit-only values and reject repeated globals across spellings.
-4. **Medium — macro diagnostic checks are local only ([#120](https://github.com/ailuracollective/coconsole/issues/120)).**
-   The [Rust quality job](https://github.com/ailuracollective/coconsole/blob/f70c79ee6a694fbc7bc1112a30be8fc5b2788592223f8497b357f3939989b9b4/.github/workflows/rust-ci.yml#L30-L39)
+   source for it. The sample application therefore cannot exercise the accepted
+   global behavior. Connect a single approved declarative source; preserve
+   explicit-only values and reject repeated globals across spellings.
+4. **Medium — macro diagnostic checks are local only
+   ([#120](https://github.com/ailuracollective/coconsole/issues/120)).** The
+   [Rust quality job](https://github.com/ailuracollective/coconsole/blob/f70c79ee6a694fbc7bc1112a30be8fc5b2788592223f8497b357f3939989b9b4/.github/workflows/rust-ci.yml#L30-L39)
    runs Python architecture fixtures, not `run-fixtures.py`; the matrix calls
    Cargo workspace/minimal tests. The exact span fixture is therefore absent
    from the hosted gate even though listed in SPEC-06. Run it from the pinned
    Linux quality job with locked fetch; do not weaken the expected spans.
-5. **Low — runnable and illustrative syntax are mixed ([#121](https://github.com/ailuracollective/coconsole/issues/121)).**
+5. **Low — runnable and illustrative syntax are mixed
+   ([#121](https://github.com/ailuracollective/coconsole/issues/121)).**
    [The argument example](https://github.com/ailuracollective/coconsole/blob/f70c79ee6a694fbc7bc1112a30be8fc5b2788592223f8497b357f3939989b9b4/references/api-examples.md#L74-L105)
    combines working grouped inputs with `#[flag(short)]`, `default = 4`,
    proposed services, and an alias invocation. Compiling the two exact flag
@@ -83,10 +90,11 @@ developer experience verified. This audit makes no production changes.
 
 - **Verified duplication in the one-shot path, not a measured bottleneck.**
   [execution.rs:67–75](https://github.com/ailuracollective/coconsole/blob/f70c79ee6a694fbc7bc1112a30be8fc5b2788592223f8497b357f3939989b9b4/crates/coconsole/src/execution.rs#L67-L75)
-  takes ownership of the parser and uses it once; [Parser::parse](https://github.com/ailuracollective/coconsole/blob/f70c79ee6a694fbc7bc1112a30be8fc5b2788592223f8497b357f3939989b9b4/crates/coconsole/src/parser.rs#L84-L103)
+  takes ownership of the parser and uses it once;
+  [Parser::parse](https://github.com/ailuracollective/coconsole/blob/f70c79ee6a694fbc7bc1112a30be8fc5b2788592223f8497b357f3939989b9b4/crates/coconsole/src/parser.rs#L84-L103)
   clones the whole Clap builder for repeatable borrowed parsing. If profiling
-  justifies it, consume the builder on the owned path without changing
-  parser behavior. Do not attribute #90's compile time to this runtime clone.
+  justifies it, consume the builder on the owned path without changing parser
+  behavior. Do not attribute #90's compile time to this runtime clone.
 - **Two representations, one validation contract.** The global projection
   validates the tree, but its read-only `for_path` view is fixture-only; the
   adapter constructs its own per-node copy from the same metadata. Current

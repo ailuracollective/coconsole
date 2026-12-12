@@ -128,15 +128,14 @@ make check-md-full
 ```
 
 The [`.rumdl.toml`](../.rumdl.toml) config excludes `.github/`,
-`.ailura/`, and the vendored `.agents/skills/` tree. Like
-`code-analysis`, the full-report `check-md-full` stays out of
-`make verify` for now: the default MD013 line-length rule (80
-columns) flags many existing long prose lines, so it needs a
-calibrated baseline before it can gate locally. The gated
-`lint-md`/`check-md` targets and Markdown CI
-([`ci.yml`](../.github/workflows/ci.yml)) run the
-same check with MD013 disabled until that calibration lands;
-`check-md-full` above is the full local report.
+`.ailura/`, and the vendored `.agents/skills/` tree. MD013
+line length (80 columns) is enforced like every other rule:
+prose wraps via reflow (`rumdl fmt`), and code blocks are
+exempt in the config because their lines cannot wrap without
+changing copy-paste semantics. The `lint-md`/`check-md`
+targets and the Markdown CI
+([`ci.yml`](../.github/workflows/ci.yml)) run the full
+check; `check-md-full` above is the same full report.
 
 To reproduce the downstream macro diagnostic step, first fetch the pinned
 workspace dependencies and then run the harness. The fixture builds are
@@ -147,8 +146,9 @@ cargo fetch --locked
 python3 crates/coconsole-macros/tests/run-fixtures.py
 ```
 
-The CI quality job runs formatting, linting, the architecture checks,
-and the macro fixture harness; build/test jobs run across platforms. See the [CI contract](ci.md) for triggers, expected jobs and required-check behavior.
+The CI quality job runs formatting, linting, the architecture checks, and the
+macro fixture harness; build/test jobs run across platforms. See the
+[CI contract](ci.md) for triggers, expected jobs and required-check behavior.
 
 ## Test organization
 

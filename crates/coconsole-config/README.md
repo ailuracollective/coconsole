@@ -47,5 +47,6 @@ cargo clippy -p coconsole-config --all-targets --locked -- -D warnings
 See the [crate boundaries](../../docs/architecture/crate-boundaries.md)
 for the allowed dependency graph, the
 [configuration specification](../../docs/specifications/configuration.md)
-for the requirements, and the [Stage 07 plan](../../plan/07-configuration-and-environment.md)
-for the implementation sequence.
+for the requirements, and the
+[Stage 07 plan](../../plan/07-configuration-and-environment.md) for the
+implementation sequence.

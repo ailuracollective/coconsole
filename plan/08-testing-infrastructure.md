@@ -14,7 +14,9 @@ Provide consumer-facing testing tools, distinct from internal framework tests.
 passes). Framework tests exist and pass independently of this crate
 from the first implementation commit (Layer A, Stage 00.08).
 
-See [approved decisions](../references/decisions.md) and [master plan](README.md). Dependency notes are planning guidance, not existing GitHub issue links.
+See [approved decisions](../references/decisions.md) and
+[master plan](README.md). Dependency notes are planning guidance, not existing
+GitHub issue links.
 
 ## Substages
 
@@ -39,7 +41,9 @@ See [approved decisions](../references/decisions.md) and [master plan](README.md
 
 ## Traceability
 
-Testing infrastructure beyond ad-hoc suites is pending; every substage is pending until its issue lands. The standardization design is noted where it applies and does not by itself implement any substage.
+Testing infrastructure beyond ad-hoc suites is pending; every substage is
+pending until its issue lands. The standardization design is noted where it
+applies and does not by itself implement any substage.
 
 | Substage | Issue | State | Evidence |
 | --- | --- | --- | --- |
@@ -71,6 +75,9 @@ not by itself deliver any substage below.
 
 ## Completion gate
 
-Commands, services, configuration and output can be tested with isolated application resources.
+Commands, services, configuration and output can be tested with isolated
+application resources.
 
-All relevant tests, documentation, dependency checks, portability and performance evidence must accompany the work. See [work management](work-management.md).
+All relevant tests, documentation, dependency checks, portability and
+performance evidence must accompany the work. See
+[work management](work-management.md).

@@ -8,9 +8,12 @@ Validate actual use, performance, packaging and distribution.
 
 ## Dependencies and constraints
 
-All MVP gates for final release; individual audits, benchmarks and dogfooding start earlier. Licensing and packaging must be complete.
+All MVP gates for final release; individual audits, benchmarks and dogfooding
+start earlier. Licensing and packaging must be complete.
 
-See [approved decisions](../references/decisions.md) and [master plan](README.md). Dependency notes are planning guidance, not existing GitHub issue links.
+See [approved decisions](../references/decisions.md) and
+[master plan](README.md). Dependency notes are planning guidance, not existing
+GitHub issue links.
 
 ## Substages
 
@@ -39,7 +42,9 @@ See [approved decisions](../references/decisions.md) and [master plan](README.md
 
 ## Traceability
 
-Release-stage substages are gating substages; every substage is pending. Baseline measurements tracked under POC-10/POC-11 do not by themselves implement any substage below.
+Release-stage substages are gating substages; every substage is pending.
+Baseline measurements tracked under POC-10/POC-11 do not by themselves implement
+any substage below.
 
 | Substage | Issue | State | Evidence |
 | --- | --- | --- | --- |
@@ -68,4 +73,6 @@ Release-stage substages are gating substages; every substage is pending. Baselin
 
 Documented, reproducible public alpha validated in real applications.
 
-All relevant tests, documentation, dependency checks, portability and performance evidence must accompany the work. See [work management](work-management.md).
+All relevant tests, documentation, dependency checks, portability and
+performance evidence must accompany the work. See
+[work management](work-management.md).

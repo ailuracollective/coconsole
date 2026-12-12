@@ -1,9 +1,10 @@
 # 01.08: hook ordering and finalization
 
 Isolated executable model for issue #30 and POC-04. Run from this directory with
-the pinned Rust toolchain: `cargo test --locked` and `cargo run --locked --quiet`.
-The latter reproduces [numbered traces](evidence.txt); stdout/stderr are modeled
-byte sinks and exit is the modeled result, not the trace printer's exit status.
+the pinned Rust toolchain: `cargo test --locked` and
+`cargo run --locked --quiet`. The latter reproduces
+[numbered traces](evidence.txt); stdout/stderr are modeled byte sinks and exit
+is the modeled result, not the trace printer's exit status.
 
 Both alternatives retain the model's immutable handler result, register before
 hooks forward and run observers/finalizers in reverse. Before failure skips the

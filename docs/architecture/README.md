@@ -4,9 +4,9 @@ Coconsole is a Rust framework for declaring and composing console applications.
 It supports both a single root command and grouped CLIs. It is not a runtime,
 process supervisor, queue engine, or TUI framework.
 
-This overview is a navigation aid. The [normative specification](../specifications/README.md)
-defines approved behavior. The [decision register](../decisions/README.md)
-records its source.
+This overview is a navigation aid. The
+[normative specification](../specifications/README.md) defines approved
+behavior. The [decision register](../decisions/README.md) records its source.
 
 ## Composition and execution
 
@@ -44,14 +44,16 @@ primitives.
 | `coconsole-cli` | Developer tooling and scaffolding; not a generated application's runtime dependency |
 
 Core does not depend on the facade, Clap or Tokio; the container does not depend
-on commands; configuration does not depend on the parser. Testing and
-developer tooling are not normal runtime dependencies. The [crate boundary and edge allowlist](crate-boundaries.md) records
-the allowed graph and how to inspect Cargo's effective features.
+on commands; configuration does not depend on the parser. Testing and developer
+tooling are not normal runtime dependencies. The
+[crate boundary and edge allowlist](crate-boundaries.md) records the allowed
+graph and how to inspect Cargo's effective features.
 
 ## References
 
-- Stage 01 evidence: the [open evidence register](../specifications/open-evidence.md)
-  identifies choices still open.
+- Stage 01 evidence: the
+  [open evidence register](../specifications/open-evidence.md) identifies
+  choices still open.
 - [Stage plan](../../plan/README.md) — work sequence, not an API or
   implementation status.
 - [SPEC-22](../specifications/quality-and-packaging.md#spec-22) — quality

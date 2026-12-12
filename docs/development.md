@@ -71,8 +71,8 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 ```
 
 A nonzero status is a failure; read the diagnostic before changing code or
-settings. See [crate boundaries](architecture/crate-boundaries.md) for
-separate minimal/default feature and dependency audits. See [quality checks](quality.md)
+settings. See [crate boundaries](architecture/crate-boundaries.md) for separate
+minimal/default feature and dependency audits. See [quality checks](quality.md)
 for the architecture guard and lint policy.
 
 The workspace implements the declarative framework:

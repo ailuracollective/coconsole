@@ -120,16 +120,16 @@ acceptable, and documenting the collision does not resolve it.
 
 ## Native return line termination
 
-06.08 owns terminal-text termination for native returns. A non-empty
-`String` is written verbatim except that one trailing `\n` is added when
-it is missing; interior bytes and an existing terminator are unchanged,
-never doubled. `()` and an empty `String` write nothing; `ExitCode`
-writes nothing. The terminator is framing of the text path only. 06.13
-machine framing (ratified final by maintainer decision via stage coordinator 2026-12-11, #23; ADR-28 remains Proposed) states its own payload
-terminator and inherits no decorative text beyond it. This rule covers
-native returns only; message termination and routing belong to 06.05.
-The rule is recorded in SPEC-17 by amendment (see Decisions) because a
-plan section does not originate normative behavior.
+06.08 owns terminal-text termination for native returns. A non-empty `String` is
+written verbatim except that one trailing `\n` is added when it is missing;
+interior bytes and an existing terminator are unchanged, never doubled. `()` and
+an empty `String` write nothing; `ExitCode` writes nothing. The terminator is
+framing of the text path only. 06.13 machine framing (ratified final by
+maintainer decision via stage coordinator 2026-12-11, #23; ADR-28 remains
+Proposed) states its own payload terminator and inherits no decorative text
+beyond it. This rule covers native returns only; message termination and routing
+belong to 06.05. The rule is recorded in SPEC-17 by amendment (see Decisions)
+because a plan section does not originate normative behavior.
 
 ## Crate ownership
 
@@ -254,12 +254,13 @@ state. Packages, in dependency order:
 ## Non-goals
 
 Inquire and any prompt implementation; tables, spinners, progress; TUI;
-mandatory Tokio; a mandatory JSON envelope; configuration loading or
-persistence (Stage 07); test infrastructure (Stage 08); documentation/DX
-(Stage 09); CLI tooling (Stage 10); packaging, benchmarks, and release
-(Stage 11); REPL or process supervision; framing guarantees for consumer
-writes that bypass framework output APIs; deciding POC-04/POC-05 questions
-by fiat in this plan. Rustdoc for new public APIs and compiled examples are not deferred with DX guides: they belong to the touching issue and are verified in 06.19.
+mandatory Tokio; a mandatory JSON envelope; configuration loading or persistence
+(Stage 07); test infrastructure (Stage 08); documentation/DX (Stage 09); CLI
+tooling (Stage 10); packaging, benchmarks, and release (Stage 11); REPL or
+process supervision; framing guarantees for consumer writes that bypass
+framework output APIs; deciding POC-04/POC-05 questions by fiat in this plan.
+Rustdoc for new public APIs and compiled examples are not deferred with DX
+guides: they belong to the touching issue and are verified in 06.19.
 
 ## Traceability
 

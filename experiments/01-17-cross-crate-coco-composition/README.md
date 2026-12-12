@@ -18,4 +18,5 @@ cargo run -p coco-host
 - b consumes grouped composition from base and adds own.
 - host combines a and b; collision rejected; standalone root reuse works.
 
-Blocked/out of scope: DI shared-service diamond, hooks, config, packaging metrics not implemented in this slice.
+Blocked/out of scope: DI shared-service diamond, hooks, config, packaging
+metrics not implemented in this slice.

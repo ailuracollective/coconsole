@@ -2,9 +2,10 @@
 
 ## Status
 
-Accepted. Maintainer decision via the Stage 06 coordinator, 2026-12-11,
-for issue #25 (06.15). Repository review: [PR #47](https://github.com/ailuracollective/coconsole/pull/47).
-Extends ADR-16; it supersedes nothing.
+Accepted. Maintainer decision via the Stage 06 coordinator, 2026-12-11, for
+issue #25 (06.15). Repository review:
+[PR #47](https://github.com/ailuracollective/coconsole/pull/47). Extends ADR-16;
+it supersedes nothing.
 
 ## Context
 
@@ -72,7 +73,8 @@ pending cell in SPEC-16's noninteractive paragraph closes.
 
 ## Evidence
 
-Slice D gate `cargo test -p coconsole --features json --test noninteractive --locked`
-(9 cases over injected streams with the shared harness) plus the
-unchanged `console_streams` pins on the final PR SHA. The machine-mode
-cell's evidence lands with its post-#20 integration.
+Slice D gate
+`cargo test -p coconsole --features json --test noninteractive --locked` (9
+cases over injected streams with the shared harness) plus the unchanged
+`console_streams` pins on the final PR SHA. The machine-mode cell's evidence
+lands with its post-#20 integration.

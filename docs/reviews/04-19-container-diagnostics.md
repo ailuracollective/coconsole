@@ -27,7 +27,8 @@ rustc 1.100.1 (20ddd0171 2026-11-25), pinned workspace toolchain.
 - `cargo clippy --workspace --all-targets --locked -- -D warnings` — passed.
 - `cargo check --workspace --locked` — passed.
 - `cargo check -p coconsole --no-default-features --locked` — passed.
-- `cargo test -p coconsole-container --locked --test resolution_diagnostics` — 10 passed.
+- `cargo test -p coconsole-container --locked --test resolution_diagnostics` —
+  10 passed.
 - `cargo test --workspace --locked` — 223 passed, 0 failed (aggregated).
 - `cargo test --doc --workspace --locked` — 9 passed, 0 failed.
 - `python3 -m unittest discover -s scripts -p "test_*.py"` — 5 tests, OK.
@@ -36,7 +37,8 @@ rustc 1.100.1 (20ddd0171 2026-11-25), pinned workspace toolchain.
 
 ## DI cost measurement (release, same process)
 
-Command: `cargo run --release -p coconsole-container --locked --example resolution_cost`
+Command:
+`cargo run --release -p coconsole-container --locked --example resolution_cost`
 
 ```text
 register_freeze_validate_chain_128: 1189477 ns/op over 200 iterations

@@ -114,10 +114,45 @@ parity before/after each move).
 
 ## File inventory (integration, facade + container)
 
-Facade `tests/` (function counts from grep; responsibilities from
-test bodies): `after_hook_dispatch` 3 after-order/failure · `application_composition` 7 invalid composition rejection · `async_execution` 14 async roots/nested/deps · `async_execution_regressions` 16 sync-path async rejection paths · `before_hook_dispatch` 2 before contract · `builtin_options` 5 help/version bypass · `clap_adapter` 7 clap translation · `command_hierarchy` 9 routes/aliases · `command_names` 3 overrides/collisions · `command_output` 7 typed natives · `command_output_trait` 6 rendering trait · `commit_ordering` 9 subprocess ordering trace · `console_handler_injection` 1 injected Console · `console_streams` 36 stream separation/blocked writer · `cooperative_cancellation` 3 token contract · `execution_context` 5 invocation metadata · `explicit_registration` 2 explicit-only visibility · `fast_paths` 6 no-construction display paths · `finally_hook_dispatch` 8 finally ordering · `flag_rule_attributes` 2 attribute conflicts · `flag_rules` 7 parser rule fixtures · `global_options` 5 global scoping · `graceful_shutdown` 4 shutdown finalization · `handler_injection` 5 mixed injection · `hook_dispatch_tokio` 4 tokio hook order · `internal_contract` 14 `__internal` ABI pins · `lifecycle_hook_adapters` 1 sync/async adapter forms · `lifecycle_hooks` 4 registration metadata · `lifecycle_integration` 11 composed lifecycle · `machine_output` 49 JSON documents · `noninteractive` 9 refusal semantics · `optional_default_flags` 4 optional defaults · `persistent_application` 4 re-invocation loops · `planned_execution` 5 dry-run/confirm · `planned_execution_pipeline` 6 confirmer pipeline · `repeatable_value_flags` 16 repeatable binding · `service_composition` 15 generated-only registration · `signal_cancellation` 10 live-signal subprocess · `standalone_root` 3 root binding · `sync_execution` 4 sync-only dispatch · `text_output` 4 stream routing · `tokio_multithread` 11 flavor opt-in · `tokio_runtime` 6 current-thread runtime · `tokio_runtime_ownership` 5 owned runtimes · `trait_bindings` 11 trait/concrete equivalence.
+Facade `tests/` (function counts from grep; responsibilities from test bodies):
+`after_hook_dispatch` 3 after-order/failure · `application_composition` 7
+invalid composition rejection · `async_execution` 14 async roots/nested/deps ·
+`async_execution_regressions` 16 sync-path async rejection paths ·
+`before_hook_dispatch` 2 before contract · `builtin_options` 5 help/version
+bypass · `clap_adapter` 7 clap translation · `command_hierarchy` 9
+routes/aliases · `command_names` 3 overrides/collisions · `command_output` 7
+typed natives · `command_output_trait` 6 rendering trait · `commit_ordering` 9
+subprocess ordering trace · `console_handler_injection` 1 injected Console ·
+`console_streams` 36 stream separation/blocked writer ·
+`cooperative_cancellation` 3 token contract · `execution_context` 5 invocation
+metadata · `explicit_registration` 2 explicit-only visibility · `fast_paths` 6
+no-construction display paths · `finally_hook_dispatch` 8 finally ordering ·
+`flag_rule_attributes` 2 attribute conflicts · `flag_rules` 7 parser rule
+fixtures · `global_options` 5 global scoping · `graceful_shutdown` 4 shutdown
+finalization · `handler_injection` 5 mixed injection · `hook_dispatch_tokio` 4
+tokio hook order · `internal_contract` 14 `__internal` ABI pins ·
+`lifecycle_hook_adapters` 1 sync/async adapter forms · `lifecycle_hooks` 4
+registration metadata · `lifecycle_integration` 11 composed lifecycle ·
+`machine_output` 49 JSON documents · `noninteractive` 9 refusal semantics ·
+`optional_default_flags` 4 optional defaults · `persistent_application` 4
+re-invocation loops · `planned_execution` 5 dry-run/confirm ·
+`planned_execution_pipeline` 6 confirmer pipeline · `repeatable_value_flags` 16
+repeatable binding · `service_composition` 15 generated-only registration ·
+`signal_cancellation` 10 live-signal subprocess · `standalone_root` 3 root
+binding · `sync_execution` 4 sync-only dispatch · `text_output` 4 stream routing
+· `tokio_multithread` 11 flavor opt-in · `tokio_runtime` 6 current-thread
+runtime · `tokio_runtime_ownership` 5 owned runtimes · `trait_bindings` 11
+trait/concrete equivalence.
 
-Container `tests/`: `async_resolution` 10 async DI · `async_singleton_wakeup` 8 wakeup/cycle protocol · `concurrent_initialization` 4 races/cross-task cycles · `dependency_cycles` 4 cycle paths · `dependency_graph` 12 validation paths · `erased_resolution` 6 erased transport · `graph_properties` 1 proptest suite · `lazy_initialization` 1 reachability · `optional_resolution` 6 absence semantics · `resolution_diagnostics` 5 error shapes · `service_registry` 4 freeze sealing · `service_replacement` 9 atomic replacement · `singleton_failure_retry` 7 retry semantics · `singleton_resolution` 2 shared Arc · `transient_resolution` 2 per-call instances.
+Container `tests/`: `async_resolution` 10 async DI · `async_singleton_wakeup` 8
+wakeup/cycle protocol · `concurrent_initialization` 4 races/cross-task cycles ·
+`dependency_cycles` 4 cycle paths · `dependency_graph` 12 validation paths ·
+`erased_resolution` 6 erased transport · `graph_properties` 1 proptest suite ·
+`lazy_initialization` 1 reachability · `optional_resolution` 6 absence semantics
+· `resolution_diagnostics` 5 error shapes · `service_registry` 4 freeze sealing
+· `service_replacement` 9 atomic replacement · `singleton_failure_retry` 7 retry
+semantics · `singleton_resolution` 2 shared Arc · `transient_resolution` 2
+per-call instances.
 
 ## Tooling (summary; rationale in references/qa-toolchain.md)
 

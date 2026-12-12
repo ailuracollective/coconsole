@@ -191,10 +191,9 @@ secondary failures that text mode reports as separate lines
   (`machine_failure_writes_one_versioned_document_and_keeps_primary_code`,
   `machine_secondaries_without_primary_emit_null_error_and_first_secondary_code`,
   `machine_out_of_range_custom_code_collapses_to_failure_after_one_document`,
-  `machine_success_without_failures_emits_no_document`): machine
-  failure writes the document once to stderr with stdout
-  untouched, success payload still reaches stdout, and status
-  precedence is preserved.
+  `machine_success_without_failures_emits_no_document`): machine failure writes
+  the document once to stderr with stdout untouched, success payload still
+  reaches stdout, and status precedence is preserved.
 - Pending: maintainer acceptance of this proposal (explicit
   review, per the change process), and the #20 activation wiring
   that selects machine rendering for a resolved invocation.

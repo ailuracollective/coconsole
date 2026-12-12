@@ -1,17 +1,19 @@
 # AGENTS.md — instructions for agents working in this repository
 
-Coconsole is a declarative Rust console framework. This file is the baseline for agents working in the repository.
+Coconsole is a declarative Rust console framework. This file is the baseline for
+agents working in the repository.
 
 ## Organization standards
 
 **Mandatory; read before anything else.**
 
 The conventions live in
-[.ailura/agents/organization-conventions.md](.ailura/agents/organization-conventions.md), not here. Do
-not paste or restate them: if a rule is not in that file, it is not an organisation rule.
-If the file is missing, search the repository and record the path in § Additional
-references; if it is nowhere, stop and say so. Standards apply unless this repository
-documents an exception in § Repository-specific conventions with its reason.
+[.ailura/agents/organization-conventions.md](.ailura/agents/organization-conventions.md),
+not here. Do not paste or restate them: if a rule is not in that file, it is not
+an organisation rule. If the file is missing, search the repository and record
+the path in § Additional references; if it is nowhere, stop and say so.
+Standards apply unless this repository documents an exception in §
+Repository-specific conventions with its reason.
 
 ---
 
@@ -19,11 +21,13 @@ documents an exception in § Repository-specific conventions with its reason.
 
 - Organization conventions, found in this repository:
   [.ailura/agents/organization-conventions.md](.ailura/agents/organization-conventions.md).
-- Upstream pr-delivery skill source: [Standards `09e589b`](https://github.com/ailuracollective/standards/blob/09e589b3066ad410516c3845b830c434c10f9b40/.agents/skills/pr-delivery/SKILL.md).
+- Upstream pr-delivery skill source:
+  [Standards `09e589b`](https://github.com/ailuracollective/standards/blob/09e589b3066ad410516c3845b830c434c10f9b40/.agents/skills/pr-delivery/SKILL.md).
 - Vendored skill provenance: `apollographql/skills@02e1fc5`, MIT license; see
   [rust-best-practices](.agents/skills/rust-best-practices/SKILL.md).
-- Canonical Rust coding standard: [references/coding-standard.md](references/coding-standard.md)
-  (patterns, error policy, enforcement classification).
+- Canonical Rust coding standard:
+  [references/coding-standard.md](references/coding-standard.md) (patterns,
+  error policy, enforcement classification).
 - Stage-level completion criteria: [project plan](plan/README.md).
 
 ## Repository-specific conventions
@@ -36,9 +40,11 @@ mechanism applies.
 ## Defaults
 
 - [Contribution policy](.github/workflows/policy.yml) and [Rust CI](docs/ci.md)
-  run separately; reproduce Rust failures with [local quality checks](docs/quality.md).
+  run separately; reproduce Rust failures with
+  [local quality checks](docs/quality.md).
 - [The organization contract](.ailura/standards/contract.toml) and
-  [conventions](.ailura/agents/organization-conventions.md) govern issues and PRs.
+  [conventions](.ailura/agents/organization-conventions.md) govern issues and
+  PRs.
 - [Install the pinned development toolchain](docs/development.md). The pinned
   toolchain is not the eventual consumer MSRV.
 
@@ -72,8 +78,8 @@ with an implementation.
 
 ## PR delivery skill
 
-- [pr-delivery](.agents/skills/pr-delivery/SKILL.md) for checking issue approval,
-  preparing a PR, and verifying the current head's applicable checks.
+- [pr-delivery](.agents/skills/pr-delivery/SKILL.md) for checking issue
+  approval, preparing a PR, and verifying the current head's applicable checks.
 - [branch-naming](.agents/skills/branch-naming/SKILL.md) for deriving and
   validating branch names and fork head refs.
 
@@ -138,15 +144,17 @@ policy summary uses no separate write credential.
 
 ## Completion requirements
 
-A repository's `AGENTS.md` is **valid** when every line below holds; this section is not
-deleted when the file is completed.
+A repository's `AGENTS.md` is **valid** when every line below holds; this
+section is not deleted when the file is completed.
 
 - [x] No unresolved template markers remain.
-- [x] The organisation conventions reference resolves, or its found path is recorded.
+- [x] The organisation conventions reference resolves, or its found path is
+      recorded.
 - [x] Every linked file exists at the path given.
-- [x] Every section is true of this repository, with nothing left from the template.
-- [x] Every departure from the standards appears in § Repository-specific conventions
-      with a reason.
+- [x] Every section is true of this repository, with nothing left from the
+      template.
+- [x] Every departure from the standards appears in § Repository-specific
+      conventions with a reason.
 - [ ] The commands in § Development and verification run here as written.
 
 Check them by hand:

@@ -1,8 +1,9 @@
 # Dependencies and ownership
 
-Source: [ADR-08–ADR-12](../../references/decisions.md#dependency-injection).
-See the [traceability index](README.md#adr-coverage) and
-[POC-02](open-evidence.md#poc-02) for storage, ownership and concurrency evidence.
+Source: [ADR-08–ADR-12](../../references/decisions.md#dependency-injection). See
+the [traceability index](README.md#adr-coverage) and
+[POC-02](open-evidence.md#poc-02) for storage, ownership and concurrency
+evidence.
 
 ## SPEC-08
 
@@ -33,12 +34,12 @@ nor keep a second instance cache.
 
 A dependency is classified as shared only when its type is `std::sync::Arc<T>`
 or `alloc::sync::Arc<T>` (fully qualified), `sync::Arc<T>` (with
-`use std::sync;`), or a bare `Arc<T>` (with `use std::sync::Arc;`). `Option<...>`
-wraps any of these for optional shared dependencies. Shorter spellings are
-verified at compile time against `::std::sync::Arc<T>`, so a shadowed or local
-`Arc` is diagnosed instead of silently recorded as shared. `core::sync::Arc`
-is not a supported spelling. No additional declaration syntax or alias
-resolver is provided; other spellings are unsupported.
+`use std::sync;`), or a bare `Arc<T>` (with `use std::sync::Arc;`).
+`Option<...>` wraps any of these for optional shared dependencies. Shorter
+spellings are verified at compile time against `::std::sync::Arc<T>`, so a
+shadowed or local `Arc` is diagnosed instead of silently recorded as shared.
+`core::sync::Arc` is not a supported spelling. No additional declaration syntax
+or alias resolver is provided; other spellings are unsupported.
 
 ### SPEC-10
 
@@ -90,18 +91,17 @@ The application supplies one frozen registry through
 selected handler's parameters, lazily, after CLI inputs and the global group
 bind and before the handler runs, so resolution and constructor failures are
 errors before handler effects. Help, version, and parsing or input-binding
-errors construct nothing; an `InvalidUsage` error returned by the handler
-after construction is not covered by that guarantee. Without a supplied
-registry a required parameter fails with a
-general error and an optional parameter resolves to `None`. A synchronous
-handler MUST NOT receive an asynchronous service: the declared graph reachable
-from its injected parameters, direct and transitive alike, is validated before
-any service in the invocation is constructed, and a reachable async service
-rejects the invocation naming the handler and the dependency path; erased
-resolution reports the mode mismatch, and asynchronous handlers have no sync
-adapter; they run only through the caller-polled async path, whose generated adapter resolves
-the same parameters through the asynchronous resolution paths. Service
-constructors that themselves declare
+errors construct nothing; an `InvalidUsage` error returned by the handler after
+construction is not covered by that guarantee. Without a supplied registry a
+required parameter fails with a general error and an optional parameter resolves
+to `None`. A synchronous handler MUST NOT receive an asynchronous service: the
+declared graph reachable from its injected parameters, direct and transitive
+alike, is validated before any service in the invocation is constructed, and a
+reachable async service rejects the invocation naming the handler and the
+dependency path; erased resolution reports the mode mismatch, and asynchronous
+handlers have no sync adapter; they run only through the caller-polled async
+path, whose generated adapter resolves the same parameters through the
+asynchronous resolution paths. Service constructors that themselves declare
 dependencies resolve through the same erased path, so transitive dependencies
 construct lazily in declared order. A resolution failure surfaces as a general
 command error whose message is unchanged and whose source chain preserves the
@@ -114,10 +114,10 @@ container error.
 ### Resolution diagnostics
 
 Every registration, graph, and resolution failure is attributable without
-inspecting erased keys: messages name the service key and, where a dependency
-is at fault, both the requesting service and the dependency. The rendered
-contract is pinned by `crates/coconsole-container/tests/resolution_diagnostics.rs`;
-the categories are:
+inspecting erased keys: messages name the service key and, where a dependency is
+at fault, both the requesting service and the dependency. The rendered contract
+is pinned by `crates/coconsole-container/tests/resolution_diagnostics.rs`; the
+categories are:
 
 | Failure | Raised by | Attribution |
 | --- | --- | --- |
@@ -152,15 +152,14 @@ rejected), explicit replacement of a concrete service key before freeze only
 or erased resolution against the frozen registry, which share semantics and
 the singleton cache. Optional means absence-only `None` (SPEC-10).
 
-Asynchronous constructors cannot be resolved synchronously — a synchronous
-chain reaching one is rejected at validation with its path, and resolving an
+Asynchronous constructors cannot be resolved synchronously — a synchronous chain
+reaching one is rejected at validation with its path, and resolving an
 async-mode service through the synchronous API directly reports the mode
-mismatch. The asynchronous resolution paths accept either mode (an async
-caller may consume sync dependencies inline) and add no blocking wait
-for async singleton coordination — waiters park on wakers in the same coordinated
-slots, with the same cross-task cycle detection. Dropping a waiting future
-cancels only that waiter; dropping the constructing future releases the
-attempt's lease and wakes waiters, so a later resolution retries.
-Cooperative cancellation reported by a constructor as its own error, and an
-attempt interrupted by a panic, likewise release the attempt's lease on
-either path (SPEC-12).
+mismatch. The asynchronous resolution paths accept either mode (an async caller
+may consume sync dependencies inline) and add no blocking wait for async
+singleton coordination — waiters park on wakers in the same coordinated slots,
+with the same cross-task cycle detection. Dropping a waiting future cancels only
+that waiter; dropping the constructing future releases the attempt's lease and
+wakes waiters, so a later resolution retries. Cooperative cancellation reported
+by a constructor as its own error, and an attempt interrupted by a panic,
+likewise release the attempt's lease on either path (SPEC-12).

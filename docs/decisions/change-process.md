@@ -9,8 +9,9 @@ organization-level review or PR policy.
 
 Open or link the governing issue. Identify the current ADRs and `SPEC-NN`
 requirements affected, the user-visible behavior that would change, and why the
-existing design is insufficient. Link the relevant [Stage 01 POC](../../plan/01-research-and-proofs-of-concept.md#substages)
-or equivalent evidence. Record what was actually tested: links to results,
+existing design is insufficient. Link the relevant
+[Stage 01 POC](../../plan/01-research-and-proofs-of-concept.md#substages) or
+equivalent evidence. Record what was actually tested: links to results,
 reproduction commands and revisions where applicable, platform/features,
 observations or measurements, limits, and alternatives. Clearly distinguish
 observations from assumptions and pending proof. A candidate library, an
@@ -50,9 +51,10 @@ For acceptance, record the review link and outcome. In the same reviewed change,
 mark the new ADR Accepted and each replaced ADR Superseded, add reciprocal links
 (`Supersedes` / `Superseded by`), update the decision index and revise the
 affected normative specification and traceability. Preserve unrelated
-requirements. If the replacement changes only part of a contract, identify
-which unchanged requirements carry forward so the scope is unambiguous. If no replacement is accepted, leave the old ADR and specification
-in force; mark a rejected proposal as Rejected with the review and reason.
+requirements. If the replacement changes only part of a contract, identify which
+unchanged requirements carry forward so the scope is unambiguous. If no
+replacement is accepted, leave the old ADR and specification in force; mark a
+rejected proposal as Rejected with the review and reason.
 
 Do not rewrite or delete the superseded decision, its rationale, alternatives
 or evidence. Retain its path and ID. A replacement is a new record, not a

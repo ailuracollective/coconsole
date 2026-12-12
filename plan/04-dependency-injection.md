@@ -8,9 +8,14 @@ Implement lazy DI with explicit ownership and declarative constructors.
 
 ## Dependencies and constraints
 
-01.05–01.07; relevant 02 contracts and 03 adapters. Async portions coordinate with 05.03–05.05, 05.15; no dependency of container on commands. Crates: coconsole-container, coconsole-macros.
+01.05–01.07; relevant 02 contracts and 03 adapters. Async portions coordinate
+with 05.03–05.05, 05.15; no dependency of container on commands. Crates:
+coconsole-container, coconsole-macros.
 
-See [approved decisions](../references/decisions.md) and [master plan](README.md). Dependency notes are planning guidance, not existing GitHub issue links; Stage 04 issue traceability is recorded under [Traceability](#traceability).
+See [approved decisions](../references/decisions.md) and
+[master plan](README.md). Dependency notes are planning guidance, not existing
+GitHub issue links; Stage 04 issue traceability is recorded under
+[Traceability](#traceability).
 
 ## Substages
 
@@ -45,7 +50,8 @@ See [approved decisions](../references/decisions.md) and [master plan](README.md
 
 ## Traceability
 
-States reflect the linked issues' current disposition. Completed substages above are not reclassified; only follow-up and outstanding work is tracked here.
+States reflect the linked issues' current disposition. Completed substages above
+are not reclassified; only follow-up and outstanding work is tracked here.
 
 | Issue | Substage | State | Evidence |
 | --- | --- | --- | --- |
@@ -62,10 +68,24 @@ States reflect the linked issues' current disposition. Completed substages above
 
 ## Completion gate
 
-Safe heterogeneous resolution without implicit clones, known deadlocks or duplicate successful singletons.
+Safe heterogeneous resolution without implicit clones, known deadlocks or
+duplicate successful singletons.
 
-The gate also requires evidence for concurrent cross-slot cycle handling ([#143](https://github.com/ailuracollective/coconsole/issues/143)), cancellation races ([#181](https://github.com/ailuracollective/coconsole/issues/181)), error propagation with preserved sources ([#182](https://github.com/ailuracollective/coconsole/issues/182), [#183](https://github.com/ailuracollective/coconsole/issues/183)) and diagnostics ([#146](https://github.com/ailuracollective/coconsole/issues/146)).
+The gate also requires evidence for concurrent cross-slot cycle handling
+([#143](https://github.com/ailuracollective/coconsole/issues/143)), cancellation
+races ([#181](https://github.com/ailuracollective/coconsole/issues/181)), error
+propagation with preserved sources
+([#182](https://github.com/ailuracollective/coconsole/issues/182),
+[#183](https://github.com/ailuracollective/coconsole/issues/183)) and
+diagnostics ([#146](https://github.com/ailuracollective/coconsole/issues/146)).
 
-All four gate evidences exist: cross-slot cycles, cancellation handoff, error propagation with sources, and diagnostics. 04.26 is implemented; the `transient_reentrancy` test passes. The container suite passes in full (114 tests, 0 failed). The mandatory consolidation in [Planning rules](README.md#planning-rules) records findings F1–F3, none blocking. Gate met: this stage reads `complete`.
+All four gate evidences exist: cross-slot cycles, cancellation handoff, error
+propagation with sources, and diagnostics. 04.26 is implemented; the
+`transient_reentrancy` test passes. The container suite passes in full (114
+tests, 0 failed). The mandatory consolidation in
+[Planning rules](README.md#planning-rules) records findings F1–F3, none
+blocking. Gate met: this stage reads `complete`.
 
-All relevant tests, documentation, dependency checks, portability and performance evidence must accompany the work. See [work management](work-management.md).
+All relevant tests, documentation, dependency checks, portability and
+performance evidence must accompany the work. See
+[work management](work-management.md).

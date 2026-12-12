@@ -10,19 +10,23 @@ Small executables may have one operation and no command hierarchy.
 
 ## Decision
 
-Root command for applications without subcommands; no mandatory `console.rs` for tiny applications.
+Root command for applications without subcommands; no mandatory `console.rs` for
+tiny applications.
 
 ## Rationale
 
-Using the normal command model avoids special infrastructure for a one-command program.
+Using the normal command model avoids special infrastructure for a one-command
+program.
 
 ## Alternatives
 
-A separate application macro and a mandatory composition file for all apps were not selected.
+A separate application macro and a mandatory composition file for all apps were
+not selected.
 
 ## Consequences
 
-Root-only programs can stay small; coexistence with subcommands is not decided by this ADR.
+Root-only programs can stay small; coexistence with subcommands is not decided
+by this ADR.
 
 ## References
 
@@ -31,4 +35,5 @@ Root-only programs can stay small; coexistence with subcommands is not decided b
 
 ## Evidence
 
-- Implementation evidence: pending; see [POC-01: descriptors and parser](../specifications/open-evidence.md#poc-01).
+- Implementation evidence: pending; see
+  [POC-01: descriptors and parser](../specifications/open-evidence.md#poc-01).

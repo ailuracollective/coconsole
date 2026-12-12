@@ -8,9 +8,12 @@ Implement typed TOML configuration, environment and safe persistence.
 
 ## Dependencies and constraints
 
-01.11–01.12, 01.15; config implementation independent of parser/runtime, 07.22 needs DI. Crate: coconsole-config.
+01.11–01.12, 01.15; config implementation independent of parser/runtime, 07.22
+needs DI. Crate: coconsole-config.
 
-See [approved decisions](../references/decisions.md) and [master plan](README.md). Dependency notes are planning guidance, not existing GitHub issue links.
+See [approved decisions](../references/decisions.md) and
+[master plan](README.md). Dependency notes are planning guidance, not existing
+GitHub issue links.
 
 ## Substages
 
@@ -42,7 +45,9 @@ See [approved decisions](../references/decisions.md) and [master plan](README.md
 
 ## Traceability
 
-Configuration substages are pending; the config crate contains scaffold scope only. Engine and dotenv selection are decisions tracked in the open-evidence register.
+Configuration substages are pending; the config crate contains scaffold scope
+only. Engine and dotenv selection are decisions tracked in the open-evidence
+register.
 
 | Substage | Issue | State | Evidence |
 | --- | --- | --- | --- |
@@ -74,4 +79,6 @@ Configuration substages are pending; the config crate contains scaffold scope on
 
 Load, merge, inspect and edit TOML safely, with typed portable behavior.
 
-All relevant tests, documentation, dependency checks, portability and performance evidence must accompany the work. See [work management](work-management.md).
+All relevant tests, documentation, dependency checks, portability and
+performance evidence must accompany the work. See
+[work management](work-management.md).

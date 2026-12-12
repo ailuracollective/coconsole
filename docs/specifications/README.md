@@ -2,8 +2,8 @@
 
 Status: implementation target, not a released API or a claim that a prototype
 has passed. This specification expresses the approved decisions at
-[Stage 00.02](../../plan/00-project-foundation.md#substages); it does not approve
-new ADRs, and this README approves nothing itself. See
+[Stage 00.02](../../plan/00-project-foundation.md#substages); it does not
+approve new ADRs, and this README approves nothing itself. See
 [Precedence](#precedence) below for how Accepted ADRs, this specification,
 `references/`, the plan, and GitHub issues relate. Use the
 [open evidence register](open-evidence.md) for unresolved conflicts and

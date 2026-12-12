@@ -10,19 +10,23 @@ Users and machine callers need distinguishable results, diagnostics and input.
 
 ## Decision
 
-Composed Console facade; stdout results, stderr diagnostics, stdin input. In JSON mode auxiliary messages go to stderr or are suppressed.
+Composed Console facade; stdout results, stderr diagnostics, stdin input. In
+JSON mode auxiliary messages go to stderr or are suppressed.
 
 ## Rationale
 
-Explicit stream roles keep auxiliary messages out of machine stdout while preserving human diagnostics.
+Explicit stream roles keep auxiliary messages out of machine stdout while
+preserving human diagnostics.
 
 ## Alternatives
 
-Mixed diagnostics and primary JSON on stdout is not allowed. Full-screen TUI is excluded.
+Mixed diagnostics and primary JSON on stdout is not allowed. Full-screen TUI is
+excluded.
 
 ## Consequences
 
-Consumer stream bypasses are outside framework guarantees; mixed stderr framing still needs a choice.
+Consumer stream bypasses are outside framework guarantees; mixed stderr framing
+still needs a choice.
 
 ## References
 
@@ -31,4 +35,5 @@ Consumer stream bypasses are outside framework guarantees; mixed stderr framing 
 
 ## Evidence
 
-- Implementation evidence: pending; see [POC-05: outputs and framing](../specifications/open-evidence.md#poc-05).
+- Implementation evidence: pending; see
+  [POC-05: outputs and framing](../specifications/open-evidence.md#poc-05).

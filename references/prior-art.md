@@ -1,6 +1,8 @@
 # Prior art and comparative research
 
-This is a research map assembled from the earlier design discussions. Links are documentation/repository pointers, not fresh verification of current versions or adoption. No implementation or performance claims for Coconsole are implied.
+This is a research map assembled from the earlier design discussions. Links are
+documentation/repository pointers, not fresh verification of current versions or
+adoption. No implementation or performance claims for Coconsole are implied.
 
 ## Frameworks and architecture
 
@@ -26,36 +28,64 @@ This is a research map assembled from the earlier design discussions. Links are 
 | [System Service](https://docs.rs/system-service/latest/system_service/) | Signals and daemon lifecycle | Study platform behavior |
 | [.NET Generic Host](https://learn.microsoft.com/en-us/dotnet/core/extensions/generic-host) | Shared DI, lifecycle and configuration independent of HTTP | Conceptual reference only |
 
-Other exploratory pointers: [Summer RS](https://github.com/summer-rs/summer-rs), [Cordis](https://github.com/dshbox/cordis-rs), [Upwell](https://docs.rs/upwell/latest/upwell/), [RustClamp](https://rustclamp.com/). Outside Rust: [NestJS Commander](https://docs.nestjs.com/recipes/nest-commander), [Cobra](https://github.com/spf13/cobra), [AdonisJS Ace](https://docs.adonisjs.com/guides/ace/introduction), [Oclif](https://oclif.io/), [Spectre.Console](https://spectreconsole.net/). Their conventions are not binding on Coconsole.
+Other exploratory pointers: [Summer RS](https://github.com/summer-rs/summer-rs),
+[Cordis](https://github.com/dshbox/cordis-rs),
+[Upwell](https://docs.rs/upwell/latest/upwell/),
+[RustClamp](https://rustclamp.com/). Outside Rust:
+[NestJS Commander](https://docs.nestjs.com/recipes/nest-commander),
+[Cobra](https://github.com/spf13/cobra),
+[AdonisJS Ace](https://docs.adonisjs.com/guides/ace/introduction),
+[Oclif](https://oclif.io/), [Spectre.Console](https://spectreconsole.net/).
+Their conventions are not binding on Coconsole.
 
 ## Heterogeneous functions: technical reading
 
 - [Rust Users Forum: Common data type for functions with different parameters (e.g. axum route handlers)](https://users.rust-lang.org/t/common-data-type-for-functions-with-different-parameters-e-g-axum-route-handlers/90207).
-- [Axum Handler trait](https://docs.rs/axum/latest/axum/handler/trait.Handler.html) and [source](https://docs.rs/axum/latest/src/axum/handler/mod.rs.html).
-- [Axum FromRef](https://docs.rs/axum/latest/axum/extract/trait.FromRef.html): explored for partial bags; bags subsequently rejected.
+- [Axum Handler trait](https://docs.rs/axum/latest/axum/handler/trait.Handler.html)
+  and [source](https://docs.rs/axum/latest/src/axum/handler/mod.rs.html).
+- [Axum FromRef](https://docs.rs/axum/latest/axum/extract/trait.FromRef.html):
+  explored for partial bags; bags subsequently rejected.
 - [Dptree DI source](https://docs.rs/dptree/latest/src/dptree/di.rs.html).
 - [Bevy SystemParam](https://docs.rs/bevy_ecs/latest/bevy_ecs/system/trait.SystemParam.html).
 - [Rust variadic generics design notes](https://github.com/rust-lang/lang-team/blob/main/src/design_notes/variadic_generics.md).
-- [Rust function attributes](https://doc.rust-lang.org/reference/items/functions.html), [namespaces](https://doc.rust-lang.org/reference/names/namespaces.html), [procedural macros](https://doc.rust-lang.org/reference/procedural-macros.html).
-- [inventory](https://docs.rs/inventory/) / [linkme](https://docs.rs/linkme/) were explored for distributed registration; explicit composition selected instead.
+- [Rust function attributes](https://doc.rust-lang.org/reference/items/functions.html),
+  [namespaces](https://doc.rust-lang.org/reference/names/namespaces.html),
+  [procedural macros](https://doc.rust-lang.org/reference/procedural-macros.html).
+- [inventory](https://docs.rs/inventory/) / [linkme](https://docs.rs/linkme/)
+  were explored for distributed registration; explicit composition selected
+  instead.
 
-The central finding: Rust has no general stable variadic generics; tuple-based generic traits can emulate arity (as in Axum), but the chosen #[command] macro can generate one specialized adapter per function, removing the need for a fixed arity ladder for annotated functions. A homogeneous erased invocation boundary retains typed parameter extraction within each adapter.
+The central finding: Rust has no general stable variadic generics; tuple-based
+generic traits can emulate arity (as in Axum), but the chosen #[command] macro
+can generate one specialized adapter per function, removing the need for a fixed
+arity ladder for annotated functions. A homogeneous erased invocation boundary
+retains typed parameter extraction within each adapter.
 
 ## Agent and command-line conventions
 
 - [Command Line Interface Guidelines](https://clig.dev/).
 - [JSON Schema](https://json-schema.org/).
-- [Agent CLI Guidelines](https://aclig.dev/) and [CLI Spec](https://clispec.dev/) were discussed as candidate standards; verify status and exact contracts before adopting.
-- [Model Context Protocol](https://modelcontextprotocol.io/) and [rmcp](https://docs.rs/rmcp/) are future optional adapter references, not MVP dependencies.
+- [Agent CLI Guidelines](https://aclig.dev/) and
+  [CLI Spec](https://clispec.dev/) were discussed as candidate standards; verify
+  status and exact contracts before adopting.
+- [Model Context Protocol](https://modelcontextprotocol.io/) and
+  [rmcp](https://docs.rs/rmcp/) are future optional adapter references, not MVP
+  dependencies.
 
 ## Library candidates
 
 Clap selected; optional Tokio selected.
 
-Syn, Quote, proc-macro2, trybuild, Serde, serde_json, Schemars, TOML/toml_edit, directories, dotenvy, tempfile, secrecy/keyring, tracing, inquire/dialoguer, indicatif, tabled and assert_cmd are implementation candidates, not all mandatory dependencies.
+Syn, Quote, proc-macro2, trybuild, Serde, serde_json, Schemars, TOML/toml_edit,
+directories, dotenvy, tempfile, secrecy/keyring, tracing, inquire/dialoguer,
+indicatif, tabled and assert_cmd are implementation candidates, not all
+mandatory dependencies.
 
 Crossterm only if linear terminal behavior justifies it; Ratatui excluded.
 
-Figment, config and confique were evaluated conceptually; Figment vs own lightweight loader remains the explicit comparison.
+Figment, config and confique were evaluated conceptually; Figment vs own
+lightweight loader remains the explicit comparison.
 
-For licensing, inspect the actual license of any copied code and preserve required notices. Do not assume that inspiration authorizes copying without review.
+For licensing, inspect the actual license of any copied code and preserve
+required notices. Do not assume that inspiration authorizes copying without
+review.

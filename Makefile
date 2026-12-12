@@ -32,6 +32,8 @@ help:
 	@echo "  make test                Test the workspace (default features)"
 	@echo "  make test-minimal        Test the minimal facade (--no-default-features)"
 	@echo "  make test-scripts        Run the Python script tests"
+	@echo "  make test-signals        Test the signal bridge (signals and signals,tokio)"
+	@echo "  make check-test-organization Test-organization guard (stage 00.08)"
 	@echo "  make fixtures            Run the downstream macro diagnostic fixtures"
 	@echo "  make test-tools          Test the internal-tools hooks crate"
 	@echo "  make code-analysis       Code-metrics gate (needs rust-code-analysis-cli)"
@@ -40,10 +42,10 @@ help:
 	@echo ""
 	@echo "Override the Python executable with PYTHON=..., e.g. make verify PYTHON=python"
 
-.PHONY: help verify check check-md check-md-full check-rs check-rs-default check-rs-minimal fmt fmt-rs fmt-md fmt-check fmt-check-rs fmt-check-md lint lint-rs lint-md clippy test test-minimal test-scripts check-architecture fixtures test-tools code-analysis semgrep sonar-dry-run diff-check clean
+.PHONY: help verify check check-md check-md-full check-rs check-rs-default check-rs-minimal fmt fmt-rs fmt-md fmt-check fmt-check-rs fmt-check-md lint lint-rs lint-md clippy clippy-signals test test-minimal test-signals test-scripts check-architecture check-test-organization fixtures test-tools code-analysis semgrep sonar-dry-run diff-check clean
 
 # Full gate; exclusions explained in docs/quality.md.
-verify: check test test-minimal test-scripts fixtures test-tools diff-check
+verify: check test test-minimal test-signals test-scripts fixtures test-tools diff-check
 
 fmt-rs:
 	cargo fmt --all
@@ -71,6 +73,16 @@ test-scripts:
 
 check-architecture:
 	$(PYTHON) scripts/check_architecture.py
+
+check-test-organization:
+	$(PYTHON) scripts/check_test_organization.py --current-substage 00.08
+
+clippy-signals:
+	cargo clippy -p coconsole --all-targets --features signals --locked -- -D warnings
+
+test-signals:
+	cargo test -p coconsole --no-default-features --features signals --test signal_cancellation --locked
+	cargo test -p coconsole --no-default-features --features signals,tokio --test signal_cancellation --locked
 
 fixtures:
 	cargo fetch --locked
@@ -103,15 +115,16 @@ fmt-md:
 fmt-check-md:
 	$(RUMDL) fmt --check .
 
-# MD013 disabled pending baseline calibration.
+# MD013 enforced at 80 columns; .rumdl.toml enables reflow for
+# prose and exempts code blocks, whose lines cannot wrap.
 lint-md:
-	$(RUMDL) check --disable MD013 .
+	$(RUMDL) check .
 
 fmt: fmt-rs fmt-md
 
 fmt-check: fmt-check-rs fmt-check-md
 
-lint-rs: clippy check-architecture
+lint-rs: clippy clippy-signals check-architecture check-test-organization
 
 lint: lint-rs lint-md
 
