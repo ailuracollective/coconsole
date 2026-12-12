@@ -1,10 +1,11 @@
+#![cfg(unix)]
 //! Build-only sampling profile: where does `Parser::nested` spend
 //! its time (validation vs flatten/clones vs clap projection)?
 //!
 //! Run with `cargo bench -p coconsole --bench profile_build`.
 //! Uses `pprof` (perf_event, per-process) over a pure build loop on
-//! the complex example tree, writes a flamegraph SVG to
-//! `/tmp/opencode/flamegraph-buildonly.svg`, and prints the top
+//! the complex example tree, writes collapsed stacks to the
+//! system temp directory, and prints the top
 //! sampled leaf frames by self samples.
 
 #[allow(dead_code, unused_imports)]
@@ -39,10 +40,21 @@ fn main() {
     let elapsed = start.elapsed();
     let report = guard.report().build().expect("report builds");
 
-    let path = "/tmp/opencode/flamegraph-buildonly.svg";
-    let mut file = std::fs::File::create(path).expect("flamegraph file");
-    report.flamegraph(&mut file).expect("flamegraph writes");
-    println!("flamegraph[buildonly]: {path}");
+    let path = std::env::temp_dir().join("flamegraph-buildonly.collapsed");
+    let mut collapsed = String::new();
+    for (frames, count) in &report.data {
+        let names: Vec<String> = frames
+            .frames
+            .iter()
+            .rev()
+            .filter_map(|inner| inner.first())
+            .map(|symbol| symbol.name())
+            .collect();
+        collapsed.push_str(&names.join(";"));
+        collapsed.push_str(&format!(" {count}\n"));
+    }
+    std::fs::write(&path, collapsed).expect("collapsed stacks write");
+    println!("flamegraph[buildonly]: {}", path.display());
     println!(
         "build loop: {} ns/op over {ITERATIONS} iterations",
         elapsed.as_nanos() / u128::from(ITERATIONS)

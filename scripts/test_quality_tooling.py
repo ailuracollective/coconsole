@@ -93,18 +93,14 @@ class SonarTests(unittest.TestCase):
         self.assertEqual(["crates"], sonar["sources"])
         self.assertFalse([k for k in sonar if "host" in k or "token" in k])
 
-    @unittest.skipUnless(yaml is not None, "PyYAML is not installed")
-    def test_workflow_is_push_only_and_pinned(self):
-        text = (ROOT / ".github/workflows/sonarqube.yml").read_text()
-        workflow = yaml.safe_load(text)
-        self.assertEqual({"push", "workflow_dispatch"}, set(workflow["on"]))
-        self.assertIn(
-            "cargo install cargo-sonar-scanner --version 1.1.0 --locked", text
-        )
-        self.assertIn("sonar-scanner-1.1.0", text)
-        job = workflow["jobs"]["sonar-analyze"]
-        self.assertIn("timeout-minutes", job)
-        self.assertFalse(job["steps"][0]["with"]["persist-credentials"])
+    def test_sonar_runs_locally_only(self):
+        # No CI workflow and no server instance yet: analysis is a
+        # local-only dry run (see docs/quality.md). The metadata
+        # table stays so an instance can be pointed at later.
+        self.assertFalse((ROOT / ".github/workflows/sonarqube.yml").exists())
+        makefile = (ROOT / "Makefile").read_text()
+        self.assertIn("sonar-dry-run:", makefile)
+        self.assertIn("cargo sonar-scanner --dry-run", makefile)
 
 
 if __name__ == "__main__":

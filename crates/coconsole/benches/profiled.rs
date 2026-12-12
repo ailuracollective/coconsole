@@ -1,9 +1,10 @@
+#![cfg(unix)]
 //! Sampling profile of the parity workloads (both sides).
 //!
 //! Run with `cargo bench -p coconsole --bench profiled`.
 //! Uses `pprof` (perf_event, per-process; no `perf` binary needed)
-//! at 999 Hz while each side runs its hot loops, then writes a
-//! flamegraph SVG per side under `/tmp/opencode/` and prints the
+//! at 999 Hz while each side runs its hot loops, then writes
+//! collapsed stacks per side in the system temp directory and prints the
 //! top sampled leaf frames. Included example modules are the same
 //! `complex_cli` / `complex_cli_clap` pair as `parity_clap.rs`.
 
@@ -39,6 +40,26 @@ const COMPILE_ARGS: [&str; 11] = [
     "app",
 ];
 
+/// Writes the sampled stacks in collapsed-stack format
+/// (`frame;frame;… count`, root first) for external flamegraph
+/// renderers. This replaces pprof's inferno SVG writer, whose
+/// quick-xml dependency carries open advisories.
+fn write_collapsed(report: &pprof::Report, path: &std::path::Path) {
+    let mut out = String::new();
+    for (frames, count) in &report.data {
+        let names: Vec<String> = frames
+            .frames
+            .iter()
+            .rev()
+            .filter_map(|inner| inner.first())
+            .map(|symbol| symbol.name())
+            .collect();
+        out.push_str(&names.join(";"));
+        out.push_str(&format!(" {count}\n"));
+    }
+    std::fs::write(path, out).expect("collapsed stacks write");
+}
+
 fn profile(label: &str, workload: impl FnMut()) {
     let guard = ProfilerGuardBuilder::default()
         .frequency(999)
@@ -47,10 +68,9 @@ fn profile(label: &str, workload: impl FnMut()) {
     let mut workload = workload;
     workload();
     let report = guard.report().build().expect("report builds");
-    let path = format!("/tmp/opencode/flamegraph-{label}.svg");
-    let mut file = std::fs::File::create(&path).expect("flamegraph file");
-    report.flamegraph(&mut file).expect("flamegraph writes");
-    println!("flamegraph[{label}]: {path}");
+    let path = std::env::temp_dir().join(format!("flamegraph-{label}.collapsed"));
+    write_collapsed(&report, &path);
+    println!("flamegraph[{label}]: {}", path.display());
 
     // Self time: innermost frame of each stack (first in pprof order),
     // weighted by the stack's sample count.
