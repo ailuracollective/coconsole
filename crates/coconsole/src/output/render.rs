@@ -11,6 +11,8 @@
 use std::io::{self, Write};
 use std::process::ExitCode;
 
+use thiserror::Error;
+
 use crate::console::MessageLevel;
 use crate::core_contracts::outcome::{CommandOutcome, SecondaryFailure};
 use crate::machine_error::{MachineDiagnostic, render_error_document_borrowed};
@@ -68,71 +70,96 @@ impl FailureStream {
     }
 }
 
-/// Whether the failure happened while writing bytes or while
-/// flushing already-accepted bytes: distinct classes with
-/// distinct diagnostics.
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum FailureOperation {
-    Write,
-    Flush,
-}
-
-/// One framework write/flush failure, classified: the stream, the
-/// operation, how many bytes the sink accepted before a write
-/// failed (`0` for an immediate or flush failure), and the
-/// underlying error.
-#[derive(Debug)]
-struct OutputFailure {
-    stream: FailureStream,
-    operation: FailureOperation,
-    accepted: usize,
-    error: io::Error,
+/// One framework write/flush failure, classified per stream and
+/// failure class. The `Display` text is the distinct diagnostic
+/// naming the class: one text line in text rendering, the same
+/// text folded into the machine document's diagnostics in machine
+/// rendering.
+#[derive(Debug, Error)]
+enum OutputFailure {
+    /// The sink accepted no bytes before failing.
+    #[error("could not write command result to {stream}: {error}")]
+    Write {
+        /// Stream role label (`stdout` or `stderr`).
+        stream: &'static str,
+        /// The underlying write error.
+        #[source]
+        error: io::Error,
+    },
+    /// The sink accepted some bytes before failing; accepted
+    /// bytes cannot be retracted.
+    #[error(
+        "could not write command result to {stream}: partial write after {accepted} {unit}: {error}"
+    )]
+    PartialWrite {
+        /// Stream role label (`stdout` or `stderr`).
+        stream: &'static str,
+        /// Bytes accepted before the failure.
+        accepted: usize,
+        /// `byte` for one accepted byte, `bytes` otherwise.
+        unit: &'static str,
+        /// The underlying write error.
+        #[source]
+        error: io::Error,
+    },
+    /// Bytes the sink accepted could not be flushed to it.
+    #[error("could not flush command result to {stream}: {error}")]
+    Flush {
+        /// Stream role label (`stdout` or `stderr`).
+        stream: &'static str,
+        /// The underlying flush error.
+        #[source]
+        error: io::Error,
+    },
 }
 
 impl OutputFailure {
-    /// The process status this failure fixes on the stdout role:
-    /// an immediate broken pipe — at write, before any byte was
-    /// accepted, or at flush — maps to 141, the shell SIGPIPE
-    /// convention; a partial write (bytes already accepted cannot
-    /// be retracted) and every other failure map to general
-    /// failure. Never consulted for stderr failures, where the
-    /// status already decided stands.
-    fn status(&self) -> ExitCode {
-        let broken_pipe = self.error.kind() == io::ErrorKind::BrokenPipe;
-        let immediate = self.operation == FailureOperation::Flush || self.accepted == 0;
-        if broken_pipe && immediate {
-            ExitCode::from(141)
+    /// Builds the write-failure variant for `accepted` bytes
+    /// accepted before `error`.
+    fn write_failure(stream: FailureStream, accepted: usize, error: io::Error) -> Self {
+        if accepted > 0 {
+            Self::PartialWrite {
+                stream: stream.label(),
+                accepted,
+                unit: if accepted == 1 { "byte" } else { "bytes" },
+                error,
+            }
         } else {
-            ExitCode::FAILURE
+            Self::Write {
+                stream: stream.label(),
+                error,
+            }
         }
     }
 
-    /// The distinct diagnostic naming this class: one text line in
-    /// text rendering, the same text folded into the machine
-    /// document's diagnostics in machine rendering.
-    fn diagnostic(&self) -> String {
-        match self.operation {
-            FailureOperation::Flush => format!(
-                "could not flush command result to {}: {}",
-                self.stream.label(),
-                self.error
-            ),
-            FailureOperation::Write if self.accepted > 0 => {
-                let unit = if self.accepted == 1 { "byte" } else { "bytes" };
-                format!(
-                    "could not write command result to {}: partial write after {} {}: {}",
-                    self.stream.label(),
-                    self.accepted,
-                    unit,
-                    self.error
-                )
-            }
-            FailureOperation::Write => format!(
-                "could not write command result to {}: {}",
-                self.stream.label(),
-                self.error
-            ),
+    /// The underlying error kind, for status mapping.
+    fn kind(&self) -> io::ErrorKind {
+        match self {
+            Self::Write { error, .. }
+            | Self::PartialWrite { error, .. }
+            | Self::Flush { error, .. } => error.kind(),
         }
+    }
+
+    /// The process status this failure fixes on the stdout role:
+    /// an immediate broken pipe — at write, before any byte was
+    /// accepted, or at flush — maps to 141, the shell SIGPIPE
+    /// convention; a partial write and every other failure map
+    /// to general failure. Never consulted for stderr failures,
+    /// where the status already decided stands.
+    fn status(&self) -> ExitCode {
+        match self {
+            Self::PartialWrite { .. } => ExitCode::FAILURE,
+            Self::Write { .. } | Self::Flush { .. } if self.kind() == io::ErrorKind::BrokenPipe => {
+                ExitCode::from(141)
+            }
+            Self::Write { .. } | Self::Flush { .. } => ExitCode::FAILURE,
+        }
+    }
+
+    /// The distinct diagnostic naming this class.
+    fn diagnostic(&self) -> String {
+        self.to_string()
     }
 }
 
@@ -151,37 +178,33 @@ fn write_all_classified(
     while !rest.is_empty() {
         match sink.write(rest) {
             Ok(0) => {
-                return Err(OutputFailure {
+                return Err(OutputFailure::write_failure(
                     stream,
-                    operation: FailureOperation::Write,
                     accepted,
-                    error: io::Error::new(io::ErrorKind::WriteZero, "writer wrote zero bytes"),
-                });
+                    io::Error::new(io::ErrorKind::WriteZero, "writer wrote zero bytes"),
+                ));
             }
             Ok(count) => {
                 accepted += count;
                 rest = &rest[count..];
             }
             Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-            Err(error) => {
-                return Err(OutputFailure {
-                    stream,
-                    operation: FailureOperation::Write,
-                    accepted,
-                    error,
-                });
-            }
+            Err(error) => return Err(OutputFailure::write_failure(stream, accepted, error)),
         }
     }
+    flush_classified(stream, sink)
+}
+
+/// Flushes one framework stream, retrying `Interrupted` in place
+/// and classifying any other failure as the flush class.
+fn flush_classified(stream: FailureStream, sink: &mut impl Write) -> Result<(), OutputFailure> {
     loop {
         match sink.flush() {
             Ok(()) => return Ok(()),
             Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
             Err(error) => {
-                return Err(OutputFailure {
-                    stream,
-                    operation: FailureOperation::Flush,
-                    accepted: 0,
+                return Err(OutputFailure::Flush {
+                    stream: stream.label(),
                     error,
                 });
             }
@@ -295,13 +318,9 @@ fn write_secondary_lines(
     styled: bool,
 ) -> Result<(), OutputFailure> {
     for failure in secondary {
-        write_secondary_failure(stderr, failure, styled).map_err(|error| OutputFailure {
-            stream: FailureStream::Stderr,
-            operation: FailureOperation::Write,
-            accepted: 0,
-            error,
-        })?;
-        write_all_classified(FailureStream::Stderr, stderr, &[])?;
+        write_secondary_failure(stderr, failure, styled)
+            .map_err(|error| OutputFailure::write_failure(FailureStream::Stderr, 0, error))?;
+        flush_classified(FailureStream::Stderr, stderr)?;
     }
     Ok(())
 }

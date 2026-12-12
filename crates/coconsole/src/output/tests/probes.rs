@@ -4,8 +4,10 @@
 //! retries, partial stderr writes, mid-list secondary failures,
 //! and supersession edges the enumerated target does not cover.
 
-use std::io::{self, Write};
+use std::io;
 use std::process::ExitCode;
+
+use coconsole_test_support::{ScriptStep, ScriptedWriter};
 
 use crate::core_contracts::error::CommandError;
 use crate::core_contracts::lifecycle::LifecyclePhase;
@@ -15,84 +17,6 @@ use crate::output::{
 };
 
 use super::secondary;
-
-/// One scripted step of a [`ScriptedWriter`] call.
-#[derive(Clone)]
-enum ScriptStep {
-    /// Accept up to this many bytes of the offered buffer.
-    Accept(usize),
-    /// Accept the whole buffer.
-    All,
-    /// Fail with this error kind.
-    Err(io::ErrorKind),
-}
-
-/// A sink whose write and flush calls consume their own step
-/// scripts (default past the script: accept / flush ok), recording
-/// accepted bytes and counting every attempt.
-struct ScriptedWriter {
-    write_steps: Vec<ScriptStep>,
-    flush_steps: Vec<ScriptStep>,
-    received: Vec<u8>,
-    write_calls: usize,
-    flush_calls: usize,
-}
-
-impl ScriptedWriter {
-    fn new(write_steps: Vec<ScriptStep>, flush_steps: Vec<ScriptStep>) -> Self {
-        Self {
-            write_steps,
-            flush_steps,
-            received: Vec::new(),
-            write_calls: 0,
-            flush_calls: 0,
-        }
-    }
-
-    fn ok() -> Self {
-        Self::new(Vec::new(), Vec::new())
-    }
-}
-
-fn scripted_error(kind: io::ErrorKind) -> io::Error {
-    let message = match kind {
-        io::ErrorKind::BrokenPipe => "broken pipe",
-        io::ErrorKind::PermissionDenied => "permission denied",
-        io::ErrorKind::Interrupted => "interrupted",
-        _ => "scripted sink failure",
-    };
-    io::Error::new(kind, message)
-}
-
-impl Write for ScriptedWriter {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.write_calls += 1;
-        let step = match self.write_steps.get(self.write_calls - 1) {
-            Some(step) => step.clone(),
-            None => ScriptStep::All,
-        };
-        match step {
-            ScriptStep::All => {
-                self.received.extend_from_slice(buf);
-                Ok(buf.len())
-            }
-            ScriptStep::Accept(limit) => {
-                let accepted = limit.min(buf.len());
-                self.received.extend_from_slice(&buf[..accepted]);
-                Ok(accepted)
-            }
-            ScriptStep::Err(kind) => Err(scripted_error(kind)),
-        }
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        self.flush_calls += 1;
-        match self.flush_steps.get(self.flush_calls - 1) {
-            Some(ScriptStep::Err(kind)) => Err(scripted_error(*kind)),
-            _ => Ok(()),
-        }
-    }
-}
 
 #[test]
 fn interrupted_stdout_write_is_retried_then_partial_error_is_failure_not_141() {
@@ -113,9 +37,9 @@ fn interrupted_stdout_write_is_retried_then_partial_error_is_failure_not_141() {
         &mut stderr,
     );
     assert_eq!(status, ExitCode::FAILURE);
-    assert_eq!(stdout.received, b"pa");
-    assert_eq!(stdout.write_calls, 3);
-    assert_eq!(stdout.flush_calls, 0);
+    assert_eq!(stdout.received(), b"pa");
+    assert_eq!(stdout.write_calls(), 3);
+    assert_eq!(stdout.flush_calls(), 0);
     assert_eq!(
         String::from_utf8(stderr).unwrap(),
         "could not write command result to stdout: partial write after 2 bytes: broken pipe\n"
@@ -135,8 +59,8 @@ fn stdout_flush_broken_pipe_after_empty_payload_maps_to_141() {
         &mut stderr,
     );
     assert_eq!(status, ExitCode::from(141));
-    assert_eq!(stdout.write_calls, 0);
-    assert_eq!(stdout.flush_calls, 1);
+    assert_eq!(stdout.write_calls(), 0);
+    assert_eq!(stdout.flush_calls(), 1);
     assert_eq!(
         String::from_utf8(stderr).unwrap(),
         "could not flush command result to stdout: broken pipe\n"
@@ -170,12 +94,13 @@ fn stderr_partial_primary_line_keeps_status_and_skips_secondaries() {
         &mut stderr,
     );
     assert_eq!(status, ExitCode::from(2));
-    assert_eq!(stderr.received, b"bad ");
+    assert_eq!(stderr.received(), b"bad ");
     assert_eq!(
-        stderr.write_calls, 2,
+        stderr.write_calls(),
+        2,
         "one partial write, one error, no retry"
     );
-    assert_eq!(stderr.flush_calls, 0);
+    assert_eq!(stderr.flush_calls(), 0);
 }
 
 #[test]
@@ -202,9 +127,9 @@ fn stdout_failure_diagnostic_partial_stderr_keeps_mapped_status() {
         &mut stderr,
     );
     assert_eq!(status, ExitCode::from(141));
-    assert_eq!(stderr.received, b"could");
-    assert_eq!(stderr.write_calls, 2);
-    assert_eq!(stderr.flush_calls, 0);
+    assert_eq!(stderr.received(), b"could");
+    assert_eq!(stderr.write_calls(), 2);
+    assert_eq!(stderr.flush_calls(), 0);
 }
 
 #[test]
@@ -281,10 +206,10 @@ fn machine_document_stderr_partial_write_keeps_status_without_retry() {
         &mut stderr,
     );
     assert_eq!(status, ExitCode::FAILURE);
-    assert_eq!(stdout.write_calls, 0);
-    assert_eq!(stderr.received, b"{\"version\"");
-    assert_eq!(stderr.write_calls, 2, "one document attempt, no retry");
-    assert_eq!(stderr.flush_calls, 0);
+    assert_eq!(stdout.write_calls(), 0);
+    assert_eq!(stderr.received(), b"{\"version\"");
+    assert_eq!(stderr.write_calls(), 2, "one document attempt, no retry");
+    assert_eq!(stderr.flush_calls(), 0);
 }
 
 #[test]
@@ -307,8 +232,8 @@ fn machine_explicit_exit_with_secondary_never_touches_stdout() {
         &mut stderr,
     );
     assert_eq!(status, ExitCode::from(3));
-    assert_eq!(stdout.write_calls, 0);
-    assert_eq!(stdout.flush_calls, 0);
+    assert_eq!(stdout.write_calls(), 0);
+    assert_eq!(stdout.flush_calls(), 0);
     let document = String::from_utf8(stderr).unwrap();
     assert!(
         document.starts_with("{\"version\":\"1.0.0\",\"error\":null"),
@@ -354,9 +279,9 @@ fn text_secondary_line_failure_midway_stops_later_lines_and_keeps_first_code() {
         ExitCode::FAILURE,
         "intended status is the first secondary (1)"
     );
-    assert_eq!(stderr.write_calls, 6);
-    assert_eq!(stderr.flush_calls, 1, "only the first line was flushed");
-    let received = String::from_utf8_lossy(&stderr.received);
+    assert_eq!(stderr.write_calls(), 6);
+    assert_eq!(stderr.flush_calls(), 1, "only the first line was flushed");
+    let received = String::from_utf8_lossy(stderr.received());
     assert!(
         received.starts_with("after hook failure: first boom\nbef"),
         "{received}"
@@ -410,8 +335,8 @@ fn text_primary_failure_never_writes_stdout() {
         &mut stderr,
     );
     assert_eq!(status, ExitCode::from(7));
-    assert_eq!(stdout.write_calls, 0);
-    assert_eq!(stdout.flush_calls, 0);
+    assert_eq!(stdout.write_calls(), 0);
+    assert_eq!(stdout.flush_calls(), 0);
     assert_eq!(String::from_utf8(stderr).unwrap(), "boom\n");
 }
 
@@ -430,12 +355,12 @@ fn framework_writes_flush_after_each_write() {
         &mut stderr,
     );
     assert_eq!(status, ExitCode::FAILURE);
-    assert_eq!(stdout.write_calls, 1);
-    assert_eq!(stdout.flush_calls, 1);
+    assert_eq!(stdout.write_calls(), 1);
+    assert_eq!(stdout.flush_calls(), 1);
     // Each secondary line streams as four segment writes
     // (phase, separator, message, terminator) plus one flush.
-    assert_eq!(stderr.write_calls, 8);
-    assert_eq!(stderr.flush_calls, 2, "each framework write flushes");
+    assert_eq!(stderr.write_calls(), 8);
+    assert_eq!(stderr.flush_calls(), 2, "each framework write flushes");
 }
 
 #[test]
@@ -448,8 +373,8 @@ fn interrupted_flush_is_retried_then_success_delivers() {
         &mut stderr,
     );
     assert_eq!(status, ExitCode::SUCCESS);
-    assert_eq!(stdout.received, b"payload\n");
-    assert_eq!(stdout.flush_calls, 2, "interrupted flush, then the retry");
+    assert_eq!(stdout.received(), b"payload\n");
+    assert_eq!(stdout.flush_calls(), 2, "interrupted flush, then the retry");
     assert!(stderr.is_empty());
 }
 
@@ -469,7 +394,7 @@ fn interrupted_flush_then_broken_pipe_is_the_flush_class() {
         &mut stderr,
     );
     assert_eq!(status, ExitCode::from(141));
-    assert_eq!(stdout.flush_calls, 2);
+    assert_eq!(stdout.flush_calls(), 2);
     assert_eq!(
         String::from_utf8(stderr).unwrap(),
         "could not flush command result to stdout: broken pipe\n"
@@ -489,6 +414,6 @@ fn machine_document_stderr_flush_failure_keeps_status() {
         &mut stderr,
     );
     assert_eq!(status, ExitCode::FAILURE);
-    assert_eq!(stderr.write_calls, 1);
-    assert_eq!(stderr.flush_calls, 1, "one flush attempt, no retry");
+    assert_eq!(stderr.write_calls(), 1);
+    assert_eq!(stderr.flush_calls(), 1, "one flush attempt, no retry");
 }

@@ -6,6 +6,7 @@ use crate::core_contracts::lifecycle::LifecyclePhase;
 use crate::core_contracts::outcome::{CommandOutcome, SecondaryFailure};
 use crate::execution::SyncOutcome;
 use crate::machine_error::MachineDiagnostic;
+use coconsole_test_support::{ScriptStep, ScriptedWriter};
 use std::any::Any;
 use std::io;
 use std::process::ExitCode;
@@ -754,43 +755,12 @@ fn machine_success_without_failures_emits_no_document() {
     assert!(stderr.is_empty());
 }
 
-/// A stdout sink whose every write fails immediately.
-struct BrokenStdout {
-    kind: io::ErrorKind,
-}
-
-impl io::Write for BrokenStdout {
-    fn write(&mut self, _buf: &[u8]) -> io::Result<usize> {
-        Err(io::Error::new(self.kind, "sink closed"))
-    }
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-
-/// A stderr sink counting write attempts (no-retry pin).
-struct CountingBrokenStderr {
-    write_calls: usize,
-}
-
-impl io::Write for CountingBrokenStderr {
-    fn write(&mut self, _buf: &[u8]) -> io::Result<usize> {
-        self.write_calls += 1;
-        Err(io::Error::new(io::ErrorKind::BrokenPipe, "sink closed"))
-    }
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-
 #[test]
 fn text_stdout_failure_reports_output_diagnostic_then_secondaries() {
     // The output-failure line leads (it is the primary delivery
     // failure), secondaries still follow on the working stderr,
     // and the stdout class fixes the status.
-    let mut stdout = BrokenStdout {
-        kind: io::ErrorKind::BrokenPipe,
-    };
+    let mut stdout = ScriptedWriter::new(vec![ScriptStep::Err(io::ErrorKind::BrokenPipe)], vec![]);
     let mut stderr: Vec<u8> = Vec::new();
     let secondaries = [secondary(
         LifecyclePhase::Finally,
@@ -805,7 +775,7 @@ fn text_stdout_failure_reports_output_diagnostic_then_secondaries() {
     assert_eq!(code, ExitCode::from(141));
     assert_eq!(
         String::from_utf8(stderr).unwrap(),
-        "could not write command result to stdout: sink closed\n\
+        "could not write command result to stdout: broken pipe\n\
          finally hook failure: finally boom\n"
     );
 }
@@ -815,7 +785,7 @@ fn text_stderr_failure_skips_secondary_lines_without_retry() {
     // Once stderr fails on the primary line, no secondary line
     // is attempted and the primary code stands.
     let mut stdout: Vec<u8> = Vec::new();
-    let mut stderr = CountingBrokenStderr { write_calls: 0 };
+    let mut stderr = ScriptedWriter::new(vec![ScriptStep::Err(io::ErrorKind::BrokenPipe)], vec![]);
     let secondaries = [secondary(
         LifecyclePhase::Finally,
         CommandError::general("finally boom"),
@@ -827,65 +797,7 @@ fn text_stderr_failure_skips_secondary_lines_without_retry() {
         &mut stderr,
     );
     assert_eq!(code, ExitCode::from(2));
-    assert_eq!(stderr.write_calls, 1);
-}
-
-/// How a [`FailingWriter`] fails: immediately on write, after a
-/// partial accept, or only on flush.
-enum FailMode {
-    Immediate(io::ErrorKind),
-    Partial { limit: usize },
-    Flush(io::ErrorKind),
-}
-
-/// A sink failing per the output-failure matrix, counting
-/// attempts so the no-retry rule is assertable on stderr.
-struct FailingWriter {
-    mode: FailMode,
-    received: Vec<u8>,
-    write_calls: usize,
-    flush_calls: usize,
-}
-
-impl FailingWriter {
-    fn new(mode: FailMode) -> Self {
-        Self {
-            mode,
-            received: Vec::new(),
-            write_calls: 0,
-            flush_calls: 0,
-        }
-    }
-}
-
-impl io::Write for FailingWriter {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.write_calls += 1;
-        match &self.mode {
-            FailMode::Immediate(kind) => Err(io::Error::new(*kind, "sink closed")),
-            FailMode::Partial { limit } => {
-                let room = limit.saturating_sub(self.received.len());
-                if room == 0 {
-                    return Err(io::Error::new(io::ErrorKind::BrokenPipe, "sink closed"));
-                }
-                let accepted = room.min(buf.len());
-                self.received.extend_from_slice(&buf[..accepted]);
-                Ok(accepted)
-            }
-            FailMode::Flush(_) => {
-                self.received.extend_from_slice(buf);
-                Ok(buf.len())
-            }
-        }
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        self.flush_calls += 1;
-        match &self.mode {
-            FailMode::Flush(kind) => Err(io::Error::new(*kind, "sink closed")),
-            _ => Ok(()),
-        }
-    }
+    assert_eq!(stderr.write_calls(), 1);
 }
 
 #[test]
@@ -895,7 +807,7 @@ fn machine_stdout_broken_pipe_folds_output_diagnostic_and_maps_141() {
     // folded output diagnostic (handler diagnostics fold too, as
     // on any failure), and the process status is the matrix
     // mapping, not a document code.
-    let mut stdout = FailingWriter::new(FailMode::Immediate(io::ErrorKind::BrokenPipe));
+    let mut stdout = ScriptedWriter::new(vec![ScriptStep::Err(io::ErrorKind::BrokenPipe)], vec![]);
     let mut stderr: Vec<u8> = Vec::new();
     let diagnostics = [MachineDiagnostic::new(MessageLevel::Warning, "heads up")];
     let code = render_with_secondary_and_rendering(
@@ -907,19 +819,24 @@ fn machine_stdout_broken_pipe_folds_output_diagnostic_and_maps_141() {
         &mut stderr,
     );
     assert_eq!(code, ExitCode::from(141));
-    assert!(stdout.received.is_empty());
+    assert!(stdout.received().is_empty());
     assert_eq!(
         String::from_utf8(stderr).unwrap(),
         "{\"version\":\"1.0.0\",\"error\":null,\
          \"secondary_failures\":[],\
-         \"diagnostics\":[{\"level\":\"warning\",\"message\":\"heads up\"},\
-         {\"level\":\"error\",\"message\":\"could not write command result to stdout: sink closed\"}]}\n"
+         \"diagnostics\":[{\"level\":\"warning\",\"message\":\"heads up\"},{\"level\":\"error\",\"message\":\"could not write command result to stdout: broken pipe\"}]}\n"
     );
 }
 
 #[test]
 fn machine_stdout_partial_write_folds_partial_diagnostic_and_maps_failure() {
-    let mut stdout = FailingWriter::new(FailMode::Partial { limit: 3 });
+    let mut stdout = ScriptedWriter::new(
+        vec![
+            ScriptStep::Accept(3),
+            ScriptStep::Err(io::ErrorKind::BrokenPipe),
+        ],
+        vec![],
+    );
     let mut stderr: Vec<u8> = Vec::new();
     let code = render_with_secondary_and_rendering(
         CommandOutcome::Success("payload\n".to_string()),
@@ -930,12 +847,12 @@ fn machine_stdout_partial_write_folds_partial_diagnostic_and_maps_failure() {
         &mut stderr,
     );
     assert_eq!(code, ExitCode::FAILURE);
-    assert_eq!(stdout.received, b"pay");
+    assert_eq!(stdout.received(), b"pay");
     assert_eq!(
         String::from_utf8(stderr).unwrap(),
         "{\"version\":\"1.0.0\",\"error\":null,\
          \"secondary_failures\":[],\
-         \"diagnostics\":[{\"level\":\"error\",\"message\":\"could not write command result to stdout: partial write after 3 bytes: sink closed\"}]}\n"
+         \"diagnostics\":[{\"level\":\"error\",\"message\":\"could not write command result to stdout: partial write after 3 bytes: broken pipe\"}]}\n"
     );
 }
 
@@ -944,7 +861,7 @@ fn machine_stdout_failure_with_secondaries_folds_everything_and_maps_141() {
     // Success payload plus a finally failure: the stdout class
     // supersedes the secondary status (payload undelivered) while
     // the secondary still folds into the one document.
-    let mut stdout = FailingWriter::new(FailMode::Immediate(io::ErrorKind::BrokenPipe));
+    let mut stdout = ScriptedWriter::new(vec![ScriptStep::Err(io::ErrorKind::BrokenPipe)], vec![]);
     let mut stderr: Vec<u8> = Vec::new();
     let secondaries = [secondary(
         LifecyclePhase::Finally,
@@ -962,9 +879,8 @@ fn machine_stdout_failure_with_secondaries_folds_everything_and_maps_141() {
     assert_eq!(
         String::from_utf8(stderr).unwrap(),
         "{\"version\":\"1.0.0\",\"error\":null,\
-         \"secondary_failures\":[{\"phase\":\"finally\",\"kind\":\"custom\",\
-         \"message\":\"cleanup failed\",\"exit_code\":7}],\
-         \"diagnostics\":[{\"level\":\"error\",\"message\":\"could not write command result to stdout: sink closed\"}]}\n"
+         \"secondary_failures\":[{\"phase\":\"finally\",\"kind\":\"custom\",\"message\":\"cleanup failed\",\"exit_code\":7}],\
+         \"diagnostics\":[{\"level\":\"error\",\"message\":\"could not write command result to stdout: broken pipe\"}]}\n"
     );
 }
 
@@ -973,7 +889,7 @@ fn machine_stderr_failure_keeps_primary_code_without_retry() {
     // The document write itself fails; the primary code stands
     // and nothing is written twice.
     let mut stdout: Vec<u8> = Vec::new();
-    let mut stderr = FailingWriter::new(FailMode::Immediate(io::ErrorKind::BrokenPipe));
+    let mut stderr = ScriptedWriter::new(vec![ScriptStep::Err(io::ErrorKind::BrokenPipe)], vec![]);
     let code = render_with_secondary_and_rendering(
         CommandOutcome::Failure(CommandError::custom(7, "handler failed").unwrap()),
         &[],
@@ -984,13 +900,16 @@ fn machine_stderr_failure_keeps_primary_code_without_retry() {
     );
     assert_eq!(code, ExitCode::from(7));
     assert!(stdout.is_empty());
-    assert_eq!(stderr.write_calls, 1, "one document attempt, no retry");
+    assert_eq!(stderr.write_calls(), 1, "one document attempt, no retry");
 }
 
 #[test]
 fn machine_stderr_flush_failure_keeps_primary_code() {
     let mut stdout: Vec<u8> = Vec::new();
-    let mut stderr = FailingWriter::new(FailMode::Flush(io::ErrorKind::PermissionDenied));
+    let mut stderr = ScriptedWriter::new(
+        vec![],
+        vec![ScriptStep::Err(io::ErrorKind::PermissionDenied)],
+    );
     let code = render_with_secondary_and_rendering(
         CommandOutcome::Failure(CommandError::general("handler failed")),
         &[],
@@ -1000,11 +919,9 @@ fn machine_stderr_flush_failure_keeps_primary_code() {
         &mut stderr,
     );
     assert_eq!(code, ExitCode::FAILURE);
-    assert_eq!(stderr.flush_calls, 1);
+    assert_eq!(stderr.flush_calls(), 1);
     assert_eq!(
-        String::from_utf8(stderr.received).unwrap(),
-        "{\"version\":\"1.0.0\",\"error\":{\"kind\":\"general_failure\",\
-         \"message\":\"handler failed\",\"exit_code\":1},\
-         \"secondary_failures\":[],\"diagnostics\":[]}\n"
+        String::from_utf8(stderr.received().to_vec()).unwrap(),
+        "{\"version\":\"1.0.0\",\"error\":{\"kind\":\"general_failure\",\"message\":\"handler failed\",\"exit_code\":1},\"secondary_failures\":[],\"diagnostics\":[]}\n"
     );
 }

@@ -166,3 +166,14 @@ pipeline unit; no Writer trigger).
   0, `check_architecture.py` exit 0, macro fixtures PASS, `make check-md`,
   `git diff --check`. Next: push the merge to the fork PR head and re-verify PR
   checks on the new SHA.
+- L7 (2026-12-12): Infra-reuse pass at maintainer request. `OutputFailure` is
+  now a `thiserror`-derived typed error in `output/render.rs` (the
+  external-crate error pattern of coding-standard §5; `Display` is the class
+  diagnostic, `#[source]` carries the `io::Error`), and the flush loop is shared
+  via `flush_classified`. The three divergent failing-writer doubles (unit
+  tests, scripted probes, `output_failures` integration) are replaced by one
+  `ScriptedWriter` in the dev-only external leaf `coconsole-test-support`
+  (ADR-22 sanctioned support home), used from all three sites; the readability
+  advisory for writer duplication is closed by this. Gates: workspace tests exit
+  0, clippy `-D warnings`, fmt, test-organization and architecture checks exit
+  0, fixtures PASS.

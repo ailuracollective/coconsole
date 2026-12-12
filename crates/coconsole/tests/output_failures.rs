@@ -33,11 +33,12 @@
 
 mod common;
 
-use std::io::{self, ErrorKind, Write};
+use std::io::ErrorKind;
 use std::process::ExitCode;
 
 use crate::common::{CommandOutcome, normalize_native_return, render_text};
 use coconsole::{CommandError, InvalidCustomCode, MachineErrorDocument};
+use coconsole_test_support::{ScriptStep, ScriptedWriter};
 
 /// Codes that must construct on the host platform and keep their
 /// value as the failure's exit code.
@@ -143,71 +144,6 @@ fn machine_document_rows_for_standard_and_custom_codes() {
     );
 }
 
-/// How a [`FailingWriter`] fails: immediately on write, after a
-/// partial accept, by accepting zero bytes, or only on flush.
-enum FailMode {
-    Immediate(io::ErrorKind),
-    Partial { limit: usize, kind: io::ErrorKind },
-    Zero,
-    Flush(io::ErrorKind),
-}
-
-/// A sink that fails the way the 06.17 matrix enumerates, counts
-/// every write/flush attempt (so no-retry is assertable), and
-/// records the bytes it accepted before failing.
-struct FailingWriter {
-    mode: FailMode,
-    received: Vec<u8>,
-    write_calls: usize,
-    flush_calls: usize,
-}
-
-impl FailingWriter {
-    fn new(mode: FailMode) -> Self {
-        Self {
-            mode,
-            received: Vec::new(),
-            write_calls: 0,
-            flush_calls: 0,
-        }
-    }
-
-    fn failing(kind: io::ErrorKind) -> Self {
-        Self::new(FailMode::Immediate(kind))
-    }
-}
-
-impl Write for FailingWriter {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.write_calls += 1;
-        match &self.mode {
-            FailMode::Immediate(kind) => Err(io::Error::new(*kind, "sink closed")),
-            FailMode::Partial { limit, kind } => {
-                let room = limit.saturating_sub(self.received.len());
-                if room == 0 {
-                    return Err(io::Error::new(*kind, "sink closed"));
-                }
-                let accepted = room.min(buf.len());
-                self.received.extend_from_slice(&buf[..accepted]);
-                Ok(accepted)
-            }
-            FailMode::Zero => Ok(0),
-            FailMode::Flush(_) => {
-                self.received.extend_from_slice(buf);
-                Ok(buf.len())
-            }
-        }
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        self.flush_calls += 1;
-        match &self.mode {
-            FailMode::Flush(kind) => Err(io::Error::new(*kind, "sink closed")),
-            _ => Ok(()),
-        }
-    }
-}
-
 fn success_payload() -> CommandOutcome<String> {
     CommandOutcome::Success("payload\n".to_string())
 }
@@ -216,15 +152,19 @@ fn success_payload() -> CommandOutcome<String> {
 fn stdout_immediate_broken_pipe_maps_to_141_with_write_diagnostic() {
     // D36: no byte was accepted and the pipe is gone — the shell
     // SIGPIPE convention, distinct from every other stdout class.
-    let mut stdout = FailingWriter::failing(ErrorKind::BrokenPipe);
+    let mut stdout = ScriptedWriter::new(vec![ScriptStep::Err(ErrorKind::BrokenPipe)], vec![]);
     let mut stderr: Vec<u8> = Vec::new();
     let status = render_text(success_payload(), &mut stdout, &mut stderr);
     assert_eq!(status, ExitCode::from(141));
-    assert!(stdout.received.is_empty());
-    assert_eq!(stdout.flush_calls, 0, "a failed write never reaches flush");
+    assert!(stdout.received().is_empty());
+    assert_eq!(
+        stdout.flush_calls(),
+        0,
+        "a failed write never reaches flush"
+    );
     assert_eq!(
         String::from_utf8(stderr).unwrap(),
-        "could not write command result to stdout: sink closed\n"
+        "could not write command result to stdout: broken pipe\n"
     );
 }
 
@@ -233,23 +173,26 @@ fn stdout_partial_write_maps_to_failure_and_accepted_bytes_stand() {
     // Experiment 01-09: bytes already accepted cannot be retracted;
     // the class is partial write (failure 1) even when the terminal
     // error kind is BrokenPipe, and the diagnostic says so.
-    let mut stdout = FailingWriter::new(FailMode::Partial {
-        limit: 3,
-        kind: ErrorKind::BrokenPipe,
-    });
+    let mut stdout = ScriptedWriter::new(
+        vec![
+            ScriptStep::Accept(3),
+            ScriptStep::Err(ErrorKind::BrokenPipe),
+        ],
+        vec![],
+    );
     let mut stderr: Vec<u8> = Vec::new();
     let status = render_text(success_payload(), &mut stdout, &mut stderr);
     assert_eq!(status, ExitCode::FAILURE);
-    assert_eq!(stdout.received, b"pay");
+    assert_eq!(stdout.received(), b"pay");
     assert_eq!(
         String::from_utf8(stderr).unwrap(),
-        "could not write command result to stdout: partial write after 3 bytes: sink closed\n"
+        "could not write command result to stdout: partial write after 3 bytes: broken pipe\n"
     );
 }
 
 #[test]
 fn stdout_write_zero_maps_to_failure_with_write_diagnostic() {
-    let mut stdout = FailingWriter::new(FailMode::Zero);
+    let mut stdout = ScriptedWriter::new(vec![ScriptStep::Accept(0)], vec![]);
     let mut stderr: Vec<u8> = Vec::new();
     let status = render_text(success_payload(), &mut stdout, &mut stderr);
     assert_eq!(status, ExitCode::FAILURE);
@@ -261,13 +204,14 @@ fn stdout_write_zero_maps_to_failure_with_write_diagnostic() {
 
 #[test]
 fn stdout_other_write_failure_maps_to_failure_with_write_diagnostic() {
-    let mut stdout = FailingWriter::failing(ErrorKind::PermissionDenied);
+    let mut stdout =
+        ScriptedWriter::new(vec![ScriptStep::Err(ErrorKind::PermissionDenied)], vec![]);
     let mut stderr: Vec<u8> = Vec::new();
     let status = render_text(success_payload(), &mut stdout, &mut stderr);
     assert_eq!(status, ExitCode::FAILURE);
     assert_eq!(
         String::from_utf8(stderr).unwrap(),
-        "could not write command result to stdout: sink closed\n"
+        "could not write command result to stdout: permission denied\n"
     );
 }
 
@@ -275,27 +219,28 @@ fn stdout_other_write_failure_maps_to_failure_with_write_diagnostic() {
 fn stdout_flush_failure_maps_to_failure_with_flush_diagnostic() {
     // The payload was accepted into the sink buffer but never
     // delivered: flush is its own class with its own diagnostic.
-    let mut stdout = FailingWriter::new(FailMode::Flush(ErrorKind::PermissionDenied));
+    let mut stdout =
+        ScriptedWriter::new(vec![], vec![ScriptStep::Err(ErrorKind::PermissionDenied)]);
     let mut stderr: Vec<u8> = Vec::new();
     let status = render_text(success_payload(), &mut stdout, &mut stderr);
     assert_eq!(status, ExitCode::FAILURE);
-    assert_eq!(stdout.received, b"payload\n");
-    assert_eq!(stdout.flush_calls, 1);
+    assert_eq!(stdout.received(), b"payload\n");
+    assert_eq!(stdout.flush_calls(), 1);
     assert_eq!(
         String::from_utf8(stderr).unwrap(),
-        "could not flush command result to stdout: sink closed\n"
+        "could not flush command result to stdout: permission denied\n"
     );
 }
 
 #[test]
 fn stdout_flush_broken_pipe_maps_to_141_with_flush_diagnostic() {
-    let mut stdout = FailingWriter::new(FailMode::Flush(ErrorKind::BrokenPipe));
+    let mut stdout = ScriptedWriter::new(vec![], vec![ScriptStep::Err(ErrorKind::BrokenPipe)]);
     let mut stderr: Vec<u8> = Vec::new();
     let status = render_text(success_payload(), &mut stdout, &mut stderr);
     assert_eq!(status, ExitCode::from(141));
     assert_eq!(
         String::from_utf8(stderr).unwrap(),
-        "could not flush command result to stdout: sink closed\n"
+        "could not flush command result to stdout: broken pipe\n"
     );
 }
 
@@ -304,7 +249,7 @@ fn stderr_write_failure_keeps_primary_status_without_retry() {
     // D37: the diagnostic stream itself failed; the primary
     // status stands and no further write is attempted.
     let mut stdout: Vec<u8> = Vec::new();
-    let mut stderr = FailingWriter::failing(ErrorKind::BrokenPipe);
+    let mut stderr = ScriptedWriter::new(vec![ScriptStep::Err(ErrorKind::BrokenPipe)], vec![]);
     let status = render_text(
         CommandOutcome::Failure(CommandError::invalid_usage("bad flag")),
         &mut stdout,
@@ -312,33 +257,35 @@ fn stderr_write_failure_keeps_primary_status_without_retry() {
     );
     assert_eq!(status, ExitCode::from(2));
     assert!(stdout.is_empty());
-    assert_eq!(stderr.write_calls, 1, "one attempt, no retry");
-    assert_eq!(stderr.flush_calls, 0);
+    assert_eq!(stderr.write_calls(), 1, "one attempt, no retry");
+    assert_eq!(stderr.flush_calls(), 0);
 }
 
 #[test]
 fn stderr_flush_failure_keeps_primary_status() {
     let mut stdout: Vec<u8> = Vec::new();
-    let mut stderr = FailingWriter::new(FailMode::Flush(ErrorKind::PermissionDenied));
+    let mut stderr =
+        ScriptedWriter::new(vec![], vec![ScriptStep::Err(ErrorKind::PermissionDenied)]);
     let status = render_text(
         CommandOutcome::Failure(CommandError::invalid_usage("bad flag")),
         &mut stdout,
         &mut stderr,
     );
     assert_eq!(status, ExitCode::from(2));
-    assert_eq!(stderr.received, b"bad flag\n");
-    assert_eq!(stderr.flush_calls, 1);
+    assert_eq!(stderr.received(), b"bad flag\n");
+    assert_eq!(stderr.flush_calls(), 1);
 }
 
 #[test]
 fn stderr_failure_while_reporting_stdout_failure_keeps_mapped_status() {
     // The stdout class already fixed the status; the diagnostic
     // attempt failing on stderr changes nothing and is not retried.
-    let mut stdout = FailingWriter::failing(ErrorKind::BrokenPipe);
-    let mut stderr = FailingWriter::failing(ErrorKind::PermissionDenied);
+    let mut stdout = ScriptedWriter::new(vec![ScriptStep::Err(ErrorKind::BrokenPipe)], vec![]);
+    let mut stderr =
+        ScriptedWriter::new(vec![ScriptStep::Err(ErrorKind::PermissionDenied)], vec![]);
     let status = render_text(success_payload(), &mut stdout, &mut stderr);
     assert_eq!(status, ExitCode::from(141));
-    assert_eq!(stderr.write_calls, 1, "one diagnostic attempt, no retry");
+    assert_eq!(stderr.write_calls(), 1, "one diagnostic attempt, no retry");
 }
 
 /// The real OS broken-pipe case, not a synthetic writer: the write
