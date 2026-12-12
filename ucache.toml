@@ -1,0 +1,25 @@
+version = 1
+
+[[cache]]
+name = "quality"
+key = "cargo-quality"
+files = ["Cargo.lock", "rust-toolchain.toml"]
+paths = [
+    "~/.cargo/registry/cache",
+    "~/.cargo/registry/index",
+    "~/.cargo/git/db",
+    "target",
+]
+exclude = ["target/debug/incremental/**"]
+
+[[cache]]
+name = "build"
+key = "cargo-build"
+files = ["Cargo.lock", "rust-toolchain.toml"]
+paths = [
+    "~/.cargo/registry/cache",
+    "~/.cargo/registry/index",
+    "~/.cargo/git/db",
+    "target",
+]
+exclude = ["target/debug/incremental/**"]

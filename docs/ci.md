@@ -12,8 +12,8 @@ Merged commits are not re-run on push, because the PR run already gated the
 same SHA. A `changes` job classifies the diff and runs only the affected
 lanes:
 
-- Rust quality/build for `crates/**`, manifests, the toolchain file, or
-  `scripts/**`.
+- Rust quality/build for `crates/**`, manifests, the toolchain file, the
+  cache definition (`ucache.toml`), or `scripts/**`.
 - Code analysis for Rust sources or manifests.
 - Semgrep for Rust sources, manifests, or Semgrep config (`.semgrep.yml`,
   `.semgrepignore`).
@@ -21,8 +21,16 @@ lanes:
 - Any workflow change runs all lanes.
 
 Schedule and dispatch runs exercise every lane. Cargo dependencies and
-build artifacts are cached (restored on PRs, saved only off-PR so PR caches
-never seed `main`).
+build artifacts are cached through
+[ucache](https://github.com/ailuracollective/ucache): the `quality` and
+`build` jobs select named entries from the committed
+[`ucache.toml`](../ucache.toml) (reference files `Cargo.lock` and
+`rust-toolchain.toml`; cargo registry/git dirs and `target` except
+`target/debug/incremental/**`), restored on PRs and saved only off-PR so
+PR caches never seed `main`. Cache keys are
+exact fingerprint matches only — there is no prefix fallback to an older
+lockfile's entry, so a miss re-downloads and recompiles. This prototype is
+under same-commit measurement in #67; rollback is a plain workflow revert.
 
 | Check | Coverage |
 | --- | --- |
