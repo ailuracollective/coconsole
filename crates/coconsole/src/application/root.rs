@@ -33,6 +33,34 @@ use crate::execution::execute_tokio_full_with;
 pub struct RootApplication<D> {
     pub(super) application: Application,
     pub(super) descriptor: CommandDescriptor<D>,
+    pub(super) parser_cache: crate::parser::ParserCache,
+}
+
+/// A parser borrowed from the application cache, or built fresh for
+/// one invocation whose version differs from the application's.
+pub(crate) enum ParserRef<'a> {
+    Cached(std::sync::MutexGuard<'a, Parser>),
+    Fresh(Box<Parser>),
+}
+
+impl core::ops::Deref for ParserRef<'_> {
+    type Target = Parser;
+
+    fn deref(&self) -> &Self::Target {
+        match self {
+            Self::Cached(parser) => parser,
+            Self::Fresh(parser) => parser,
+        }
+    }
+}
+
+impl core::ops::DerefMut for ParserRef<'_> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        match self {
+            Self::Cached(parser) => parser,
+            Self::Fresh(parser) => parser,
+        }
+    }
 }
 
 impl<D> RootApplication<D> {
@@ -47,6 +75,31 @@ impl<D> RootApplication<D> {
 
     pub(crate) fn hooks(&self) -> Option<&HookSet> {
         self.application.hooks.as_ref()
+    }
+
+    /// The parser for one invocation: the application-cached parser
+    /// (built once, with the application version folded in) when
+    /// `version` is the application's own, otherwise a fresh parser
+    /// carrying the caller's version — the `execute_root*` entry
+    /// points pass their version explicitly and it may differ.
+    pub(crate) fn parser_for(&self, version: Option<&str>) -> Result<ParserRef<'_>, CommandError> {
+        if version == self.application.version.as_deref() {
+            crate::parser::cached_parser_lock(&self.parser_cache, || {
+                Parser::root_with_inputs(
+                    self.name(),
+                    root_descriptor(self).metadata().inputs(),
+                    version,
+                )
+            })
+            .map(ParserRef::Cached)
+        } else {
+            Parser::root_with_inputs(
+                self.name(),
+                root_descriptor(self).metadata().inputs(),
+                version,
+            )
+            .map(|parser| ParserRef::Fresh(Box::new(parser)))
+        }
     }
 
     #[cfg(feature = "tokio")]
@@ -287,8 +340,8 @@ impl<D> RootApplication<D> {
         T: Into<OsString> + Clone,
     {
         execute_full(
-            Parser::root_with_inputs(self.name(), root_descriptor(self).metadata().inputs())
-                .and_then(|parser| parse(parser, version, args)),
+            self.parser_for(version)
+                .and_then(|mut parser| parse(&mut parser, args)),
             |input| {
                 let mut context =
                     generated_invocation_context(self.name(), input, ExecutionMode::Sync);
@@ -328,8 +381,8 @@ impl<D> RootApplication<D> {
         T: Into<OsString> + Clone,
     {
         execute_full_async(
-            Parser::root_with_inputs(self.name(), root_descriptor(self).metadata().inputs())
-                .and_then(|parser| parse(parser, version, args)),
+            self.parser_for(version)
+                .and_then(|mut parser| parse(&mut parser, args)),
             |input| async move { self.dispatch_async(&input, per_call_mode).await },
         )
         .await
@@ -348,8 +401,8 @@ impl<D> RootApplication<D> {
     {
         execute_tokio_full_with(
             self.tokio_flavor(),
-            Parser::root_with_inputs(self.name(), root_descriptor(self).metadata().inputs())
-                .and_then(|parser| parse(parser, version, args)),
+            self.parser_for(version)
+                .and_then(|mut parser| parse(&mut parser, args)),
             per_call_mode,
             |_input| root_descriptor(self).metadata().machine_disabled(),
             |input| async move { self.dispatch_async(&input, per_call_mode).await },

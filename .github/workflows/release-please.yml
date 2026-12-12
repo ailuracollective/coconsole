@@ -1,0 +1,33 @@
+---
+name: Release Please
+
+on:
+  push:
+    branches: [main]
+
+concurrency:
+  group: release-please-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    name: Release Please
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    steps:
+      # Manifest-driven: release-please-config.json + .release-please-manifest.json
+      # drive one independent component per crate (release-type rust,
+      # cargo-workspace plugin, separate pull requests). The default
+      # GITHUB_TOKEN works, but events it creates (release PRs, tags)
+      # do not trigger other workflows; switch `token` to a PAT secret
+      # (e.g. RELEASE_PLEASE_TOKEN) when downstream publish workflows
+      # should react to releases.
+      - uses: googleapis/release-please-action@5c625bfb5d1ff62eadeeb3772007f7f66fdcf071 # v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json

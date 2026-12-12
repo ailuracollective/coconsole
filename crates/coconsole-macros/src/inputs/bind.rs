@@ -198,7 +198,9 @@ pub(crate) fn group_binder(inputs: &[Input<'_>], facade: &Path) -> TokenStream {
     }
 }
 
-/// Validates declared flag rules before any parameter is bound.
+/// Validates declared flag-rule presence before any parameter is bound.
+/// Definitions are validated at parser-build time over the leaf's
+/// flattened inputs, so the generated check is presence-only.
 pub(crate) fn flag_rules_check(flags: &[&Input<'_>], lookup: &Ident, facade: &Path) -> TokenStream {
     let declared = flags.iter().any(|input| {
         matches!(
@@ -217,7 +219,7 @@ pub(crate) fn flag_rules_check(flags: &[&Input<'_>], lookup: &Ident, facade: &Pa
     quote! {
         const __COCONSOLE_FLAG_RULES: &[#facade::__internal::PublicInput<'static>] =
             &[#(#entries),*];
-        #facade::__internal::validate_flag_rules(
+        #facade::__internal::validate_flag_presence_only(
             __COCONSOLE_FLAG_RULES,
             |name| #lookup(name).is_some(),
         )?;

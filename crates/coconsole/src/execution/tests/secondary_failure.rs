@@ -285,9 +285,18 @@ fn secondary_failure_reporting_contract() {
         hooks.register(hooks::failing_finally_two::HOOK);
     })
     .unwrap();
-    let (primary, secondary, _mode, _diagnostics) =
-        TreeExec::new("tool", &commands, &[], None, None, Some(&set), None, None)
-            .exec_sync(["tool", "sync-leaf"]);
+    let (primary, secondary, _mode, _diagnostics) = TreeExec::new(
+        "tool",
+        &commands,
+        &[],
+        None,
+        None,
+        Some(&set),
+        None,
+        None,
+        None,
+    )
+    .exec_sync(["tool", "sync-leaf"]);
     assert_eq!(
         reported(&secondary),
         [

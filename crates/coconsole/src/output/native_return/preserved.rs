@@ -156,7 +156,24 @@ pub fn normalize_command_output<T: CommandOutput>(value: T) -> CommandOutcome<St
 /// overridden inconsistently.
 #[doc(hidden)]
 pub fn normalize_command_output_preserved<T: CommandOutput>(value: T) -> PreservedNative {
-    let json = if T::JSON_CAPABLE {
+    normalize_command_output_preserved_for(value, true)
+}
+
+/// Mode-aware preservation of a custom [`CommandOutput`] value:
+/// like [`normalize_command_output_preserved`], but the JSON payload
+/// is rendered only when `want_json` mirrors a resolved machine mode.
+/// In text mode the text payload alone is captured, so a capable
+/// type never pays for the rendering the pipeline discards;
+/// `want_json` must therefore mirror the same resolved mode the
+/// pipeline later selects the payload with. Gating on the capability
+/// constant is unchanged: a text-only type contributes no JSON
+/// payload even if its `render_json` were overridden inconsistently.
+#[doc(hidden)]
+pub fn normalize_command_output_preserved_for<T: CommandOutput>(
+    value: T,
+    want_json: bool,
+) -> PreservedNative {
+    let json = if want_json && T::JSON_CAPABLE {
         value.render_json()
     } else {
         None

@@ -123,7 +123,8 @@ pub mod __internal {
     pub use crate::execution::{TokioFlavor, execute_nested_tokio, execute_root_tokio};
     pub use crate::hooks::{AsyncHookAdapter, HookDescriptor, SyncHookAdapter, generated_hook};
     pub use crate::input::flag_rules::{
-        PreparedValueFlag, bind_value_flag, prepare_value_flag, validate_flag_rules,
+        PreparedValueFlag, bind_value_flag, prepare_value_flag, validate_flag_presence_only,
+        validate_flag_rules,
     };
     pub use crate::parser::{Invocation, ParseOutcome, Parser};
     pub use coconsole_core::command::{
@@ -132,7 +133,7 @@ pub mod __internal {
     pub use coconsole_core::error::{CommandError, InvalidCustomCode};
     pub use coconsole_core::metadata::{
         CommandIdentity, CommandMetadata, CommandName, CommandSpellingCollision, FlagMode,
-        FlagRules, InputKind, PublicInput, SchemaVersion, ShortFlag, Validation,
+        FlagRules, InputKind, PublicInput, SchemaVersion, ShortFlag, Validation, ValueKind,
         input_conflicts_with_previous, validate_command_spellings,
     };
 
@@ -142,8 +143,8 @@ pub mod __internal {
         MachineCapable, NativeReturn, NativeValue, OutputMode, PreservedNative, invoke_native,
         invoke_native_async, invoke_native_async_erased, invoke_native_async_with_mode,
         invoke_native_erased, invoke_native_with_mode, normalize_command_output,
-        normalize_command_output_preserved, normalize_native_return, preserve_erased_native_return,
-        render_text,
+        normalize_command_output_preserved, normalize_command_output_preserved_for,
+        normalize_native_return, preserve_erased_native_return, render_text,
     };
     pub use coconsole_container::{
         CaptureConstructorFailure, ConstructorFailureValue, ConstructorMode, DependencyKind,

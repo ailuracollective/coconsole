@@ -5,10 +5,11 @@ use std::io::{self, Write};
 use std::process::ExitCode;
 
 use crate::core_contracts::outcome::{CommandOutcome, SecondaryFailure};
-use crate::machine_error::{MachineDiagnostic, MachineErrorDocument};
+use crate::machine_error::{MachineDiagnostic, render_error_document_borrowed};
 
 use super::message::{phase_label, write_terminated_message};
-use super::mode::PipelineRendering;
+use super::mode::{PipelineRendering, StyledStreams};
+use super::normalize::strip_ansi;
 
 /// Writes a native outcome to the appropriate stream and chooses its process
 /// status. Write failures propagate; no formatting or machine envelope is
@@ -91,6 +92,44 @@ pub(crate) fn render_with_secondary_and_rendering(
     stdout: &mut impl Write,
     stderr: &mut impl Write,
 ) -> io::Result<ExitCode> {
+    render_with_secondary_and_styling(
+        result,
+        secondary,
+        diagnostics,
+        rendering,
+        StyledStreams::default(),
+        stdout,
+        stderr,
+    )
+}
+
+/// Writes one secondary failure line without building it: the phase
+/// label, separator and message stream straight to `stderr`, with
+/// the message terminated exactly once (see `write_terminated_message`).
+fn write_secondary_failure(
+    stderr: &mut impl Write,
+    failure: &SecondaryFailure,
+    styled: bool,
+) -> io::Result<()> {
+    stderr.write_all(phase_label(failure.phase()).as_bytes())?;
+    stderr.write_all(b" hook failure: ")?;
+    if styled || !cfg!(feature = "color") {
+        write_terminated_message(stderr, failure.error().message())
+    } else {
+        let message = strip_ansi(failure.error().message());
+        write_terminated_message(stderr, &message)
+    }
+}
+
+pub(crate) fn render_with_secondary_and_styling(
+    result: CommandOutcome<String>,
+    secondary: &[SecondaryFailure],
+    diagnostics: &[MachineDiagnostic],
+    rendering: PipelineRendering,
+    styled: StyledStreams,
+    stdout: &mut impl Write,
+    stderr: &mut impl Write,
+) -> io::Result<ExitCode> {
     // Secondary-failure precedence (see module doc).
     let primary_is_failure = matches!(result, CommandOutcome::Failure(_));
     if rendering == PipelineRendering::Machine && (primary_is_failure || !secondary.is_empty()) {
@@ -98,8 +137,12 @@ pub(crate) fn render_with_secondary_and_rendering(
             stdout.write_all(text.as_bytes())?;
         }
         let primary = result.failure();
-        let document = MachineErrorDocument::new(primary, secondary, diagnostics);
-        let rendered = document.render_json();
+        let rendered = render_error_document_borrowed(
+            primary,
+            secondary,
+            diagnostics,
+            !(styled.stderr || !cfg!(feature = "color")),
+        );
         stderr.write_all(rendered.as_bytes())?;
         stderr.write_all(b"\n")?;
         // Every code in the document was validated at construction
@@ -134,12 +177,7 @@ pub(crate) fn render_with_secondary_and_rendering(
         }
     };
     for failure in secondary {
-        let line = format!(
-            "{} hook failure: {}",
-            phase_label(failure.phase()),
-            failure.error().message()
-        );
-        write_terminated_message(stderr, &line)?;
+        write_secondary_failure(stderr, failure, styled.stderr)?;
     }
     if !primary_is_failure && let Some(first) = secondary.first() {
         code = Ok(validated_exit_code(first.error().exit_code()));

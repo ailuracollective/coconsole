@@ -21,7 +21,7 @@
 
 mod common;
 #[cfg(feature = "json")]
-use std::sync::{Arc, Barrier, OnceLock};
+use std::sync::{Arc, Barrier};
 use std::{
     error::Error,
     fmt,
@@ -39,9 +39,6 @@ use coconsole::{
 use coconsole::{Console, Services};
 #[cfg(feature = "json")]
 use coconsole::{Hooks, finally};
-#[cfg(feature = "json")]
-use coconsole_test_support::SharedBuffer;
-
 /// JSON-capable custom output: renders text always, JSON via the
 /// preserved seam the generated adapter boxes.
 struct JsonCount(u32);
@@ -321,14 +318,11 @@ fn failing_finally() -> Result<(), CommandError> {
 /// (06.13): the facade handlers receive over injected streams, so
 /// anything written through instead of captured is observable in
 /// the buffers and never reaches the captured outcome streams.
-
 #[cfg(feature = "json")]
 mod console_declarations {
     use std::io::Cursor;
 
     use coconsole::{Console, Streams, singleton};
-
-    use super::{console_stderr_buffer, console_stdout_buffer};
 
     #[singleton]
     pub fn console() -> Console {
@@ -672,16 +666,26 @@ fn global_json_flag_position_selects_machine() {
 
 #[cfg(feature = "json")]
 #[test]
-fn repeated_global_json_flag_is_idempotent_across_scopes_and_repeats() {
+fn global_json_flag_repeats_only_across_scopes() {
+    // ADR-31: vanilla Clap boolean-global semantics — occurrences at
+    // different levels still select machine mode.
+    let outcome = app().try_run_with_args(["tool", "--json", "json-count-cmd", "--json"]);
+    assert_eq!(outcome.exit_code, ExitCode::SUCCESS);
+    assert_eq!(outcome.stdout, "{\"count\":3}\n");
+    assert_eq!(outcome.stderr, "");
+
     for args in [
-        &["tool", "--json", "json-count-cmd", "--json"][..],
         &["tool", "--json", "--json", "json-count-cmd"][..],
         &["tool", "json-count-cmd", "--json", "--json"][..],
     ] {
         let outcome = app().try_run_with_args(args);
-        assert_eq!(outcome.exit_code, ExitCode::SUCCESS, "{args:?}");
-        assert_eq!(outcome.stdout, "{\"count\":3}\n", "{args:?}");
-        assert_eq!(outcome.stderr, "", "{args:?}");
+        assert_eq!(outcome.exit_code, ExitCode::from(2), "{args:?}");
+        assert_eq!(outcome.stdout, "", "{args:?}");
+        assert!(
+            outcome.stderr.contains("cannot be used multiple times"),
+            "{args:?}: {}",
+            outcome.stderr
+        );
     }
 }
 

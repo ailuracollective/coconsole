@@ -54,6 +54,7 @@ The default feature set is empty (text-only, no Tokio):
 | `tokio` | `run_tokio` current-thread runtime entry points |
 | `tokio-multithread` | Opt-in multi-thread Tokio flavor (implies `tokio`) |
 | `signals` | Translates supported process signals into cancellation-token requests |
+| `color` | Styled help and parse errors on terminals (clap `color`) |
 
 ## Boundaries
 

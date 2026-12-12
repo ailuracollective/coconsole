@@ -1,5 +1,4 @@
 use super::collect::needs_value;
-use super::scope::check_long;
 use super::*;
 use crate::__internal::FlagInput;
 use crate::core_contracts::metadata::{
@@ -21,22 +20,39 @@ const fn flag(name: &'static str, required: bool) -> PublicInput<'static> {
 }
 
 #[test]
-fn scope_with_help_child_or_alias_is_reserved() {
-    let child = Scope::new("help", &[], &[], &[], None).expect("child scope");
-    let scope = Scope::new("app", &[], &[], &[], Some(vec![child])).expect("root scope");
+fn nested_help_child_or_alias_is_reserved() {
+    mod declarations {
+        use crate::command;
 
-    let err = scope.validate(true).expect_err("help child reserved");
+        #[command]
+        pub fn help() {}
+
+        #[command]
+        pub fn build() {}
+    }
+
+    let commands = crate::commands::Commands::compose(|scope| {
+        scope.register(declarations::help::COMMAND);
+    })
+    .unwrap();
+    let err = Parser::nested("app", &commands, &[])
+        .err()
+        .expect("help child reserved");
     assert!(
         err.message().contains("reserved subcommand 'help'"),
         "{}",
         err.message()
     );
 
-    const HELP_ALIAS: &[CommandName<'static>] = &[CommandName::new("help")];
-    let child = Scope::new("build", HELP_ALIAS, &[], &[], None).expect("child scope");
-    let scope = Scope::new("app", &[], &[], &[], Some(vec![child])).expect("root scope");
-
-    let err = scope.validate(true).expect_err("help alias child reserved");
+    let commands = crate::commands::Commands::compose(|scope| {
+        scope.group_with_aliases("build", &["help"], |scope| {
+            scope.register(declarations::build::COMMAND);
+        });
+    })
+    .unwrap();
+    let err = Parser::nested("app", &commands, &[])
+        .err()
+        .expect("help alias child reserved");
     assert!(
         err.message().contains("reserved subcommand 'help'"),
         "{}",
@@ -48,19 +64,21 @@ fn scope_with_help_child_or_alias_is_reserved() {
 fn collect_allows_local_option_already_present_as_global() {
     const GLOBALS: &[PublicInput<'static>] = &[flag("glob", false)];
     const LOCALS: &[PublicInput<'static>] = &[flag("local", false)];
-    let scope = Scope::new("app", &[], GLOBALS, LOCALS, None).expect("scope");
-    let matches = scope
-        .clap()
+    let parser = Parser::with_globals("app", GLOBALS, LOCALS, None).expect("parser");
+    let matches = parser
+        .command_lock()
+        .clone()
         .try_get_matches_from(["app", "--local", "x"])
         .expect("matches");
     let mut invocation = Invocation {
         path: Vec::new(),
+        leaf_indices: Vec::new(),
         positionals: Vec::new(),
         options: std::collections::BTreeMap::from([("local", Some(vec!["pre".to_string()]))]),
         json_present: false,
     };
 
-    scope
+    parser
         .collect(&matches, &mut invocation)
         .expect("collect ok");
     assert!(matches!(
@@ -70,11 +88,11 @@ fn collect_allows_local_option_already_present_as_global() {
 }
 
 #[test]
-fn scope_clap_marks_only_the_leading_globals() {
+fn clap_marks_only_the_leading_globals() {
     const GLOBALS: &[PublicInput<'static>] = &[flag("glob", true)];
     const LOCALS: &[PublicInput<'static>] = &[flag("local", true)];
-    let scope = Scope::new("app", &[], GLOBALS, LOCALS, None).expect("scope");
-    let command = scope.clap();
+    let parser = Parser::with_globals("app", GLOBALS, LOCALS, None).expect("parser");
+    let command = parser.command_lock();
 
     let glob = command
         .get_arguments()
@@ -107,7 +125,7 @@ fn scope_clap_marks_only_the_leading_globals() {
 
 #[cfg(feature = "json")]
 #[test]
-fn scope_reserves_the_json_spelling_by_name_and_alias_when_the_feature_is_on() {
+fn root_reserves_the_json_spelling_by_name_and_alias_when_the_feature_is_on() {
     const JSON_NAME: &[CommandName<'static>] = &[CommandName::new("json")];
     const ALIASED: PublicInput<'static> = PublicInput::new(
         CommandName::new("output"),
@@ -123,8 +141,9 @@ fn scope_reserves_the_json_spelling_by_name_and_alias_when_the_feature_is_on() {
     const BY_NAME: &[PublicInput<'static>] = &[flag("json", false)];
     const BY_ALIAS: &[PublicInput<'static>] = &[ALIASED];
     for inputs in [BY_NAME, BY_ALIAS] {
-        let scope = Scope::new("app", &[], &[], inputs, None).expect("scope");
-        let err = scope.validate(true).expect_err("json spelling is reserved");
+        let err = Parser::root_with_inputs("app", inputs, None)
+            .err()
+            .expect("json spelling is reserved");
         assert!(
             err.message().contains("reserved option '--json'"),
             "{}",
@@ -137,17 +156,85 @@ fn scope_reserves_the_json_spelling_by_name_and_alias_when_the_feature_is_on() {
 #[cfg(feature = "json")]
 #[test]
 fn collect_records_the_reserved_flag_as_presence_without_binding_it() {
-    let scope = Scope::new("app", &[], &[], &[], None).expect("scope");
-    let matches = scope
-        .clap()
-        .try_get_matches_from(["app", "--json", "--json"])
-        .expect("repeated reserved flag parses");
-    let mut invocation = Invocation::default();
-    scope
-        .collect(&matches, &mut invocation)
-        .expect("collect ok");
+    let parser = Parser::root_with_inputs("app", &[], None).expect("parser");
+    let outcome = parser
+        .parse(["app", "--json"])
+        .expect("single reserved flag parses");
+    let ParseOutcome::Invoke(invocation) = outcome else {
+        panic!("expected invoke outcome");
+    };
     assert!(invocation.json_present());
     assert!(invocation.option("json").is_none());
+
+    // ADR-31: same-level repeats follow ordinary Clap boolean semantics.
+    let repeated = parser.parse(["app", "--json", "--json"]);
+    assert!(repeated.is_err(), "same-level repeat is a parse error");
+}
+
+#[cfg(feature = "color")]
+#[test]
+fn help_rendering_preserves_clap_styles_with_color_enabled() {
+    let parser = Parser::root_with_inputs("app", &[], None).expect("parser");
+    let outcome = parser
+        .parse(["app", "--help"])
+        .expect("help is a display request");
+    let ParseOutcome::Help(rendered) = outcome else {
+        panic!("expected help display");
+    };
+    assert!(rendered.contains("\u{1b}["), "styled help: {rendered:?}");
+}
+
+#[test]
+fn parse_typed_funnel_matches_core_parse_errors() {
+    use crate::core_contracts::metadata::ValueKind;
+    use crate::parser::clap_adapter::parse_typed;
+
+    // The funnel parses through u128/i128/f64; its accept/reject and
+    // error strings must match parsing with the target type itself.
+    macro_rules! case {
+        ($kind:ident, $t:ty, $value:expr) => {{
+            let expected = $value
+                .parse::<$t>()
+                .map(|_| $value.to_string())
+                .map_err(|error: core::num::ParseIntError| error.to_string());
+            assert_eq!(
+                parse_typed(ValueKind::$kind, $value),
+                expected,
+                "{kind} {value:?}",
+                kind = stringify!($kind),
+                value = $value
+            );
+        }};
+    }
+    case!(U8, u8, "256");
+    case!(U8, u8, "-1");
+    case!(U8, u8, "");
+    case!(U8, u8, "12x");
+    case!(U8, u8, "255");
+    case!(U16, u16, "65536");
+    case!(U64, u64, "18446744073709551615");
+    case!(U64, u64, "18446744073709551616");
+    case!(Usize, usize, "42");
+    case!(I8, i8, "128");
+    case!(I8, i8, "-129");
+    case!(I32, i32, "-2147483648");
+    case!(I64, i64, "9223372036854775807");
+    // Floats share one ParseFloatError display; compare against f64.
+    assert_eq!(
+        parse_typed(ValueKind::F32, "1e400"),
+        "1e400"
+            .parse::<f64>()
+            .map(|_| "1e400".to_string())
+            .map_err(|e| e.to_string())
+    );
+    assert_eq!(
+        parse_typed(ValueKind::F32, "x").unwrap_err(),
+        "x".parse::<f32>().unwrap_err().to_string()
+    );
+    assert_eq!(
+        parse_typed(ValueKind::Bool, "yes").unwrap_err(),
+        "yes".parse::<bool>().unwrap_err().to_string()
+    );
 }
 
 #[test]

@@ -1,7 +1,7 @@
 [package]
 name = "coconsole"
 description = "Public declarative facade for synchronous command applications."
-version.workspace = true
+version = "0.0.0"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -33,6 +33,10 @@ tokio-multithread = ["tokio", "tokio/rt-multi-thread"]
 # Builds without it resolve no signal-handling dependency and install
 # no handler; `coconsole-core` never depends on one either way.
 signals = ["dep:ctrlc"]
+# Optional styled terminal help: forwards clap's `color` feature so help
+# and parse errors render with ANSI styling on a terminal. Off by default;
+# builds without it resolve no anstream dependency and emit plain text.
+color = ["clap/color"]
 
 [target.'cfg(windows)'.dependencies]
 # Windows console-mode save/restore for VT activation (D35, #16): the
@@ -54,6 +58,30 @@ thiserror = "2"
 # Dev-only leaf (#307, ADR-22 amendment): shared bounded-wait helpers for
 # in-repo tests; never part of the facade's normal dependency graph.
 coconsole-test-support = { path = "../coconsole-test-support" }
+# Parity example/bench equivalent: same clap version and feature set the
+# facade itself builds on, so the comparison is against the same clap.
+clap = { version = "=4.6.10", default-features = false, features = ["std", "string", "help", "usage", "error-context"] }
+pprof = { version = "0.15.0", features = ["flamegraph"] }
+
+[[bench]]
+name = "parser_cost"
+harness = false
+
+[[bench]]
+name = "machine_render"
+harness = false
+
+[[bench]]
+name = "parity_clap"
+harness = false
+
+[[bench]]
+name = "profiled"
+harness = false
+
+[[bench]]
+name = "profile_build"
+harness = false
 
 [lints]
 workspace = true

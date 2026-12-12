@@ -223,6 +223,7 @@ fn application_entry_points_dispatch_after_hooks_in_reverse_order() {
         Some(&sync_after_set()),
         None,
         None,
+        None,
     )
     .exec_sync(["tool", "entry-leaf"])
     .0
@@ -250,8 +251,17 @@ fn application_entry_points_dispatch_after_hooks_in_reverse_order() {
     })
     .unwrap();
     let outcome = complete(
-        TreeExec::application("tool", &commands, None, None, Some(&hooks), None, None)
-            .exec_async(["tool", "entry-leaf"]),
+        TreeExec::application(
+            "tool",
+            &commands,
+            None,
+            None,
+            Some(&hooks),
+            None,
+            None,
+            None,
+        )
+        .exec_async(["tool", "entry-leaf"]),
     )
     .0
     .unwrap();
@@ -541,6 +551,7 @@ fn application_entry_points_finalize_after_globals_failure() {
         Some(&hooks),
         None,
         None,
+        None,
     )
     .exec_sync(["tool", "entry-leaf"])
     .0
@@ -556,6 +567,7 @@ fn application_entry_points_finalize_after_globals_failure() {
             Some(&flags),
             None,
             Some(&hooks),
+            None,
             None,
             None,
         )
@@ -575,6 +587,7 @@ fn application_entry_points_finalize_after_globals_failure() {
             Some(&flags),
             None,
             Some(&hooks),
+            None,
             None,
             None,
         )

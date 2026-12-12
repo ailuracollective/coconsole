@@ -49,6 +49,10 @@ use super::traits::{
 pub struct FrozenServices {
     /// Registered entries in registration order.
     pub(crate) entries: Vec<Entry>,
+    /// First-registration-wins index from service name to `entries`
+    /// position, sorted by name and built once at freeze so lookup
+    /// binary-searches instead of scanning.
+    pub(crate) by_name: Vec<(&'static str, usize)>,
     /// Memoized `validate()` result.
     pub(crate) graph_validation: OnceLock<Result<(), graph::DependencyGraphError>>,
     /// Projected declared graph and its name index, built once on first
@@ -58,11 +62,24 @@ pub struct FrozenServices {
     pub(crate) coordinator: Coordinator,
 }
 
+/// Entry names for `FrozenServices`' `Debug` output, streamed
+/// without collecting them into a temporary vector.
+struct NamesList<'a>(&'a [Entry]);
+
+impl core::fmt::Debug for NamesList<'_> {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter
+            .debug_list()
+            .entries(self.0.iter().map(|entry| entry.name))
+            .finish()
+    }
+}
+
 impl core::fmt::Debug for FrozenServices {
     fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         formatter
             .debug_struct("FrozenServices")
-            .field("names", &self.names())
+            .field("names", &NamesList(&self.entries))
             .finish()
     }
 }
@@ -80,7 +97,9 @@ impl FrozenServices {
 
     /// Whether the given service or trait key is registered.
     pub fn contains(&self, name: &str) -> bool {
-        self.entries.iter().any(|entry| entry.name == name)
+        self.by_name
+            .binary_search_by(|entry| entry.0.cmp(name))
+            .is_ok()
     }
 
     /// Returns the registered descriptor for `identity`, if present.
@@ -97,10 +116,10 @@ impl FrozenServices {
 
     /// Entry payload by name, or [`ResolveError::Missing`].
     pub(crate) fn lookup<E>(&self, name: &'static str) -> Result<&EntryPayload, ResolveError<E>> {
-        self.entries
-            .iter()
-            .find(|entry| entry.name == name)
-            .map(|entry| &entry.payload)
+        self.by_name
+            .binary_search_by(|entry| entry.0.cmp(name))
+            .ok()
+            .map(|found| &self.entries[self.by_name[found].1].payload)
             .ok_or(ResolveError::Missing { name })
     }
 
@@ -112,17 +131,12 @@ impl FrozenServices {
         require_sync: bool,
     ) -> Result<CheckedService<'_, T, I>, ResolveError<E>> {
         let name = identity.name();
-        let (metadata, cache) = self.entry_shape(name, lifetime, require_sync, |metadata| {
+        self.entry_shape_mapped(name, lifetime, require_sync, |metadata| {
             metadata
                 .as_any()
                 .downcast_ref::<ServiceDescriptor<T, I>>()
-                .is_some()
-        })?;
-        let descriptor = metadata
-            .as_any()
-            .downcast_ref::<ServiceDescriptor<T, I>>()
-            .ok_or(ResolveError::TypeMismatch { name })?;
-        Ok((descriptor, cache))
+                .ok_or(ResolveError::TypeMismatch { name })
+        })
     }
 
     /// Shared shape checks for one concrete entry: type test (caller),
@@ -135,6 +149,24 @@ impl FrozenServices {
         require_sync: bool,
         type_matches: impl Fn(&dyn ServiceDescriptorMetadata) -> bool,
     ) -> Result<(&'a dyn ServiceDescriptorMetadata, &'a ErasedInstance), ResolveError<E>> {
+        self.entry_shape_mapped(name, lifetime, require_sync, |metadata| {
+            type_matches(metadata)
+                .then_some(metadata)
+                .ok_or(ResolveError::TypeMismatch { name })
+        })
+    }
+
+    /// [`entry_shape`](Self::entry_shape) with the type test mapped to a
+    /// typed result, so a caller that needs the downcast descriptor
+    /// pays for the downcast once — at the type-check point, preserving
+    /// the precedence above — instead of testing and downcasting again.
+    fn entry_shape_mapped<'a, E, R>(
+        &'a self,
+        name: &'static str,
+        lifetime: ServiceLifetime,
+        require_sync: bool,
+        map: impl FnOnce(&'a dyn ServiceDescriptorMetadata) -> Result<R, ResolveError<E>>,
+    ) -> Result<(R, &'a ErasedInstance), ResolveError<E>> {
         let payload = self.lookup(name)?;
         let (metadata, cache) = match payload {
             EntryPayload::Service {
@@ -145,9 +177,7 @@ impl FrozenServices {
                 return Err(ResolveError::TypeMismatch { name });
             }
         };
-        if !type_matches(metadata) {
-            return Err(ResolveError::TypeMismatch { name });
-        }
+        let mapped = map(metadata)?;
         if metadata.lifetime() != lifetime {
             return Err(ResolveError::LifetimeMismatch {
                 name,
@@ -160,7 +190,7 @@ impl FrozenServices {
                 found: metadata.constructor_mode(),
             });
         }
-        Ok((metadata, cache))
+        Ok((mapped, cache))
     }
 
     /// Resolves a synchronous transient service, constructing a new owned `T`.
@@ -254,11 +284,6 @@ impl FrozenServices {
         }
         Ok((metadata, cache))
     }
-
-    /// Registered service names in registration order.
-    pub(crate) fn names(&self) -> Vec<&'static str> {
-        self.entries.iter().map(|entry| entry.name).collect()
-    }
 }
 
 impl FrozenServices {
@@ -313,7 +338,7 @@ impl FrozenServices {
         self.graph_validation
             .get_or_init(|| {
                 let cache = self.graph_cache();
-                graph::validate_indexed(cache.graph.nodes(), &cache.index)
+                graph::validate_indexed(cache.graph.nodes(), &cache.index, &cache.sync_reachable)
             })
             .clone()
     }
@@ -330,7 +355,13 @@ impl FrozenServices {
         roots: &[&'static str],
     ) -> Result<(), graph::DependencyGraphError> {
         let cache = self.graph_cache();
-        graph::validate_sync_handler_indexed(handler, roots, cache.graph.nodes(), &cache.index)
+        graph::validate_sync_handler_indexed(
+            handler,
+            roots,
+            cache.graph.nodes(),
+            &cache.index,
+            &cache.sync_reachable,
+        )
     }
 }
 

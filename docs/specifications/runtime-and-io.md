@@ -752,13 +752,16 @@ cargo feature. In a text-only build there is no built-in `--json`
 argument: an undeclared `--json` is an ordinary unknown argument
 (invalid usage), and an application may still declare its own `--json`
 flag with its own meaning, which the framework then ignores for
-rendering. Repeating `--json` in one invocation is idempotent — the
-flag is present, once is enough. Unlike an application boolean global,
-which the parser accepts only once (a second occurrence is invalid
-usage, exit 2), the built-in flag is resolved as present at any scope
-level and is never inserted into the bindable options map, where that
-once-only check lives; `tool --json subcommand --json` therefore still
-selects machine mode.
+rendering. The built-in flag follows ordinary Clap boolean-global
+semantics (ADR-31): it is resolved as present at any scope level and
+never inserted into the bindable options map, but repeating it within
+one scope level is invalid usage (exit 2), exactly like an application
+boolean global; `tool --json subcommand --json` still selects machine
+mode because each scope projects its own occurrence.
+
+With the optional `color` cargo feature, help and parse-error text
+carries Clap styles on terminals; captured output, machine rendering
+and non-terminal streams are always plain (ADR-31).
 
 When the feature is on, the spelling `json` is reserved at every scope:
 an application input — in the `#[cli]` globals group or in any command,

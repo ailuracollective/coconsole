@@ -2,7 +2,7 @@
 
 use proc_macro2::TokenStream;
 use quote::{quote, quote_spanned};
-use syn::{Path, spanned::Spanned};
+use syn::{Path, Type, spanned::Spanned};
 
 use super::classify::{option_argument, repeatable_element};
 use super::{Input, Kind};
@@ -69,9 +69,49 @@ pub(crate) fn metadata_entry(input: &Input<'_>, facade: &Path) -> TokenStream {
         .help
         .as_ref()
         .map_or_else(TokenStream::new, |help| quote!(.with_help(#help)));
+    let value_kind = value_kind(input.ty, facade);
     quote!(#facade::__internal::PublicInput::new(
         #facade::__internal::CommandName::new(#name),
         #kind,
         #facade::__internal::Validation::None,
-    ) #rules #help)
+    ) #rules #help #value_kind)
+}
+
+/// Emits `.with_value_kind(...)` when the parameter type (inside
+/// `Option`/`Vec` wrappers) names a recognized primitive; custom
+/// types keep the `Custom` default and binder-side parsing.
+fn value_kind(ty: &Type, facade: &Path) -> TokenStream {
+    let inner = repeatable_element(ty)
+        .or_else(|| option_argument(ty))
+        .unwrap_or(ty);
+    let Type::Path(type_path) = inner else {
+        return TokenStream::new();
+    };
+    if type_path.qself.is_some() {
+        return TokenStream::new();
+    }
+    let Some(segment) = type_path.path.segments.last() else {
+        return TokenStream::new();
+    };
+    let variant = match segment.ident.to_string().as_str() {
+        "String" => "String",
+        "bool" => "Bool",
+        "u8" => "U8",
+        "u16" => "U16",
+        "u32" => "U32",
+        "u64" => "U64",
+        "u128" => "U128",
+        "usize" => "Usize",
+        "i8" => "I8",
+        "i16" => "I16",
+        "i32" => "I32",
+        "i64" => "I64",
+        "i128" => "I128",
+        "isize" => "Isize",
+        "f32" => "F32",
+        "f64" => "F64",
+        _ => return TokenStream::new(),
+    };
+    let variant = syn::parse_str::<syn::Ident>(variant).expect("known variant name");
+    quote!(.with_value_kind(#facade::__internal::ValueKind::#variant))
 }

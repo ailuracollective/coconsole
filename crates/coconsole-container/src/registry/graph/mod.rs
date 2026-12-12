@@ -66,16 +66,47 @@ impl std::ops::Deref for DependencyGraph {
     }
 }
 
-/// Name-to-position index over projected nodes. Later duplicate names
-/// win, matching the collected-map behavior this index replaces.
-pub(crate) type NodeIndex = std::collections::BTreeMap<&'static str, usize>;
+impl<'a> IntoIterator for &'a DependencyGraph {
+    type Item = &'a DependencyNode;
+    type IntoIter = std::slice::Iter<'a, DependencyNode>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.nodes.iter()
+    }
+}
+
+/// Name-to-position index over projected nodes: entries sorted by
+/// name with unique names (later duplicates win, matching the
+/// collected-map behavior this index replaces). A sorted vector
+/// keeps the `BTreeMap` instantiation out of the binary; lookups
+/// binary-search the names.
+#[derive(Clone, Debug)]
+pub(crate) struct NodeIndex {
+    entries: Vec<(&'static str, usize)>,
+}
+
+impl NodeIndex {
+    pub(crate) fn get(&self, name: &str) -> Option<&usize> {
+        self.entries
+            .binary_search_by(|entry| entry.0.cmp(name))
+            .ok()
+            .map(|found| &self.entries[found].1)
+    }
+
+    pub(crate) fn keys(&self) -> impl Iterator<Item = &&'static str> {
+        self.entries.iter().map(|entry| &entry.0)
+    }
+}
 
 pub(crate) fn build_node_index(nodes: &[DependencyNode]) -> NodeIndex {
-    nodes
-        .iter()
-        .enumerate()
-        .map(|(position, node)| (node.name, position))
-        .collect()
+    let mut entries: Vec<(&'static str, usize)> = Vec::with_capacity(nodes.len());
+    for (position, node) in nodes.iter().enumerate() {
+        match entries.binary_search_by(|entry| entry.0.cmp(node.name)) {
+            Ok(found) => entries[found].1 = position,
+            Err(slot) => entries.insert(slot, (node.name, position)),
+        }
+    }
+    NodeIndex { entries }
 }
 
 /// One immutable graph projection retained with its name index, so
@@ -86,12 +117,21 @@ pub(crate) fn build_node_index(nodes: &[DependencyNode]) -> NodeIndex {
 pub(crate) struct GraphCache {
     pub(crate) graph: DependencyGraph,
     pub(crate) index: NodeIndex,
+    /// Sync nodes that can reach an async node through sync-only
+    /// edges, computed once with the index (see
+    /// `validation::sync_async_reachable`).
+    pub(crate) sync_reachable: Vec<bool>,
 }
 
 impl GraphCache {
     pub(crate) fn new(graph: DependencyGraph) -> Self {
         let index = build_node_index(graph.nodes());
-        Self { graph, index }
+        let sync_reachable = validation::sync_async_reachable(graph.nodes(), &index);
+        Self {
+            graph,
+            index,
+            sync_reachable,
+        }
     }
 }
 

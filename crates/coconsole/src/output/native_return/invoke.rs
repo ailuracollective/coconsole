@@ -78,7 +78,7 @@ pub fn invoke_native_with_mode<T: NativeReturn + MachineCapable + 'static>(
     if mode.is_machine() && !<T as MachineCapable>::JSON_CAPABLE && !T::CONTAINS_SECRET {
         return Err(text_only_output_rejection());
     }
-    handler().map(box_native_return)
+    handler().map(|value| box_native_return(value, mode.is_machine()))
 }
 
 /// Asynchronous counterpart of [`invoke_native`].
@@ -108,7 +108,9 @@ pub async fn invoke_native_async_with_mode<
     if mode.is_machine() && !<T as MachineCapable>::JSON_CAPABLE && !T::CONTAINS_SECRET {
         return Err(text_only_output_rejection());
     }
-    handler().await.map(box_native_return)
+    handler()
+        .await
+        .map(|value| box_native_return(value, mode.is_machine()))
 }
 
 /// Runtime guard for erased registrations that bypass the generated
@@ -138,7 +140,7 @@ pub async fn invoke_native_async_erased<T: 'static, F: Future<Output = Result<T,
     handler().await.map(|value| Box::new(value) as Box<dyn Any>)
 }
 
-fn box_native_return<T: NativeReturn + 'static>(value: T) -> Box<dyn Any> {
+fn box_native_return<T: NativeReturn + 'static>(value: T, want_json: bool) -> Box<dyn Any> {
     // Typed-secret boundary: only the success form is
     // replaced by the fixed secret failure, here at normalization and
     // before any rendering is written. A genuine `Err` from a
@@ -158,7 +160,10 @@ fn box_native_return<T: NativeReturn + 'static>(value: T) -> Box<dyn Any> {
     if native_return_preserver(TypeId::of::<T>()).is_some() {
         Box::new(value) as Box<dyn Any>
     } else {
-        Box::new(value.preserved()) as Box<dyn Any>
+        // `want_json` mirrors the resolved mode from the invoking
+        // entry point, so a capable custom value skips rendering the
+        // payload the selected rendering will discard.
+        Box::new(value.preserved_for(want_json)) as Box<dyn Any>
     }
 }
 

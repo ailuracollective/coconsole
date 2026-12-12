@@ -43,7 +43,10 @@ pub const fn generated_args<T>(
 pub fn required_positional<T: core::str::FromStr>(
     name: &str,
     input: Option<&str>,
-) -> Result<T, CommandError> {
+) -> Result<T, CommandError>
+where
+    <T as core::str::FromStr>::Err: core::fmt::Display,
+{
     parse_required(name, input, "positional argument", "")
 }
 
@@ -73,7 +76,10 @@ pub fn flag_switch(name: &str, input: Option<FlagInput<'_>>) -> Result<bool, Com
 pub fn required_flag<T: core::str::FromStr>(
     name: &str,
     input: Option<FlagInput<'_>>,
-) -> Result<T, CommandError> {
+) -> Result<T, CommandError>
+where
+    <T as core::str::FromStr>::Err: core::fmt::Display,
+{
     let value = match input {
         Some(FlagInput::Value(value)) => Some(value),
         Some(FlagInput::Values(_)) => return Err(multiple_occurrences(name)),
@@ -88,10 +94,16 @@ pub fn required_flag<T: core::str::FromStr>(
 pub fn optional_flag<T: core::str::FromStr>(
     name: &str,
     input: Option<FlagInput<'_>>,
-) -> Result<Option<T>, CommandError> {
+) -> Result<Option<T>, CommandError>
+where
+    <T as core::str::FromStr>::Err: core::fmt::Display,
+{
     match input {
-        Some(FlagInput::Value(value)) => value.parse().map(Some).map_err(|_| {
-            CommandError::invalid_usage(format!("invalid value for option '--{name}'"))
+        Some(FlagInput::Value(value)) => value.parse().map(Some).map_err(|error| {
+            CommandError::invalid_usage(format!(
+                "invalid value '{value}' for '{}': {error}",
+                option_value_label(name)
+            ))
         }),
         Some(FlagInput::Values(_)) => Err(multiple_occurrences(name)),
         Some(FlagInput::Present) => parse_required::<T>(name, None, "option", "--").map(Some),
@@ -106,7 +118,10 @@ pub fn defaulted_flag<T: core::str::FromStr>(
     name: &str,
     default: &str,
     input: Option<FlagInput<'_>>,
-) -> Result<T, CommandError> {
+) -> Result<T, CommandError>
+where
+    <T as core::str::FromStr>::Err: core::fmt::Display,
+{
     match input {
         Some(FlagInput::Value(value)) => parse_required(name, Some(value), "option", "--"),
         Some(FlagInput::Values(_)) => Err(multiple_occurrences(name)),
@@ -124,16 +139,23 @@ pub fn defaulted_flag<T: core::str::FromStr>(
 pub fn repeatable_flag<T: core::str::FromStr>(
     name: &str,
     input: Option<FlagInput<'_>>,
-) -> Result<Vec<T>, CommandError> {
+) -> Result<Vec<T>, CommandError>
+where
+    <T as core::str::FromStr>::Err: core::fmt::Display,
+{
     match input {
         None => Ok(Vec::new()),
         Some(FlagInput::Value(value)) => value
             .parse()
             .map(|parsed| vec![parsed])
-            .map_err(|_| invalid_value(name)),
+            .map_err(|error| invalid_value(name, value, error)),
         Some(FlagInput::Values(values)) => values
             .iter()
-            .map(|value| value.parse().map_err(|_| invalid_value(name)))
+            .map(|value| {
+                value
+                    .parse()
+                    .map_err(|error| invalid_value(name, value, error))
+            })
             .collect(),
         Some(FlagInput::Present) => {
             parse_required::<T>(name, None, "option", "--").map(|parsed| vec![parsed])
@@ -148,7 +170,10 @@ pub fn repeatable_flag<T: core::str::FromStr>(
 pub fn optional_repeatable_flag<T: core::str::FromStr>(
     name: &str,
     input: Option<FlagInput<'_>>,
-) -> Result<Option<Vec<T>>, CommandError> {
+) -> Result<Option<Vec<T>>, CommandError>
+where
+    <T as core::str::FromStr>::Err: core::fmt::Display,
+{
     match input {
         None => Ok(None),
         Some(_) => repeatable_flag(name, input).map(Some),
@@ -163,7 +188,10 @@ pub fn defaulted_repeatable_flag<T: core::str::FromStr>(
     name: &str,
     default: &str,
     input: Option<FlagInput<'_>>,
-) -> Result<Vec<T>, CommandError> {
+) -> Result<Vec<T>, CommandError>
+where
+    <T as core::str::FromStr>::Err: core::fmt::Display,
+{
     match input {
         None => default
             .parse()
@@ -173,8 +201,24 @@ pub fn defaulted_repeatable_flag<T: core::str::FromStr>(
     }
 }
 
-fn invalid_value(name: &str) -> CommandError {
-    CommandError::invalid_usage(format!("invalid value for option '--{name}'"))
+fn invalid_value(name: &str, value: &str, error: impl core::fmt::Display) -> CommandError {
+    CommandError::invalid_usage(format!(
+        "invalid value '{value}' for '{}': {error}",
+        option_value_label(name)
+    ))
+}
+
+fn value_label(kind: &str, prefix: &str, name: &str) -> String {
+    let upper = name.to_ascii_uppercase();
+    if kind == "positional argument" {
+        format!("<{upper}>")
+    } else {
+        format!("{prefix}{name} <{upper}>")
+    }
+}
+
+fn option_value_label(name: &str) -> String {
+    format!("--{name} <{}>", name.to_ascii_uppercase())
 }
 
 fn multiple_occurrences(name: &str) -> CommandError {
@@ -186,10 +230,16 @@ pub(crate) fn parse_required<T: core::str::FromStr>(
     input: Option<&str>,
     kind: &str,
     prefix: &str,
-) -> Result<T, CommandError> {
+) -> Result<T, CommandError>
+where
+    <T as core::str::FromStr>::Err: core::fmt::Display,
+{
     let input = input
         .ok_or_else(|| CommandError::invalid_usage(format!("missing {kind} '{prefix}{name}'")))?;
-    input.parse().map_err(|_| {
-        CommandError::invalid_usage(format!("invalid value for {kind} '{prefix}{name}'"))
+    input.parse().map_err(|error| {
+        CommandError::invalid_usage(format!(
+            "invalid value '{input}' for '{}': {error}",
+            value_label(kind, prefix, name)
+        ))
     })
 }

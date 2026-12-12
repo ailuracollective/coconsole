@@ -134,9 +134,8 @@ fn invalid_repeatable_typed_value_is_a_usage_error() {
     let error = run_seeded(&["tool", "--sizes", "nope"]).unwrap_err();
     assert_eq!(error.exit_code(), 2);
     assert!(
-        error
-            .message()
-            .contains("invalid value for option '--sizes'"),
+        crate::common::plain(error.message())
+            .contains("invalid value 'nope' for '--sizes <SIZES>': invalid digit found in string"),
         "{}",
         error.message()
     );
@@ -183,10 +182,17 @@ fn metadata_reflects_repeatable_cardinality() {
 #[test]
 fn help_reflects_repeatable_cardinality() {
     let app = Application::new("tool").root(tags_only::COMMAND).unwrap();
-    let help = Parser::root(&app).unwrap().help(&[]).unwrap();
-    assert!(help.contains("--tags <tags>"), "{help}");
+    let parser = Parser::root(&app).unwrap();
+    let crate::common::ParseOutcome::Help(help) = parser.parse(["tool", "--help"]).unwrap() else {
+        panic!("expected help display");
+    };
     assert!(
-        help.contains("May be repeated; values are collected in invocation order"),
+        crate::common::plain(&help).contains("--tags <TAGS>"),
+        "{help}"
+    );
+    assert!(
+        crate::common::plain(&help)
+            .contains("May be repeated; values are collected in invocation order"),
         "{help}"
     );
 }
@@ -333,17 +339,28 @@ fn s2_invalid_repeatable_default_is_a_general_error() {
 #[test]
 fn s3_declared_help_replaces_repeatable_note() {
     let app = Application::new("tool").root(helped::COMMAND).unwrap();
-    let help = Parser::root(&app).unwrap().help(&[]).unwrap();
-    assert!(help.contains("Pick tags"), "{help}");
-    assert!(!help.contains("May be repeated"), "{help}");
+    let parser = Parser::root(&app).unwrap();
+    let crate::common::ParseOutcome::Help(help) = parser.parse(["tool", "--help"]).unwrap() else {
+        panic!("expected help display");
+    };
+    assert!(crate::common::plain(&help).contains("Pick tags"), "{help}");
+    assert!(
+        !crate::common::plain(&help).contains("May be repeated"),
+        "{help}"
+    );
 }
 
 #[test]
 fn s3_repeatable_global_help_notes_repetition() {
     let commands = sub_tree();
     let parser = Parser::nested("tool", &commands, &[TAG_REQUIRED]).unwrap();
-    let help = parser.help(&[]).unwrap();
-    assert!(help.contains("may be repeated"), "{help}");
+    let crate::common::ParseOutcome::Help(help) = parser.parse(["tool", "--help"]).unwrap() else {
+        panic!("expected help display");
+    };
+    assert!(
+        crate::common::plain(&help).contains("may be repeated"),
+        "{help}"
+    );
 }
 
 #[test]

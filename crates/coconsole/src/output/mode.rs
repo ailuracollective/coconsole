@@ -56,3 +56,16 @@ impl From<OutputMode> for PipelineRendering {
         }
     }
 }
+
+/// Whether each process stream may carry ANSI styling (ADR-31).
+///
+/// Only the process entry points compute `true` values (terminal
+/// streams in text rendering); captured rendering and machine
+/// rendering always pass the plain default.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct StyledStreams {
+    /// Stdout may carry styles (display text).
+    pub stdout: bool,
+    /// Stderr may carry styles (failure and secondary messages).
+    pub stderr: bool,
+}

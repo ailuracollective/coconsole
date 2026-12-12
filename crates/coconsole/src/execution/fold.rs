@@ -13,19 +13,12 @@ use crate::parser::{Invocation, ParseOutcome, Parser};
 
 use super::abi::SyncOutcome;
 
-pub(crate) fn parse<I, T>(
-    parser: Parser,
-    version: Option<&str>,
-    args: I,
-) -> Result<ParseOutcome, CommandError>
+pub(crate) fn parse<I, T>(parser: &mut Parser, args: I) -> Result<ParseOutcome, CommandError>
 where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
-    match version {
-        Some(version) => parser.with_version(version).parse(args),
-        None => parser.parse(args),
-    }
+    parser.parse_mut(args)
 }
 
 pub(super) fn missing_descriptor() -> ExecOutcome {

@@ -87,7 +87,7 @@ impl SingletonSlot {
     /// Retires wait edges awaiting this slot's lease `token`.
     fn invalidate_edges(&self, token: u64) {
         self.coordinator.invalidate_edges_for_lease(LeaseKey {
-            slot: self as *const SingletonSlot as usize,
+            slot: std::ptr::from_ref(self) as usize,
             token,
         });
     }
@@ -95,7 +95,7 @@ impl SingletonSlot {
     /// The lease key edges waiting on this slot's current attempt carry.
     fn lease_key(&self, state: &SingletonState) -> LeaseKey {
         LeaseKey {
-            slot: self as *const SingletonSlot as usize,
+            slot: std::ptr::from_ref(self) as usize,
             token: state.owner_token,
         }
     }

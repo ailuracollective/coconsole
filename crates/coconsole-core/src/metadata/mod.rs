@@ -17,7 +17,7 @@ pub use collision::{
     InputCollision, InputCollisionKind, first_inherited_input_collision, first_input_collision,
     input_conflicts_with_previous,
 };
-pub use input::{FlagMode, FlagRules, InputKind, PublicInput, ShortFlag, Validation};
+pub use input::{FlagMode, FlagRules, InputKind, PublicInput, ShortFlag, Validation, ValueKind};
 pub use name::{CommandIdentity, CommandName, CommandSpellingCollision};
 
 /// Independent version for machine-readable metadata/schema contracts.

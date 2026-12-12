@@ -19,5 +19,6 @@ pub use invoke::{
 pub(crate) use preserved::binary_exit_code;
 pub use preserved::{
     PreservedNative, normalize_command_output, normalize_command_output_preserved,
+    normalize_command_output_preserved_for,
 };
 pub use traits::{MachineCapable, NativeReturn, NativeValue};

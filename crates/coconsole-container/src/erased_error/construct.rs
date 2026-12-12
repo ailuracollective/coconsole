@@ -78,9 +78,11 @@ impl ErasedConstructorError {
 
     /// Erased error retaining the boxed source and its rendered chain.
     pub(crate) fn from_source(source: Box<dyn std::error::Error + Send + Sync>) -> Self {
-        let message = format!("{source}");
         let source: Arc<dyn std::error::Error + Send + Sync> = Arc::from(source);
         let source_messages = source_chain_messages(&Some(Arc::clone(&source)));
+        // The chain's first entry renders the outermost source — the
+        // message — so it is formatted once, not twice.
+        let message = source_messages.first().cloned().unwrap_or_default();
         Self {
             message,
             source: Some(source),
@@ -90,12 +92,11 @@ impl ErasedConstructorError {
 
     /// Erased error from a captured constructor failure.
     pub(crate) fn from_constructor_failure(failure: binding::failure::ConstructorFailure) -> Self {
-        let message = format!("{failure}");
-        match failure.into_send_sync_box() {
-            Some(source) => Self::from_source(source),
+        match failure.into_erased() {
+            Ok(source) => Self::from_source(source),
             // The retained error is not `Send + Sync`, so it cannot cross
             // the erased boundary as a source; keep only its message.
-            None => Self::from_message(message),
+            Err(message) => Self::from_message(message),
         }
     }
 }

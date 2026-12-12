@@ -35,7 +35,7 @@ macro_rules! nested_plain {
             T: Into<OsString> + Clone,
         {
             plain_result(
-                TreeExec::new(name, commands, globals, None, services, hooks, version, None)
+                TreeExec::new(name, commands, globals, None, services, hooks, version, None, None)
                     .exec_sync(args),
             )
         }
@@ -56,7 +56,7 @@ macro_rules! nested_plain {
             T: Into<OsString> + Clone,
         {
             plain_result(
-                TreeExec::new(name, commands, globals, None, services, hooks, version, None)
+                TreeExec::new(name, commands, globals, None, services, hooks, version, None, None)
                     .exec_async(args)
                     .await,
             )
@@ -79,7 +79,7 @@ macro_rules! nested_plain {
             T: Into<OsString> + Clone,
         {
             plain_result(
-                TreeExec::new(name, commands, globals, None, services, hooks, version, None)
+                TreeExec::new(name, commands, globals, None, services, hooks, version, None, None)
                     .exec_tokio(flavor, args),
             )
         }

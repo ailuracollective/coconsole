@@ -41,7 +41,7 @@ fn assert_display_fast_path(
     calls: &AtomicUsize,
     expected: &str,
 ) {
-    assert!(display_text(run(&["tool", "--help"])).contains("Usage: tool"));
+    assert!(crate::common::plain(&display_text(run(&["tool", "--help"]))).contains("Usage: tool"));
     assert!(display_text(run(&["tool", "show", "--help"])).contains("tool show"));
     assert_eq!(
         display_text(run(&["tool", "--version"])).trim(),
@@ -181,7 +181,10 @@ fn async_root_display_constructs_no_services() {
         let outcome = complete(execute_root_async(&app, Some("1.2.3"), ["tool", flag])).unwrap();
         let text = display_text(outcome);
         if flag == "--help" {
-            assert!(text.contains("Usage: tool"), "{text}");
+            assert!(
+                crate::common::plain(&text).contains("Usage: tool"),
+                "{text}"
+            );
         } else {
             assert_eq!(text.trim(), "tool 1.2.3");
         }
@@ -241,12 +244,11 @@ fn parser_introspection_constructs_no_services() {
     .unwrap();
 
     let root = Parser::root(&app).unwrap().with_version("1.2.3");
-    assert!(root.help(&[]).unwrap().contains("Usage: tool"));
-    assert_eq!(root.help(&["missing"]), None);
     assert!(matches!(
         root.parse(["tool", "--help"]).unwrap(),
-        ParseOutcome::Help(_)
+        ParseOutcome::Help(text) if crate::common::plain(&text).contains("Usage: tool")
     ));
+    assert!(root.parse(["tool", "missing", "--help"]).is_err());
     match root.parse(["tool", "-V"]).unwrap() {
         ParseOutcome::Version(text) => assert_eq!(text.trim(), "tool 1.2.3"),
         other => panic!("expected version display, got {other:?}"),
@@ -255,10 +257,18 @@ fn parser_introspection_constructs_no_services() {
     let nested = Parser::nested("tool", &commands, &[])
         .unwrap()
         .with_version("1.2.3");
-    assert!(nested.help(&[]).unwrap().contains("Usage: tool"));
-    assert!(nested.help(&["show"]).unwrap().contains("tool show"));
+    assert!(matches!(
+        nested.parse(["tool", "--help"]).unwrap(),
+        ParseOutcome::Help(text) if crate::common::plain(&text).contains("Usage: tool")
+    ));
+    assert!(matches!(
+        nested.parse(["tool", "show", "--help"]).unwrap(),
+        ParseOutcome::Help(text) if crate::common::plain(&text).contains("tool show")
+    ));
     match nested.parse(["tool", "help", "show"]).unwrap() {
-        ParseOutcome::Help(text) => assert!(text.contains("tool show"), "{text}"),
+        ParseOutcome::Help(text) => {
+            assert!(crate::common::plain(&text).contains("tool show"), "{text}")
+        }
         other => panic!("expected help display, got {other:?}"),
     }
 
@@ -308,7 +318,10 @@ fn tokio_root_display_starts_no_runtime_or_service() {
 
     assert!(Handle::try_current().is_err());
     let text = display_text(execute_root_tokio(&app, Some("1.2.3"), ["tool", "--help"]).unwrap());
-    assert!(text.contains("Usage: tool"), "{text}");
+    assert!(
+        crate::common::plain(&text).contains("Usage: tool"),
+        "{text}"
+    );
     let text =
         display_text(execute_root_tokio(&app, Some("1.2.3"), ["tool", "--version"]).unwrap());
     assert_eq!(text.trim(), "tool 1.2.3");
@@ -319,7 +332,10 @@ fn tokio_root_display_starts_no_runtime_or_service() {
     outer_runtime().block_on(async {
         let text =
             display_text(execute_root_tokio(&app, Some("1.2.3"), ["tool", "--help"]).unwrap());
-        assert!(text.contains("Usage: tool"), "{text}");
+        assert!(
+            crate::common::plain(&text).contains("Usage: tool"),
+            "{text}"
+        );
         let text =
             display_text(execute_root_tokio(&app, Some("1.2.3"), ["tool", "--version"]).unwrap());
         assert_eq!(text.trim(), "tool 1.2.3");
@@ -361,7 +377,9 @@ fn tokio_nested_display_starts_no_runtime_or_service() {
     };
 
     outer_runtime().block_on(async {
-        assert!(display_text(run(&["tool", "--help"])).contains("Usage: tool"));
+        assert!(
+            crate::common::plain(&display_text(run(&["tool", "--help"]))).contains("Usage: tool")
+        );
         assert_eq!(
             display_text(run(&["tool", "--version"])).trim(),
             "tool 1.2.3"

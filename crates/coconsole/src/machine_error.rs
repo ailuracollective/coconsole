@@ -15,6 +15,7 @@
 //! is byte-identical with and without the `json` feature, pinned by
 //! exact-string tests in both configurations.
 
+use std::borrow::Cow;
 use std::error::Error;
 
 use crate::core_contracts::{
@@ -24,7 +25,7 @@ use crate::core_contracts::{
 };
 
 use crate::console::MessageLevel;
-use crate::output::phase_label;
+use crate::output::{phase_label, strip_ansi};
 
 /// Failure category spelled from the existing core values.
 ///
@@ -297,6 +298,78 @@ impl MachineErrorDocument {
         out.push_str("]}");
         out
     }
+}
+
+/// Borrowed rendering of the machine error document for the output
+/// pipeline: byte-identical to building a [`MachineErrorDocument`]
+/// and calling `render_json`, without cloning every message into
+/// owned entries first. When `sanitize` is set, secondary messages
+/// are stripped of ANSI styling through a borrowed
+/// [`Cow`] — no rebuilt failure list, and no copy at all when a
+/// message carries no styling. The primary message arrives already
+/// sanitized by normalization, so it is rendered as-is.
+pub(crate) fn render_error_document_borrowed(
+    primary: Option<&CommandError>,
+    secondary: &[SecondaryFailure],
+    diagnostics: &[MachineDiagnostic],
+    sanitize: bool,
+) -> String {
+    let mut out = String::new();
+    out.push_str("{\"version\":");
+    push_json_string(&mut out, MachineErrorDocument::VERSION);
+    out.push_str(",\"error\":");
+    match primary {
+        Some(error) => push_borrowed_error(&mut out, error),
+        None => out.push_str("null"),
+    }
+    out.push_str(",\"secondary_failures\":[");
+    for (index, failure) in secondary.iter().enumerate() {
+        if index > 0 {
+            out.push(',');
+        }
+        let error = failure.error();
+        out.push_str("{\"phase\":");
+        push_json_string(&mut out, phase_label(failure.phase()));
+        out.push_str(",\"kind\":");
+        push_json_string(&mut out, MachineErrorKind::from_core(error.kind()).as_str());
+        out.push_str(",\"message\":");
+        let message: Cow<'_, str> = if sanitize {
+            strip_ansi(error.message())
+        } else {
+            Cow::Borrowed(error.message())
+        };
+        push_json_string(&mut out, &message);
+        out.push_str(",\"exit_code\":");
+        out.push_str(&error.exit_code().to_string());
+        out.push('}');
+    }
+    out.push_str("],\"diagnostics\":[");
+    for (index, diagnostic) in diagnostics.iter().enumerate() {
+        if index > 0 {
+            out.push(',');
+        }
+        out.push_str("{\"level\":");
+        push_json_string(&mut out, level_label(diagnostic.level));
+        out.push_str(",\"message\":");
+        push_json_string(&mut out, &diagnostic.message);
+        out.push('}');
+    }
+    out.push_str("]}");
+    out
+}
+
+fn push_borrowed_error(out: &mut String, error: &CommandError) {
+    out.push_str("{\"kind\":");
+    push_json_string(out, MachineErrorKind::from_core(error.kind()).as_str());
+    out.push_str(",\"message\":");
+    push_json_string(out, error.message());
+    out.push_str(",\"exit_code\":");
+    out.push_str(&error.exit_code().to_string());
+    if let Some(source) = error.source() {
+        out.push_str(",\"source\":");
+        push_json_string(out, &source.to_string());
+    }
+    out.push('}');
 }
 
 fn push_error(out: &mut String, error: &MachineError) {

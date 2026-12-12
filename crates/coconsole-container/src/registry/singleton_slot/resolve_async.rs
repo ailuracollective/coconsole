@@ -67,7 +67,7 @@ where
                 // future is never polled twice.
                 let mut lease_guard = lease.take();
                 let _frame = lease_guard.as_ref().map(|lease| {
-                    enter_constructor(cache as *const SingletonSlot as usize, lease.token)
+                    enter_constructor(std::ptr::from_ref(cache) as usize, lease.token)
                 });
                 let polled = future.as_mut().poll(cx);
                 if matches!(polled, Poll::Pending) {
@@ -138,7 +138,7 @@ where
                 // frame popped, so they wait instead of falsely cycling.
                 if guard.owner_attempt.as_ref().is_some_and(|owner| {
                     owner.is_same(&identity)
-                        && in_constructor(cache as *const SingletonSlot as usize, guard.owner_token)
+                        && in_constructor(std::ptr::from_ref(cache) as usize, guard.owner_token)
                 }) {
                     drop(guard);
                     waiter = None;

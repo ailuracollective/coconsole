@@ -27,6 +27,18 @@ pub(crate) fn resolve_singleton_cached<T, E>(
 where
     T: 'static + Send + Sync,
 {
+    // Fast path: a published instance needs no attempt scope — this
+    // call neither constructs nor waits. The state lock is released
+    // before entering the scope, so lock ordering is unchanged.
+    {
+        let guard = cache.lock_state();
+        if let Some(existing) = guard.value.as_ref() {
+            let arc = existing
+                .downcast_ref::<Arc<T>>()
+                .expect("singleton cache type matches descriptor");
+            return Ok(Arc::clone(arc));
+        }
+    }
     let _attempt = AttemptScope::enter(coordinator);
     let mut build = Some(build);
     // Declared before the per-iteration state guard so that, on return, the

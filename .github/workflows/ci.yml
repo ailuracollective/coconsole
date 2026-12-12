@@ -155,12 +155,8 @@ jobs:
             ${{ runner.os }}-cargo-build-
       - name: Use pinned development toolchain
         run: cargo --version
-      - name: Check default workspace
-        run: cargo check --workspace --locked
       - name: Test default workspace
         run: cargo test --workspace --locked
-      - name: Check minimal facade
-        run: cargo check -p coconsole --no-default-features --locked
       - name: Test minimal facade
         run: cargo test -p coconsole --no-default-features --locked
       - name: Test signal bridge (#212)

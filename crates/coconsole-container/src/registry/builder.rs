@@ -202,7 +202,17 @@ impl Services {
     #[must_use]
     #[doc(hidden)]
     pub fn freeze(self) -> FrozenServices {
+        // First registration wins on a name collision, matching the
+        // linear-scan lookup this index replaces. Entries stay
+        // sorted by name for binary-search lookup.
+        let mut by_name: Vec<(&'static str, usize)> = Vec::with_capacity(self.entries.len());
+        for (index, entry) in self.entries.iter().enumerate() {
+            if let Err(slot) = by_name.binary_search_by(|known| known.0.cmp(entry.name)) {
+                by_name.insert(slot, (entry.name, index));
+            }
+        }
         FrozenServices {
+            by_name,
             entries: self.entries,
             graph_validation: OnceLock::new(),
             graph_cache: OnceLock::new(),

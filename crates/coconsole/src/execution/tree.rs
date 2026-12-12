@@ -5,10 +5,11 @@ use std::ffi::OsString;
 
 use crate::console::{DiagnosticCapture, DiagnosticCaptureFuture};
 use crate::core_contracts::command::ExecutionMode;
+use crate::core_contracts::error::CommandError;
 use crate::core_contracts::metadata::PublicInput;
 use crate::dispatch::{AsyncDispatch, SyncDispatch, invoke, invoke_async};
 use crate::output::OutputMode;
-use crate::parser::{Invocation, Parser};
+use crate::parser::{Invocation, ParseOutcome, Parser, ParserCache, cached_parser_lock};
 use coconsole_container::FrozenServices;
 
 use crate::{CommandSet, HookSet};
@@ -33,6 +34,7 @@ pub(crate) struct TreeExec<'a> {
     hooks: Option<&'a HookSet>,
     version: Option<&'a str>,
     per_call_mode: Option<OutputMode>,
+    parser_cache: Option<&'a ParserCache>,
 }
 
 impl<'a> TreeExec<'a> {
@@ -49,6 +51,7 @@ impl<'a> TreeExec<'a> {
         hooks: Option<&'a HookSet>,
         version: Option<&'a str>,
         per_call_mode: Option<OutputMode>,
+        parser_cache: Option<&'a ParserCache>,
     ) -> Self {
         Self {
             name,
@@ -59,10 +62,15 @@ impl<'a> TreeExec<'a> {
             hooks,
             version,
             per_call_mode,
+            parser_cache,
         }
     }
 
     /// Application form: declared globals derive the input list.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "parameter list exists once for all TreeExec entry points"
+    )]
     pub(crate) fn application(
         name: &'a str,
         commands: &'a CommandSet,
@@ -71,6 +79,7 @@ impl<'a> TreeExec<'a> {
         hooks: Option<&'a HookSet>,
         version: Option<&'a str>,
         per_call_mode: Option<OutputMode>,
+        parser_cache: Option<&'a ParserCache>,
     ) -> Self {
         let inputs = globals.map_or(&[][..], |group| group.inputs);
         Self::new(
@@ -82,7 +91,28 @@ impl<'a> TreeExec<'a> {
             hooks,
             version,
             per_call_mode,
+            parser_cache,
         )
+    }
+
+    /// Parses with the application-cached parser when one is supplied
+    /// (version already folded in at build), otherwise builds a
+    /// throwaway parser for this invocation.
+    fn parse_with<I, T>(&self, args: I) -> Result<ParseOutcome, CommandError>
+    where
+        I: IntoIterator<Item = T>,
+        T: Into<OsString> + Clone,
+    {
+        match self.parser_cache {
+            Some(cache) => cached_parser_lock(cache, || {
+                Parser::nested_with_version(self.name, self.commands, self.inputs, self.version)
+            })
+            .and_then(|mut parser| parse(&mut parser, args)),
+            None => {
+                Parser::nested_with_version(self.name, self.commands, self.inputs, self.version)
+                    .and_then(|mut parser| parse(&mut parser, args))
+            }
+        }
     }
 
     pub(crate) fn exec_sync<I, T>(self, args: I) -> ExecOutcome
@@ -90,50 +120,45 @@ impl<'a> TreeExec<'a> {
         I: IntoIterator<Item = T>,
         T: Into<OsString> + Clone,
     {
-        execute_full(
-            Parser::nested(self.name, self.commands, self.inputs)
-                .and_then(|parser| parse(parser, self.version, args)),
-            |input| {
-                let Some(command) = self.commands.leaf(input.path(), |_| {}) else {
-                    return missing_descriptor();
-                };
-                let output_mode = resolve_output_mode(
-                    self.per_call_mode,
-                    input,
-                    command.metadata.machine_disabled(),
-                );
-                let mut context =
-                    generated_invocation_context(self.name, input, ExecutionMode::Sync);
-                // Name the leaf (and async handler) in the sync rejection
-                // instead of the generic message.
-                let mode_rejection = if command.adapter.is_none() {
-                    let leaf_name = command.metadata.identity().effective_name();
-                    let leaf = leaf_name.as_ref();
-                    let handler_part = command.async_adapter.map_or("", |_| " (async handler)");
-                    Some(format!(
-                        "command `{leaf}`{handler_part} requires an async execution path beyond the minimal sync executor"
-                    ))
-                } else {
-                    None
-                };
-                // Handler diagnostic capture: entered for the
-                // whole synchronous dispatch when machine; the guard
-                // exits on drop, including unwinding.
-                let capture = DiagnosticCapture::for_mode(output_mode);
-                let _capture_guard = capture.enter();
-                let (result, secondary) = invoke(SyncDispatch {
-                    context: &mut context,
-                    input,
-                    globals: self.globals,
-                    services: self.services,
-                    hooks: self.hooks,
-                    sync_adapter: command.adapter,
-                    mode_rejection,
-                    output_mode,
-                });
-                (result, secondary, output_mode, capture.take())
-            },
-        )
+        execute_full(self.parse_with(args), |input| {
+            let Some(command) = self.commands.at_indices(input.leaf_indices()) else {
+                return missing_descriptor();
+            };
+            let output_mode = resolve_output_mode(
+                self.per_call_mode,
+                input,
+                command.metadata.machine_disabled(),
+            );
+            let mut context = generated_invocation_context(self.name, input, ExecutionMode::Sync);
+            // Name the leaf (and async handler) in the sync rejection
+            // instead of the generic message.
+            let mode_rejection = if command.adapter.is_none() {
+                let leaf_name = command.metadata.identity().effective_name();
+                let leaf = leaf_name.as_ref();
+                let handler_part = command.async_adapter.map_or("", |_| " (async handler)");
+                Some(format!(
+                    "command `{leaf}`{handler_part} requires an async execution path beyond the minimal sync executor"
+                ))
+            } else {
+                None
+            };
+            // Handler diagnostic capture: entered for the
+            // whole synchronous dispatch when machine; the guard
+            // exits on drop, including unwinding.
+            let capture = DiagnosticCapture::for_mode(output_mode);
+            let _capture_guard = capture.enter();
+            let (result, secondary) = invoke(SyncDispatch {
+                context: &mut context,
+                input,
+                globals: self.globals,
+                services: self.services,
+                hooks: self.hooks,
+                sync_adapter: command.adapter,
+                mode_rejection,
+                output_mode,
+            });
+            (result, secondary, output_mode, capture.take())
+        })
     }
 
     pub(crate) async fn exec_async<I, T>(self, args: I) -> ExecOutcome
@@ -141,22 +166,18 @@ impl<'a> TreeExec<'a> {
         I: IntoIterator<Item = T>,
         T: Into<OsString> + Clone,
     {
-        execute_full_async(
-            Parser::nested(self.name, self.commands, self.inputs)
-                .and_then(|parser| parse(parser, self.version, args)),
-            |input| async move {
-                invoke_tree_async(
-                    self.name,
-                    self.commands,
-                    &input,
-                    self.globals,
-                    self.services,
-                    self.hooks,
-                    self.per_call_mode,
-                )
-                .await
-            },
-        )
+        execute_full_async(self.parse_with(args), |input| async move {
+            invoke_tree_async(
+                self.name,
+                self.commands,
+                &input,
+                self.globals,
+                self.services,
+                self.hooks,
+                self.per_call_mode,
+            )
+            .await
+        })
         .await
     }
 
@@ -168,12 +189,11 @@ impl<'a> TreeExec<'a> {
     {
         execute_tokio_full_with(
             flavor,
-            Parser::nested(self.name, self.commands, self.inputs)
-                .and_then(|parser| parse(parser, self.version, args)),
+            self.parse_with(args),
             self.per_call_mode,
             |input| {
                 self.commands
-                    .leaf(input.path(), |_| {})
+                    .at_indices(input.leaf_indices())
                     .map_or(false, |command| command.metadata.machine_disabled())
             },
             |input| async move {
@@ -201,7 +221,7 @@ async fn invoke_tree_async(
     hooks: Option<&HookSet>,
     per_call_mode: Option<OutputMode>,
 ) -> ExecOutcome {
-    let Some(command) = commands.leaf(input.path(), |_| {}) else {
+    let Some(command) = commands.at_indices(input.leaf_indices()) else {
         return missing_descriptor();
     };
     let output_mode =

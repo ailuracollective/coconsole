@@ -114,6 +114,50 @@ impl<'a> FlagRules<'a> {
     }
 }
 
+/// The primitive value shape a parser may validate before binding.
+///
+/// Recognized primitive parameter types are projected onto Clap
+/// value parsers so invalid values fail with Clap's diagnostics
+/// (ADR-31 follow-up); [`Custom`](ValueKind::Custom) keeps string
+/// collection and lets the generated binder parse and report.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub enum ValueKind {
+    /// Binder-parsed type (every unrecognized or custom type).
+    Custom,
+    /// `String` text.
+    String,
+    /// `bool` text (`true`/`false`).
+    Bool,
+    /// `u8` value.
+    U8,
+    /// `u16` value.
+    U16,
+    /// `u32` value.
+    U32,
+    /// `u64` value.
+    U64,
+    /// `u128` value.
+    U128,
+    /// `usize` value.
+    Usize,
+    /// `i8` value.
+    I8,
+    /// `i16` value.
+    I16,
+    /// `i32` value.
+    I32,
+    /// `i64` value.
+    I64,
+    /// `i128` value.
+    I128,
+    /// `isize` value.
+    Isize,
+    /// `f32` value.
+    F32,
+    /// `f64` value.
+    F64,
+}
+
 /// A public command input carried by metadata.
 ///
 /// Injection-only parameters are intentionally absent from this type.
@@ -129,6 +173,8 @@ pub struct PublicInput<'a> {
     rules: Option<FlagRules<'a>>,
     /// Author-declared help text, when any.
     help: Option<&'a str>,
+    /// Recognized primitive value shape, when any.
+    value_kind: ValueKind,
 }
 
 impl<'a> PublicInput<'a> {
@@ -140,6 +186,7 @@ impl<'a> PublicInput<'a> {
             validation,
             rules: None,
             help: None,
+            value_kind: ValueKind::Custom,
         }
     }
 
@@ -158,6 +205,17 @@ impl<'a> PublicInput<'a> {
     /// Author-declared help text for this input, if any.
     pub const fn help(&self) -> Option<&'a str> {
         self.help
+    }
+
+    /// Attaches the recognized primitive value shape of this input.
+    pub const fn with_value_kind(mut self, value_kind: ValueKind) -> Self {
+        self.value_kind = value_kind;
+        self
+    }
+
+    /// Recognized primitive value shape, or `Custom`.
+    pub const fn value_kind(&self) -> ValueKind {
+        self.value_kind
     }
 
     /// Rules authored for this option, if any.

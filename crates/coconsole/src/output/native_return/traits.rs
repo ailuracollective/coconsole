@@ -63,6 +63,20 @@ pub trait NativeValue {
 
     /// Preserves this value without stringification.
     fn preserved_value(self) -> PreservedNative;
+
+    /// Mode-aware preservation: `want_json` mirrors the resolved
+    /// output mode, so a JSON-capable value renders its JSON payload
+    /// only when machine rendering selected it. The default delegates
+    /// to [`NativeValue::preserved_value`], keeping existing manual
+    /// implementations working unchanged; implementations that render
+    /// through `normalize_command_output_preserved_for` override this
+    /// to skip the payload the resolved mode will not select.
+    fn preserved_value_for(self, _want_json: bool) -> PreservedNative
+    where
+        Self: Sized,
+    {
+        self.preserved_value()
+    }
 }
 
 /// A compatible handler return: a native value, or
@@ -76,6 +90,16 @@ pub trait NativeReturn {
 
     /// Preserves this return without stringification.
     fn preserved(self) -> PreservedNative;
+
+    /// Mode-aware preservation: `want_json` mirrors the resolved
+    /// output mode (see [`NativeValue::preserved_value_for`]). The
+    /// default delegates to [`NativeReturn::preserved`].
+    fn preserved_for(self, _want_json: bool) -> PreservedNative
+    where
+        Self: Sized,
+    {
+        self.preserved()
+    }
 }
 
 impl<T: NativeValue> NativeReturn for T {
@@ -83,6 +107,10 @@ impl<T: NativeValue> NativeReturn for T {
 
     fn preserved(self) -> PreservedNative {
         self.preserved_value()
+    }
+
+    fn preserved_for(self, want_json: bool) -> PreservedNative {
+        self.preserved_value_for(want_json)
     }
 }
 
@@ -92,6 +120,13 @@ impl<V: NativeValue> NativeReturn for Result<V, CommandError> {
     fn preserved(self) -> PreservedNative {
         match self {
             Ok(value) => value.preserved_value(),
+            Err(error) => PreservedNative::Failure(error),
+        }
+    }
+
+    fn preserved_for(self, want_json: bool) -> PreservedNative {
+        match self {
+            Ok(value) => value.preserved_value_for(want_json),
             Err(error) => PreservedNative::Failure(error),
         }
     }

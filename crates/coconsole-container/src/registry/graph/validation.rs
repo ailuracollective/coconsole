@@ -18,6 +18,15 @@ fn node_at<'a>(
     index.get(name).map(|&position| &nodes[position])
 }
 
+/// Index position of `name` (last registration wins, as in `node_at`).
+/// Callers pass names drawn from the indexed nodes or their resolved
+/// successors, so the position always exists.
+fn position(index: &NodeIndex, name: &str) -> usize {
+    *index
+        .get(name)
+        .expect("node names are indexed by build_node_index")
+}
+
 /// Registered successors of `node`, iterated without collecting them:
 /// declared dependency targets in order, then the concrete binding
 /// target, if any. Unregistered targets are skipped, as before.
@@ -38,7 +47,9 @@ fn successors<'a>(
 impl DependencyGraph {
     /// Validates the declared graph without constructing services.
     pub fn validate(&self) -> Result<(), DependencyGraphError> {
-        validate_indexed(&self.nodes, &build_node_index(&self.nodes))
+        let index = build_node_index(&self.nodes);
+        let reachable = sync_async_reachable(&self.nodes, &index);
+        validate_indexed(&self.nodes, &index, &reachable)
     }
 
     /// Validates the dependencies reachable from a synchronous handler
@@ -55,7 +66,9 @@ impl DependencyGraph {
         handler: &'static str,
         roots: &[&'static str],
     ) -> Result<(), DependencyGraphError> {
-        validate_sync_handler_indexed(handler, roots, &self.nodes, &build_node_index(&self.nodes))
+        let index = build_node_index(&self.nodes);
+        let reachable = sync_async_reachable(&self.nodes, &index);
+        validate_sync_handler_indexed(handler, roots, &self.nodes, &index, &reachable)
     }
 }
 
@@ -64,6 +77,7 @@ impl DependencyGraph {
 pub(crate) fn validate_indexed(
     nodes: &[DependencyNode],
     index: &NodeIndex,
+    reachable: &[bool],
 ) -> Result<(), DependencyGraphError> {
     for node in nodes {
         for dep in node.dependencies {
@@ -107,11 +121,11 @@ pub(crate) fn validate_indexed(
         }
     }
 
-    for root in nodes {
-        if root.constructor_mode != crate::ConstructorMode::Sync {
+    for (root_pos, root) in nodes.iter().enumerate() {
+        if root.constructor_mode != crate::ConstructorMode::Sync || !reachable[root_pos] {
             continue;
         }
-        if let Some(path) = sync_async_path(root, nodes, index) {
+        if let Some(path) = sync_async_path(root, root_pos, nodes, index, reachable) {
             return Err(DependencyGraphError::SyncAsyncIncompatibility { path });
         }
     }
@@ -128,6 +142,7 @@ pub(crate) fn validate_sync_handler_indexed(
     roots: &[&'static str],
     nodes: &[DependencyNode],
     index: &NodeIndex,
+    reachable: &[bool],
 ) -> Result<(), DependencyGraphError> {
     for root_name in roots {
         let Some(root) = node_at(nodes, index, root_name) else {
@@ -138,7 +153,11 @@ pub(crate) fn validate_sync_handler_indexed(
                 path: vec![handler, root.name],
             });
         }
-        if let Some(mut path) = sync_async_path(root, nodes, index) {
+        let root_pos = position(index, root.name);
+        if !reachable[root_pos] {
+            continue;
+        }
+        if let Some(mut path) = sync_async_path(root, root_pos, nodes, index, reachable) {
             let mut handler_path = Vec::with_capacity(path.len() + 1);
             handler_path.push(handler);
             handler_path.append(&mut path);
@@ -149,31 +168,78 @@ pub(crate) fn validate_sync_handler_indexed(
     Ok(())
 }
 
+/// Positions of sync nodes that can reach an async node through
+/// sync-only edges — exactly the paths `sync_async_path` searches.
+/// Computed once per validation by reverse propagation from async
+/// edges, so a clean graph costs one O(V+E) pass instead of a fresh
+/// DFS allocation set per root.
+pub(crate) fn sync_async_reachable(nodes: &[DependencyNode], index: &NodeIndex) -> Vec<bool> {
+    let mut reachable = vec![false; nodes.len()];
+    let mut predecessors: Vec<Vec<usize>> = vec![Vec::new(); nodes.len()];
+    let mut queue: Vec<usize> = Vec::new();
+    for (pos, node) in nodes.iter().enumerate() {
+        for target in successors(node, nodes, index) {
+            let target_pos = position(index, target.name);
+            predecessors[target_pos].push(pos);
+            if node.constructor_mode == crate::ConstructorMode::Sync
+                && target.constructor_mode == crate::ConstructorMode::Async
+                && !reachable[pos]
+            {
+                reachable[pos] = true;
+                queue.push(pos);
+            }
+        }
+    }
+    while let Some(pos) = queue.pop() {
+        for &pred in &predecessors[pos] {
+            if nodes[pred].constructor_mode == crate::ConstructorMode::Sync && !reachable[pred] {
+                reachable[pred] = true;
+                queue.push(pred);
+            }
+        }
+    }
+    reachable
+}
+
 /// First declared path from `root` to a non-sync node, if any.
+/// `reachable` (see `sync_async_reachable`) prunes sync subtrees that
+/// cannot reach an async node; pruning cannot change the first hit,
+/// because dead subtrees contain no async node by definition. The
+/// visited set is keyed by index position, which is in bijection
+/// with node names, matching the name-keyed set it replaces.
 fn sync_async_path(
     root: &DependencyNode,
+    root_pos: usize,
     nodes: &[DependencyNode],
     index: &NodeIndex,
+    reachable: &[bool],
 ) -> Option<Vec<&'static str>> {
-    use std::collections::BTreeSet;
+    if !reachable[root_pos] {
+        return None;
+    }
     fn dfs(
         current: &DependencyNode,
         nodes: &[DependencyNode],
         index: &NodeIndex,
-        visited: &mut BTreeSet<&'static str>,
+        reachable: &[bool],
+        visited: &mut [bool],
         path: &mut Vec<&'static str>,
     ) -> bool {
-        if !visited.insert(current.name) {
+        let mark = position(index, current.name);
+        if visited[mark] {
             return false;
         }
+        visited[mark] = true;
         for target in successors(current, nodes, index) {
             if target.constructor_mode == crate::ConstructorMode::Async {
                 path.push(target.name);
                 return true;
             }
-            if target.constructor_mode == crate::ConstructorMode::Sync {
+            if target.constructor_mode == crate::ConstructorMode::Sync
+                && reachable[position(index, target.name)]
+            {
                 path.push(target.name);
-                if dfs(target, nodes, index, visited, path) {
+                if dfs(target, nodes, index, reachable, visited, path) {
                     return true;
                 }
                 path.pop();
@@ -182,9 +248,9 @@ fn sync_async_path(
         false
     }
 
-    let mut visited = BTreeSet::new();
+    let mut visited = vec![false; nodes.len()];
     let mut path = vec![root.name];
-    if dfs(root, nodes, index, &mut visited, &mut path) {
+    if dfs(root, nodes, index, reachable, &mut visited, &mut path) {
         Some(path)
     } else {
         None
@@ -193,24 +259,23 @@ fn sync_async_path(
 
 /// First declared cycle through the node edges, as a name path, if any.
 fn declared_cycle_path(nodes: &[DependencyNode], index: &NodeIndex) -> Option<Vec<&'static str>> {
-    use std::collections::BTreeMap;
-    // 0 = unvisited, 1 = visiting, 2 = done.
-    let mut color: BTreeMap<&'static str, u8> = BTreeMap::new();
+    // 0 = unvisited, 1 = visiting, 2 = done, by index position.
+    let mut color: Vec<u8> = vec![0; nodes.len()];
     let mut stack: Vec<&'static str> = Vec::new();
 
     fn dfs(
         current: &'static str,
         nodes: &[DependencyNode],
         index: &NodeIndex,
-        color: &mut BTreeMap<&'static str, u8>,
+        color: &mut [u8],
         stack: &mut Vec<&'static str>,
     ) -> Option<Vec<&'static str>> {
-        color.insert(current, 1);
+        color[position(index, current)] = 1;
         stack.push(current);
         if let Some(node) = node_at(nodes, index, current) {
             for target_node in successors(node, nodes, index) {
                 let target = target_node.name;
-                match color.get(target).copied().unwrap_or(0) {
+                match color[position(index, target)] {
                     0 => {
                         if let Some(cycle) = dfs(target, nodes, index, color, stack) {
                             return Some(cycle);
@@ -232,12 +297,12 @@ fn declared_cycle_path(nodes: &[DependencyNode], index: &NodeIndex) -> Option<Ve
             }
         }
         stack.pop();
-        color.insert(current, 2);
+        color[position(index, current)] = 2;
         None
     }
 
     for key in index.keys().copied() {
-        if color.get(key).copied().unwrap_or(0) == 0
+        if color[position(index, key)] == 0
             && let Some(cycle) = dfs(key, nodes, index, &mut color, &mut stack)
         {
             return Some(cycle);

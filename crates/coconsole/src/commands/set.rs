@@ -247,6 +247,26 @@ impl CommandSet {
         }
     }
 
+    /// Follows entry indices from the root scope to a leaf command:
+    /// every index except the last selects a group, the last selects
+    /// the command. This is the dispatch counterpart of the parser's
+    /// built route, for invocations the parser already resolved to a
+    /// leaf, so no spelling is rescanned.
+    pub(crate) fn at_indices(&self, indices: &[usize]) -> Option<&RegisteredCommand> {
+        let (last, parents) = indices.split_last()?;
+        let mut scope = self;
+        for &index in parents {
+            match scope.entries.get(index)? {
+                Entry::Group { children, .. } => scope = children,
+                Entry::Command(_) => return None,
+            }
+        }
+        match scope.entries.get(*last)? {
+            Entry::Command(command) => Some(command),
+            Entry::Group { .. } => None,
+        }
+    }
+
     fn find(&self, spelling: &str) -> Option<&Entry> {
         self.entries.iter().find(|entry| {
             entry.identity().effective_name().as_str() == spelling

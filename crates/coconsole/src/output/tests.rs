@@ -31,6 +31,136 @@ fn write_process_result_full_reduces_nonzero_native_exit_code_to_failure() {
     );
 }
 
+#[test]
+fn strip_ansi_removes_csi_and_osc_sequences() {
+    use super::normalize::strip_ansi;
+
+    assert_eq!(strip_ansi("plain"), "plain");
+    assert_eq!(
+        strip_ansi("\u{1b}[1m\u{1b}[4mUsage:\u{1b}[0m x"),
+        "Usage: x"
+    );
+    assert_eq!(
+        strip_ansi("\u{1b}]8;;http://x\u{07}link\u{1b}]8;;\u{07}"),
+        "link"
+    );
+    assert_eq!(strip_ansi("tail\u{1b}["), "tail");
+    assert_eq!(strip_ansi("héllo \u{1b}[31mred\u{1b}[0m"), "héllo red");
+}
+
+#[test]
+fn styled_allowed_follows_terminal_rules() {
+    use super::pipeline::styled_allowed;
+
+    assert!(styled_allowed(true, false, false, false, false));
+    assert!(!styled_allowed(false, false, false, false, false));
+    assert!(!styled_allowed(false, true, true, true, true));
+    assert!(!styled_allowed(true, false, true, false, false));
+    assert!(!styled_allowed(true, false, false, true, false));
+    assert!(!styled_allowed(true, false, false, false, true));
+}
+
+#[test]
+fn normalize_strips_display_styles_unless_the_stream_is_styled() {
+    use super::normalize::normalize_sync_outcome;
+
+    let styled = StyledStreams {
+        stdout: true,
+        stderr: true,
+    };
+    let shown = normalize_sync_outcome(
+        Ok(SyncOutcome::Display("\u{1b}[1mhi\u{1b}[0m".to_string())),
+        PipelineRendering::Text,
+        styled,
+    );
+    let CommandOutcome::Success(text) = shown else {
+        panic!("expected success outcome");
+    };
+    assert_eq!(text, "\u{1b}[1mhi\u{1b}[0m");
+
+    let plain = normalize_sync_outcome(
+        Ok(SyncOutcome::Display("\u{1b}[1mhi\u{1b}[0m".to_string())),
+        PipelineRendering::Text,
+        StyledStreams::default(),
+    );
+    let CommandOutcome::Success(text) = plain else {
+        panic!("expected success outcome");
+    };
+    assert_eq!(text, "hi");
+
+    let returned = normalize_sync_outcome(
+        Ok(SyncOutcome::Returned(
+            Box::new("\u{1b}[31mkeep\u{1b}[0m".to_string()) as Box<dyn Any>,
+        )),
+        PipelineRendering::Text,
+        StyledStreams::default(),
+    );
+    let CommandOutcome::Success(text) = returned else {
+        panic!("expected success outcome");
+    };
+    assert!(text.contains("\u{1b}[31mkeep"), "handler payload: {text:?}");
+}
+
+#[cfg(feature = "color")]
+#[test]
+fn normalize_strips_error_styles_unless_stderr_is_styled() {
+    use super::normalize::normalize_sync_outcome;
+
+    let styled_error = || CommandError::general("\u{1b}[31mboom\u{1b}[0m");
+    let plain = normalize_sync_outcome(
+        Err(styled_error()),
+        PipelineRendering::Text,
+        StyledStreams::default(),
+    );
+    let CommandOutcome::Failure(failure) = plain else {
+        panic!("expected failure");
+    };
+    assert_eq!(failure.message(), "boom");
+
+    let styled = normalize_sync_outcome(
+        Err(styled_error()),
+        PipelineRendering::Text,
+        StyledStreams {
+            stdout: true,
+            stderr: true,
+        },
+    );
+    let CommandOutcome::Failure(failure) = styled else {
+        panic!("expected failure");
+    };
+    assert_eq!(failure.message(), "\u{1b}[31mboom\u{1b}[0m");
+}
+
+#[cfg(feature = "color")]
+#[test]
+fn machine_secondary_failures_are_sanitized() {
+    use super::mode::StyledStreams;
+    use super::render::render_with_secondary_and_styling;
+
+    // Borrowed machine rendering strips ANSI from secondary messages
+    // without rebuilding owned failures.
+    let failure = SecondaryFailure::new(
+        LifecyclePhase::Finally,
+        CommandError::general("\u{1b}[31mcleanup\u{1b}[0m"),
+    );
+    let mut stdout: Vec<u8> = Vec::new();
+    let mut stderr: Vec<u8> = Vec::new();
+    let code = render_with_secondary_and_styling(
+        CommandOutcome::Success(String::new()),
+        &[failure],
+        &[],
+        PipelineRendering::Machine,
+        StyledStreams::default(),
+        &mut stdout,
+        &mut stderr,
+    )
+    .unwrap();
+    assert_eq!(code, ExitCode::FAILURE);
+    let stderr = String::from_utf8(stderr).unwrap();
+    assert!(stderr.contains("\"message\":\"cleanup\""), "{stderr}");
+    assert!(!stderr.contains('\u{1b}'), "{stderr}");
+}
+
 fn secondary(phase: LifecyclePhase, error: CommandError) -> SecondaryFailure {
     SecondaryFailure::new(phase, error)
 }
@@ -444,6 +574,59 @@ fn invoke_with_mode_rejects_text_only_before_the_handler_sync_and_async() {
     .expect_err("async text-only return must be rejected in machine mode");
     assert!(!ran.get(), "async handler closure must not evaluate");
     assert!(error.message().contains("no JSON capability"));
+}
+
+#[test]
+fn text_mode_preservation_skips_json_rendering() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use crate::commands::command_output::CommandOutput;
+
+    static JSON_RENDERS: AtomicUsize = AtomicUsize::new(0);
+
+    struct Counted;
+    impl CommandOutput for Counted {
+        const JSON_CAPABLE: bool = true;
+
+        fn render_text(&self) -> Option<String> {
+            Some("words".to_string())
+        }
+
+        fn render_json(&self) -> Option<String> {
+            JSON_RENDERS.fetch_add(1, Ordering::SeqCst);
+            Some("{}".to_string())
+        }
+    }
+    impl NativeValue for Counted {
+        fn preserved_value(self) -> PreservedNative {
+            normalize_command_output_preserved(self)
+        }
+
+        fn preserved_value_for(self, want_json: bool) -> PreservedNative {
+            normalize_command_output_preserved_for(self, want_json)
+        }
+    }
+
+    let boxed = invoke_native_with_mode(OutputMode::Text, || Ok::<Counted, CommandError>(Counted))
+        .expect("text mode runs a JSON-capable return");
+    let outcome = preserve_erased_native_return(boxed).into_outcome();
+    assert_eq!(
+        JSON_RENDERS.load(Ordering::SeqCst),
+        0,
+        "text mode must not render the JSON payload"
+    );
+    assert!(matches!(outcome, CommandOutcome::Success(text) if text == "words\n"));
+
+    let boxed =
+        invoke_native_with_mode(OutputMode::Machine, || Ok::<Counted, CommandError>(Counted))
+            .expect("machine mode runs a JSON-capable return");
+    let outcome = preserve_erased_native_return(boxed).into_machine_outcome();
+    assert_eq!(
+        JSON_RENDERS.load(Ordering::SeqCst),
+        1,
+        "machine mode renders the JSON payload once"
+    );
+    assert!(matches!(outcome, CommandOutcome::Success(text) if text == "{}\n"));
 }
 
 #[test]

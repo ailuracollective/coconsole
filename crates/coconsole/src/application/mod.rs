@@ -211,6 +211,7 @@ impl Application {
         Ok(CommandApplication {
             application: self,
             commands,
+            parser_cache: crate::parser::ParserCache::new(),
         })
     }
 
@@ -239,6 +240,7 @@ impl Application {
         Ok(RootApplication {
             application: self,
             descriptor,
+            parser_cache: crate::parser::ParserCache::new(),
         })
     }
 }

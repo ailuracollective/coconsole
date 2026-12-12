@@ -23,7 +23,7 @@ pub use native_return::{
     MachineCapable, NativeReturn, NativeValue, PreservedNative, invoke_native, invoke_native_async,
     invoke_native_async_erased, invoke_native_async_with_mode, invoke_native_erased,
     invoke_native_with_mode, normalize_command_output, normalize_command_output_preserved,
-    normalize_native_return, preserve_erased_native_return,
+    normalize_command_output_preserved_for, normalize_native_return, preserve_erased_native_return,
 };
 
 mod message;
@@ -36,7 +36,8 @@ mod render;
 pub(crate) use message::{phase_label, write_text_message};
 pub use mode::OutputMode;
 #[allow(unused_imports)]
-pub(crate) use mode::PipelineRendering;
+pub(crate) use mode::{PipelineRendering, StyledStreams};
+pub(crate) use normalize::strip_ansi;
 #[allow(unused_imports)]
 pub(crate) use pipeline::{
     render_captured_with_rendering, run_pipeline_with_rendering,

@@ -1,0 +1,10 @@
+{
+  "crates/coconsole": "0.0.0",
+  "crates/coconsole-cli": "0.0.0",
+  "crates/coconsole-config": "0.0.0",
+  "crates/coconsole-container": "0.0.0",
+  "crates/coconsole-core": "0.0.0",
+  "crates/coconsole-macros": "0.0.0",
+  "crates/coconsole-test-support": "0.0.0",
+  "crates/coconsole-testing": "0.0.0"
+}

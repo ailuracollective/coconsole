@@ -38,6 +38,52 @@ use coconsole_test_support::SharedBuffer;
 /// in `coconsole-test-support`).
 pub use coconsole_test_support::{record_call as record, take_calls};
 
+/// Removes ANSI styling from raw parser display text, so usage
+/// assertions read identically with and without the `color`
+/// feature (ADR-31). Captured pipeline output is already plain.
+pub fn plain(text: &str) -> String {
+    if !text.as_bytes().contains(&0x1b) {
+        return text.to_string();
+    }
+    let bytes = text.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] != 0x1b {
+            out.push(bytes[index]);
+            index += 1;
+            continue;
+        }
+        index += 1;
+        match bytes.get(index) {
+            Some(b'[') => {
+                index += 1;
+                while index < bytes.len() && !(0x40..=0x7e).contains(&bytes[index]) {
+                    index += 1;
+                }
+                index += 1;
+            }
+            Some(b']') => {
+                index += 1;
+                while index < bytes.len()
+                    && bytes[index] != 0x07
+                    && !(bytes[index] == 0x1b && bytes.get(index + 1) == Some(&b'\\'))
+                {
+                    index += 1;
+                }
+                if index < bytes.len() && bytes[index] == 0x07 {
+                    index += 1;
+                } else if index + 1 < bytes.len() {
+                    index += 2;
+                }
+            }
+            Some(_) => index += 1,
+            None => {}
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 /// Unwrap a synchronous outcome that returned a `String` handler value.
 pub fn returned(outcome: SyncOutcome) -> String {
     let SyncOutcome::Returned(value) = outcome else {

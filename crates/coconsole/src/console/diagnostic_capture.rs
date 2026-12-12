@@ -32,7 +32,9 @@ use crate::{machine_error::MachineDiagnostic, output::OutputMode};
 #[derive(Clone)]
 pub(crate) struct DiagnosticCapture {
     enabled: bool,
-    buffer: Arc<Mutex<Vec<MachineDiagnostic>>>,
+    /// `None` exactly when disabled: text-mode dispatches never
+    /// allocate a buffer they cannot record into.
+    buffer: Option<Arc<Mutex<Vec<MachineDiagnostic>>>>,
 }
 
 impl DiagnosticCapture {
@@ -40,14 +42,17 @@ impl DiagnosticCapture {
     pub(crate) fn for_mode(mode: OutputMode) -> Self {
         Self {
             enabled: mode.is_machine(),
-            buffer: Arc::new(Mutex::new(Vec::new())),
+            buffer: mode.is_machine().then(|| Arc::new(Mutex::new(Vec::new()))),
         }
     }
 
     /// Takes the diagnostics recorded into this capture, in
     /// recording order. Later takes see only later recordings.
     pub(crate) fn take(&self) -> Vec<MachineDiagnostic> {
-        lock(&self.buffer).drain(..).collect()
+        match &self.buffer {
+            Some(buffer) => lock(buffer).drain(..).collect(),
+            None => Vec::new(),
+        }
     }
 
     /// Enters this capture on the current thread until the guard
@@ -73,10 +78,13 @@ impl Drop for DiagnosticCaptureGuard {
         if let Some(capture) = &self.capture {
             CAPTURE_STACK.with(|stack| {
                 let mut stack = stack.borrow_mut();
-                if let Some(position) = stack
-                    .iter()
-                    .rposition(|entered| Arc::ptr_eq(&entered.buffer, &capture.buffer))
-                {
+                if let Some(position) = stack.iter().rposition(|entered| {
+                    entered
+                        .buffer
+                        .as_ref()
+                        .zip(capture.buffer.as_ref())
+                        .is_some_and(|(a, b)| Arc::ptr_eq(a, b))
+                }) {
                     stack.remove(position);
                 }
             });
@@ -107,8 +115,10 @@ thread_local! {
 pub(crate) fn record_diagnostic(level: MessageLevel, text: &str) -> bool {
     let text = text.strip_suffix('\n').unwrap_or(text);
     let capture = CAPTURE_STACK.with(|stack| stack.borrow().last().cloned());
-    if let Some(capture) = capture {
-        lock(&capture.buffer).push(MachineDiagnostic::new(level, text));
+    if let Some(capture) = capture
+        && let Some(buffer) = &capture.buffer
+    {
+        lock(buffer).push(MachineDiagnostic::new(level, text));
         return true;
     }
     false

@@ -138,7 +138,9 @@ fn an_application_with_no_commands_only_displays_help() {
 
     let help =
         execute_nested("tool", &commands, &[], None, None, None, ["tool", "--help"]).unwrap();
-    assert!(matches!(help, SyncOutcome::Display(text) if text.contains("Usage: tool")));
+    assert!(
+        matches!(help, SyncOutcome::Display(text) if crate::common::plain(&text).contains("Usage: tool"))
+    );
 
     for args in [&["tool"][..], &["tool", "anything"][..]] {
         let error = execute_nested(
@@ -169,7 +171,9 @@ fn an_empty_group_has_no_leaf_to_invoke() {
         ["tool", "project", "--help"],
     )
     .unwrap();
-    assert!(matches!(help, SyncOutcome::Display(text) if text.contains("Usage: tool project")));
+    assert!(
+        matches!(help, SyncOutcome::Display(text) if crate::common::plain(&text).contains("Usage: tool project"))
+    );
 
     let error = execute_nested(
         "tool",

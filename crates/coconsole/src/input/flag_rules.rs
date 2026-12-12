@@ -13,7 +13,10 @@ pub struct PreparedValueFlag<'a, T> {
     default: Option<T>,
 }
 
-impl<T: core::str::FromStr> PreparedValueFlag<'_, T> {
+impl<T: core::str::FromStr> PreparedValueFlag<'_, T>
+where
+    <T as core::str::FromStr>::Err: core::fmt::Display,
+{
     /// Binds explicit input, using the decoded default only when absent.
     pub fn bind(self, raw: Option<FlagInput<'_>>) -> Result<T, CommandError> {
         match raw {
@@ -62,7 +65,10 @@ pub fn prepare_value_flag<'a, T: core::str::FromStr>(
 pub fn bind_value_flag<T: core::str::FromStr>(
     option: &PublicInput<'_>,
     raw: Option<FlagInput<'_>>,
-) -> Result<T, CommandError> {
+) -> Result<T, CommandError>
+where
+    <T as core::str::FromStr>::Err: core::fmt::Display,
+{
     prepare_value_flag(option)?.bind(raw)
 }
 
@@ -76,6 +82,21 @@ pub fn validate_flag_rules(
     mut supplied: impl FnMut(&str) -> bool,
 ) -> Result<(), CommandError> {
     validate_flag_definitions(inputs)?;
+    validate_flag_presence(inputs, &mut supplied)
+}
+
+/// Presence-only flag-rule validation for generated binders.
+///
+/// Definitions were already validated when the parser was built
+/// (`validate_flag_definitions` over the leaf's flattened inputs,
+/// globals included), so the per-invocation binder check only
+/// re-tests presence against the invocation instead of rescanning
+/// every definition. Direct callers that skip parser construction
+/// keep [`validate_flag_rules`], which validates both.
+pub fn validate_flag_presence_only(
+    inputs: &[PublicInput<'_>],
+    mut supplied: impl FnMut(&str) -> bool,
+) -> Result<(), CommandError> {
     validate_flag_presence(inputs, &mut supplied)
 }
 
@@ -94,7 +115,7 @@ pub(crate) fn validate_flag_definitions(inputs: &[PublicInput<'_>]) -> Result<()
 
 fn visit_inputs<'a>(
     inputs: &[PublicInput<'a>],
-    visit: &mut impl FnMut(PublicInput<'a>) -> Result<(), CommandError>,
+    visit: &mut dyn FnMut(PublicInput<'a>) -> Result<(), CommandError>,
 ) -> Result<(), CommandError> {
     for &input in inputs {
         visit(input)?;

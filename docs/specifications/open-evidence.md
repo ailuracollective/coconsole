@@ -266,6 +266,27 @@ and features before declaring an exact MSRV.
 - quote-without-reparse candidate — experiment conclusion (non-normative): do not land from this run; no ADR/SPEC originates a decision and no production change is proposed
 - wall-clock CI budget — experiment conclusion (non-normative): do not add from a single shared runner; compile times, runtime, and byte counts stay evidence for repeatable paired comparisons, and a future paired study owns any reduction decision
 
+### POC-14
+
+**Full-application dogfooding.**
+
+**Status:** evidence collected ([experiment
+11-15](../../experiments/11-15-full-console-app/README.md): a complete
+multi-command app — tree, DI, hooks, sync and async leaves,
+persistence, help/version, `--json` — built and run against the public
+facade on Linux).
+
+- full-app composition observed — experiment conclusion only
+  (non-normative; no ADR/SPEC originates a decision)
+- `--json` envelope for serializable returns, storage semantics,
+  non-Linux platforms, live signals — unevidenced in this spike;
+  trigger: stage:11.15 (with 11.16 public API review)
+- pure-Clap recreation ([experiment
+  11-15-clap](../../experiments/11-15-clap-tasklane/README.md)) passes
+  the identical smoke suite, reads the same TSV file, and differs only
+  in clap-native help cosmetics; clippy clean where the coconsole
+  version warns `type_complexity` on handler signatures
+
 ## Audit risks (retired validation reference)
 
 Scope creep; ownership and DI deadlocks; procedural macro complexity; hidden runtimes; lazy initialization not equivalent to small binaries; feature unification; config read/write conflation; metadata/parser divergence; Clap constraints; public API maintenance; portability. Other blind spots: shell completions, non-UTF8 paths, broken pipes, secrets in shell history, permissions, cancellation, localization, scaffold overwrite safety, child-process signal/exit propagation, dependency security, distribution and update policy. Prioritize real use cases over speculative abstractions.

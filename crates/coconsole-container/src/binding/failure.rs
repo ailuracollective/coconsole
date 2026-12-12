@@ -30,12 +30,16 @@ impl ConstructorFailure {
         Self(ConstructorFailureInner::Plain(error))
     }
 
-    /// The retained error as a `Send + Sync` box, if it was captured in
-    /// that form.
-    pub(crate) fn into_send_sync_box(self) -> Option<Box<dyn Error + Send + Sync>> {
+    /// Consumes the failure for erasure: the retained `Send + Sync`
+    /// source, or its formatted message when only a plain error was
+    /// captured. Formatting happens only on the message-only path,
+    /// never for a source that will be retained separately.
+    pub(crate) fn into_erased(self) -> Result<Box<dyn Error + Send + Sync>, String> {
         match self.0 {
-            ConstructorFailureInner::SendSync(error) => Some(error),
-            ConstructorFailureInner::Plain(_) => None,
+            ConstructorFailureInner::SendSync(error) => Ok(error),
+            ConstructorFailureInner::Plain(error) => {
+                Err(format!("{}", Self(ConstructorFailureInner::Plain(error))))
+            }
         }
     }
 
@@ -143,9 +147,7 @@ mod tests {
         let source = <ConstructorFailure as std::error::Error>::source(&send_sync)
             .expect("send-sync source retained");
         assert_eq!(format!("{source}"), "boom");
-        let boxed = send_sync
-            .into_send_sync_box()
-            .expect("send-sync form converts");
+        let boxed = send_sync.into_erased().expect("send-sync form converts");
         assert_eq!(boxed.to_string(), "boom");
 
         let plain = ConstructorFailure::from_plain(Box::new(std::io::Error::other("plain")));
@@ -153,6 +155,6 @@ mod tests {
         let source = <ConstructorFailure as std::error::Error>::source(&plain)
             .expect("plain source retained");
         assert_eq!(format!("{source}"), "plain");
-        assert!(plain.into_send_sync_box().is_none());
+        assert_eq!(plain.into_erased().unwrap_err(), "plain");
     }
 }

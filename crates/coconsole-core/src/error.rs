@@ -137,6 +137,19 @@ impl CommandError {
         })
     }
 
+    /// Rebuilds a failure from a kind and message, dropping any
+    /// source chain. A custom code that no longer validates falls
+    /// back to a general failure with the same message.
+    pub fn rebuild(kind: CommandErrorKind, message: String) -> Self {
+        match kind {
+            CommandErrorKind::InvalidUsage => Self::invalid_usage(message),
+            CommandErrorKind::GeneralFailure => Self::general(message),
+            CommandErrorKind::Custom(code) => {
+                Self::custom(code, message.clone()).unwrap_or_else(|_| Self::general(message))
+            }
+        }
+    }
+
     /// Attaches an optional underlying cause.
     pub fn with_source(mut self, source: impl Error + Send + Sync + 'static) -> Self {
         self.source = Some(Box::new(source));

@@ -9,13 +9,17 @@ use crate::core_contracts::error::CommandError;
 use crate::core_contracts::metadata::{FlagMode, InputKind, PublicInput};
 use crate::input::flag_rules::validate_flag_presence;
 
-use super::Scope;
+use super::Parser;
 
 /// Normalized CLI tokens for the generated binders, excluding defaults.
 #[doc(hidden)]
 #[derive(Debug, Default)]
 pub struct Invocation {
     pub(super) path: Vec<String>,
+    /// Entry-index route to the leaf command in the command set,
+    /// recorded by `collect` so dispatch resolves the leaf by index
+    /// instead of rescanning spellings. Empty until a leaf is reached.
+    pub(super) leaf_indices: Vec<usize>,
     pub(super) positionals: Vec<String>,
     /// Explicit options by canonical name: `None` is a switch supplied
     /// without a value; `Some(values)` holds every supplied value in
@@ -23,8 +27,9 @@ pub struct Invocation {
     pub(super) options: BTreeMap<&'static str, Option<Vec<String>>>,
     /// Whether the framework-reserved `--json` flag was present at any
     /// scope level. Only ever set with the facade `json` feature;
-    /// the flag is never inserted into `options`, so repeating it is
-    /// idempotent and no bindable-option once-only check applies.
+    /// the flag is never inserted into `options`. Since ADR-31 it
+    /// follows ordinary Clap boolean semantics: same-level repeats
+    /// fail at parse time, cross-level occurrences still apply.
     pub(super) json_present: bool,
 }
 
@@ -34,12 +39,17 @@ impl Invocation {
         &self.path
     }
 
+    /// Entry-index route to the leaf command (see the field docs).
+    pub(crate) fn leaf_indices(&self) -> &[usize] {
+        &self.leaf_indices
+    }
+
     /// Explicit positional values in metadata order.
     pub fn positionals(&self) -> impl Iterator<Item = &str> {
         self.positionals.iter().map(String::as_str)
     }
 
-    /// Whether the reserved `--json` global flag was supplied.
+    /// Whether the framework-reserved `--json` flag was supplied.
     pub fn json_present(&self) -> bool {
         self.json_present
     }
@@ -54,98 +64,119 @@ impl Invocation {
     }
 }
 
-impl Scope {
+impl Parser {
     pub(super) fn collect(
         &self,
         matches: &ArgMatches,
         invocation: &mut Invocation,
     ) -> Result<(), CommandError> {
-        // Presence at any scope level selects the global layer; it is
-        // recorded as plain data and never enters the options map.
-        #[cfg(feature = "json")]
-        if matches.value_source("--json") == Some(ValueSource::CommandLine) {
-            invocation.json_present = true;
-        }
-        for (index, input) in self.inputs.iter().enumerate() {
-            let name = input.name().as_str();
-            if matches.value_source(name) != Some(ValueSource::CommandLine) {
-                continue;
+        let mut current = matches;
+        // The root spec is pushed first by `build_node`; descent then
+        // follows child indices, so no per-level path scan or clone.
+        let mut node_index = 0;
+        loop {
+            let node = &self.nodes[node_index];
+            // Presence at any scope level selects the global layer; it is
+            // recorded as plain data and never enters the options map.
+            #[cfg(feature = "json")]
+            if current.value_source("--json") == Some(ValueSource::CommandLine) {
+                invocation.json_present = true;
             }
-            let repeatable = matches!(
-                input.kind(),
-                InputKind::Flag {
-                    mode: FlagMode::Value,
-                    repeatable: true,
-                    ..
+            for (index, input) in node.inputs.iter().enumerate() {
+                let name = input.name().as_str();
+                if current.value_source(name) != Some(ValueSource::CommandLine) {
+                    continue;
                 }
-            );
-            if index < self.globals && !repeatable && invocation.options.contains_key(name) {
-                return Err(CommandError::invalid_usage(format!(
-                    "global option '--{name}' may only be used once"
-                )));
-            }
-            match input.kind() {
-                InputKind::Flag { mode, .. } => {
-                    let value = match mode {
-                        FlagMode::Switch => None,
-                        FlagMode::Value if repeatable => Some(
-                            matches
-                                .get_many::<String>(name)
-                                .map(|values| values.cloned().collect())
-                                .unwrap_or_default(),
-                        ),
-                        FlagMode::Value => matches
-                            .get_one::<String>(name)
-                            .map(|value| vec![value.clone()]),
-                    };
-                    match value {
-                        // A repeatable flag projected at several levels
-                        // collects the occurrences of every level in order.
-                        Some(values) if repeatable => {
+                let repeatable = matches!(
+                    input.kind(),
+                    InputKind::Flag {
+                        mode: FlagMode::Value,
+                        repeatable: true,
+                        ..
+                    }
+                );
+                if index < node.globals_len && !repeatable && invocation.options.contains_key(name)
+                {
+                    return Err(CommandError::invalid_usage(format!(
+                        "global option '--{name}' may only be used once"
+                    )));
+                }
+                match input.kind() {
+                    InputKind::Flag { mode, .. } => {
+                        if repeatable {
+                            // A repeatable flag projected at several levels
+                            // collects the occurrences of every level in order.
                             let entry = invocation.options.entry(name).or_insert(Some(Vec::new()));
                             match entry {
-                                Some(existing) => existing.extend(values),
-                                None => *entry = Some(values),
+                                Some(existing) => {
+                                    if let Some(values) = current.get_many::<String>(name) {
+                                        existing.extend(values.cloned());
+                                    }
+                                }
+                                None => {
+                                    *entry = Some(
+                                        current
+                                            .get_many::<String>(name)
+                                            .map(|values| values.cloned().collect())
+                                            .unwrap_or_default(),
+                                    );
+                                }
                             }
-                        }
-                        value => {
+                        } else {
+                            let value = match mode {
+                                FlagMode::Switch => None,
+                                FlagMode::Value => current
+                                    .get_one::<String>(name)
+                                    .map(|value| vec![value.clone()]),
+                            };
                             invocation.options.insert(name, value);
                         }
                     }
+                    InputKind::Positional => invocation
+                        .positionals
+                        .extend(current.get_one::<String>(name).cloned()),
+                    InputKind::Group { .. } => unreachable!("inputs are flattened"),
                 }
-                InputKind::Positional => invocation
-                    .positionals
-                    .extend(matches.get_one::<String>(name).cloned()),
-                InputKind::Group { .. } => unreachable!("scope inputs are flattened"),
             }
-        }
 
-        if let Some(children) = &self.children {
-            let (name, matches) = matches.subcommand().ok_or_else(|| {
-                CommandError::invalid_usage(format!("missing subcommand for '{}'", self.name))
-            })?;
-            let child = children
-                .iter()
-                .find(|child| child.name == name)
-                .ok_or_else(|| {
-                    CommandError::general(format!("parser selected unknown subcommand '{name}'"))
+            if node.leaf {
+                invocation.leaf_indices = {
+                    let mut indices = Vec::new();
+                    let mut cursor = node_index;
+                    while let Some(parent) = self.nodes[cursor].parent {
+                        indices.push(self.nodes[cursor].position);
+                        cursor = parent;
+                    }
+                    indices.reverse();
+                    indices
+                };
+                validate_flag_presence(&node.inputs, &mut |name| {
+                    invocation.options.contains_key(name)
                 })?;
-            invocation.path.push(name.to_owned());
-            child.collect(matches, invocation)?;
-        } else {
-            validate_flag_presence(&self.inputs, &mut |name| {
-                invocation.options.contains_key(name)
-            })?;
-            for input in &self.inputs {
-                let name = input.name().as_str();
-                if needs_value(input) && !invocation.options.contains_key(name) {
-                    return Err(CommandError::invalid_usage(format!(
-                        "missing option '--{name}'"
-                    )));
+                for input in &node.inputs {
+                    let name = input.name().as_str();
+                    if needs_value(input) && !invocation.options.contains_key(name) {
+                        return Err(CommandError::invalid_usage(format!(
+                            "missing option '--{name}'"
+                        )));
+                    }
                 }
+                return Ok(());
             }
+            let (name, sub) = current.subcommand().ok_or_else(|| {
+                CommandError::invalid_usage(format!("missing subcommand for '{}'", node.name))
+            })?;
+            let Some(&(_, child_index)) =
+                node.children.iter().find(|(segment, _)| *segment == name)
+            else {
+                return Err(CommandError::general(format!(
+                    "parser selected unknown subcommand '{name}'"
+                )));
+            };
+            invocation.path.push(name.to_owned());
+            node_index = child_index;
+            current = sub;
         }
-        Ok(())
     }
 }
 

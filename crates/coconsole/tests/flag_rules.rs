@@ -140,7 +140,7 @@ fn invalid_explicit_values_never_fall_back_or_invoke_the_handler() {
     for (raw, message) in [
         (
             FlagInput::Value("many"),
-            "invalid value for option '--jobs'",
+            "invalid value 'many' for '--jobs <JOBS>': invalid digit found in string",
         ),
         (FlagInput::Present, "missing option '--jobs'"),
     ] {
@@ -241,4 +241,28 @@ fn direct_contradictions_are_rejected_before_reading_explicit_input() {
             "option '--publish' requires '--target' but the two options conflict"
         );
     }
+}
+
+#[test]
+fn custom_type_invalid_value_reports_value_and_reason() {
+    #[derive(Debug)]
+    struct Port(u16);
+
+    impl core::str::FromStr for Port {
+        type Err = String;
+
+        fn from_str(s: &str) -> Result<Self, Self::Err> {
+            s.parse::<u16>()
+                .map(Port)
+                .map_err(|error| format!("not a port: {error}"))
+        }
+    }
+
+    let input = option("port", FlagMode::Value, Validation::None);
+    let err = bind_value_flag::<Port>(&input, Some(FlagInput::Value("bad"))).unwrap_err();
+    assert_eq!(err.exit_code(), 2);
+    assert_eq!(
+        err.message(),
+        "invalid value 'bad' for '--port <PORT>': not a port: invalid digit found in string"
+    );
 }

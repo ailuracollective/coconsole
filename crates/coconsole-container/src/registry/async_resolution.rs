@@ -100,6 +100,9 @@ fn poll_depth_guarded<'a, T, E, F>(
 where
     F: Future<Output = Result<T, ResolveError<E>>> + Send + 'a,
 {
+    // `Box::pin` is load-bearing here: the wrapped futures are not
+    // `Unpin` (they hold borrows across awaits), and this workspace
+    // denies `unsafe`, so a heap pin is the safe poll interception.
     let mut fut = Box::pin(fut);
     std::future::poll_fn(move |cx| {
         let Some(_guard) = ResolutionDepthGuard::enter() else {

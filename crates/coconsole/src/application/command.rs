@@ -7,6 +7,7 @@ use super::*;
 pub struct CommandApplication {
     pub(super) application: Application,
     pub(super) commands: CommandSet,
+    pub(super) parser_cache: crate::parser::ParserCache,
 }
 
 impl CommandApplication {
@@ -35,6 +36,7 @@ impl CommandApplication {
             self.application.hooks.as_ref(),
             self.application.version.as_deref(),
             per_call_mode,
+            Some(&self.parser_cache),
         )
     }
 
