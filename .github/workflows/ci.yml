@@ -114,7 +114,7 @@ jobs:
           cargo fetch --locked
           python3 crates/coconsole-macros/tests/run-fixtures.py
       - uses: ailuracollective/ucache/save@7bea95a4846166c7d3c93d6a9cfe6f449218d7b8 # v0.1.0
-        if: ${{ github.event_name != 'pull_request' && steps.ucache.outputs.cache-hit != 'true' }}
+        if: ${{ steps.ucache.outputs.cache-hit != 'true' }}
         with:
           config: ucache.toml
           cache: quality
@@ -157,7 +157,7 @@ jobs:
           cargo test -p coconsole --no-default-features --features signals --test signal_cancellation --locked
           cargo test -p coconsole --no-default-features --features signals,tokio --test signal_cancellation --locked
       - uses: ailuracollective/ucache/save@7bea95a4846166c7d3c93d6a9cfe6f449218d7b8 # v0.1.0
-        if: ${{ github.event_name != 'pull_request' && steps.ucache.outputs.cache-hit != 'true' }}
+        if: ${{ steps.ucache.outputs.cache-hit != 'true' }}
         with:
           config: ucache.toml
           cache: build
