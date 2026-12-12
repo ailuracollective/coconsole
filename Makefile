@@ -20,76 +20,150 @@ RUMDL ?= rumdl
 endif
 
 help:
-	@echo "Coconsole — available targets:"
-	@echo "  make verify              Full gate: check + tests + fixtures"
-	@echo "  make check               Global checks (format, lint, cargo)"
-	@echo "  make check-md            Markdown checks (gated rumdl)"
-	@echo "  make check-rs            Rust checks (default + minimal cargo)"
-	@echo "  make fmt                 Format Rust and Markdown (apply)"
-	@echo "  make fmt-check           Check Rust and Markdown formatting"
-	@echo "  make lint                Lint Rust and Markdown"
-	@echo "  (suffixes: -md Markdown-only, -rs Rust-only)"
-	@echo "  make test                Test the workspace (default features)"
-	@echo "  make test-minimal        Test the minimal facade (--no-default-features)"
-	@echo "  make test-scripts        Run the Python script tests"
-	@echo "  make test-signals        Test the signal bridge (signals and signals,tokio)"
-	@echo "  make check-test-organization Test-organization guard (stage 00.08)"
-	@echo "  make fixtures            Run the downstream macro diagnostic fixtures"
-	@echo "  make test-tools          Test the internal-tools hooks crate"
-	@echo "  make code-analysis       Code-metrics gate (needs rust-code-analysis-cli)"
-	@echo "  make diff-check          Check for whitespace errors in the diff"
-	@echo "  make clean               Remove build artifacts (cargo clean)"
+	@echo "Coconsole — local development shortcuts."
+	@echo ""
+	@echo "Gates:"
+	@printf "  make %-28s %s\n" verify "Full gate: check + tests + fixtures"
+	@printf "  make %-28s %s\n" check "All checks: format, lint, cargo"
+	@printf "  make %-28s %s\n" lint "Lint Rust and Markdown"
+	@printf "  make %-28s %s\n" fmt-check "Check Rust and Markdown formatting"
+	@echo ""
+	@echo "Format:"
+	@printf "  make %-28s %s\n" fmt "Format Rust and Markdown (apply)"
+	@printf "  make %-28s %s\n" fmt-rs "Format Rust sources"
+	@printf "  make %-28s %s\n" fmt-md "Format Markdown (rumdl fmt)"
+	@printf "  make %-28s %s\n" fmt-check-rs "Check Rust formatting (cargo fmt --check)"
+	@printf "  make %-28s %s\n" fmt-check-md "Check Markdown formatting (rumdl fmt --check)"
+	@echo ""
+	@echo "Rust checks:"
+	@printf "  make %-28s %s\n" check-rs "Cargo check (default + minimal)"
+	@printf "  make %-28s %s\n" check-rs-default "Cargo check (workspace, default features)"
+	@printf "  make %-28s %s\n" check-rs-minimal "Cargo check (facade, --no-default-features)"
+	@printf "  make %-28s %s\n" clippy "Clippy (workspace, all targets)"
+	@printf "  make %-28s %s\n" clippy-signals "Clippy with the signals feature"
+	@printf "  make %-28s %s\n" lint-rs "Lint Rust only (clippy + guards)"
+	@echo ""
+	@echo "Markdown checks:"
+	@printf "  make %-28s %s\n" check-md "Markdown lint (rumdl, MD013 enforced)"
+	@printf "  make %-28s %s\n" check-md-full "Markdown lint (same full report)"
+	@printf "  make %-28s %s\n" lint-md "Markdown lint (grouped under lint)"
+	@echo ""
+	@echo "Tests:"
+	@printf "  make %-28s %s\n" test "Test the workspace (default features)"
+	@printf "  make %-28s %s\n" test-minimal "Test the facade (--no-default-features)"
+	@printf "  make %-28s %s\n" test-signals "Test the signal bridge (signals, signals+tokio)"
+	@printf "  make %-28s %s\n" test-scripts "Run the Python script tests"
+	@printf "  make %-28s %s\n" test-tools "Test the internal-tools hooks crate"
+	@printf "  make %-28s %s\n" fixtures "Run the downstream macro diagnostic fixtures"
+	@echo ""
+	@echo "Guards and analysis:"
+	@printf "  make %-28s %s\n" check-architecture "Architecture guard (scripts/check_architecture.py)"
+	@printf "  make %-28s %s\n" check-test-organization "Test-organization guard (stage 00.08)"
+	@printf "  make %-28s %s\n" code-analysis "Code-metrics gate (needs rust-code-analysis-cli)"
+	@printf "  make %-28s %s\n" semgrep "Semgrep scan (local rules + p/rust)"
+	@printf "  make %-28s %s\n" sonar-dry-run "SonarQube local dry-run (no server contact)"
+	@echo ""
+	@echo "Misc:"
+	@printf "  make %-28s %s\n" diff-check "Check the diff for whitespace errors"
+	@printf "  make %-28s %s\n" clean "Remove build artifacts (cargo clean)"
+	@printf "  make %-28s %s\n" help "Show this list"
 	@echo ""
 	@echo "Override the Python executable with PYTHON=..., e.g. make verify PYTHON=python"
 
-.PHONY: help verify check check-md check-md-full check-rs check-rs-default check-rs-minimal fmt fmt-rs fmt-md fmt-check fmt-check-rs fmt-check-md lint lint-rs lint-md clippy clippy-signals test test-minimal test-signals test-scripts check-architecture check-test-organization fixtures test-tools code-analysis semgrep sonar-dry-run diff-check clean
+.PHONY: help verify check lint fmt-check \
+	fmt fmt-rs fmt-md fmt-check-rs fmt-check-md \
+	check-rs check-rs-default check-rs-minimal clippy clippy-signals lint-rs \
+	check-md check-md-full lint-md \
+	test test-minimal test-signals test-scripts test-tools fixtures \
+	check-architecture check-test-organization code-analysis semgrep sonar-dry-run \
+	diff-check clean
+
+# --- Gates ---
 
 # Full gate; exclusions explained in docs/quality.md.
 verify: check test test-minimal test-signals test-scripts fixtures test-tools diff-check
 
+check: fmt-check-rs lint check-rs
+
+lint: lint-rs lint-md
+
+fmt-check: fmt-check-rs fmt-check-md
+
+# --- Format ---
+
+fmt: fmt-rs fmt-md
+
 fmt-rs:
 	cargo fmt --all
+
+fmt-md:
+	$(RUMDL) fmt .
 
 fmt-check-rs:
 	cargo fmt --all -- --check
 
-clippy:
-	cargo clippy --workspace --all-targets --locked -- -D warnings
+fmt-check-md:
+	$(RUMDL) fmt --check .
+
+# --- Rust checks ---
+
+check-rs: check-rs-default check-rs-minimal
 
 check-rs-default:
 	cargo check --workspace --locked
 
-test:
-	cargo test --workspace --locked
-
 check-rs-minimal:
 	cargo check -p coconsole --no-default-features --locked
+
+clippy:
+	cargo clippy --workspace --all-targets --locked -- -D warnings
+
+clippy-signals:
+	cargo clippy -p coconsole --all-targets --features signals --locked -- -D warnings
+
+lint-rs: clippy clippy-signals check-architecture check-test-organization
+
+# --- Markdown checks ---
+
+# MD013 enforced at 80 columns; .rumdl.toml enables reflow for
+# prose and exempts code blocks, whose lines cannot wrap.
+lint-md:
+	$(RUMDL) check .
+
+check-md: lint-md
+
+check-md-full:
+	$(RUMDL) check .
+
+# --- Tests ---
+
+test:
+	cargo test --workspace --locked
 
 test-minimal:
 	cargo test -p coconsole --no-default-features --locked
 
+test-signals:
+	cargo test -p coconsole --no-default-features --features signals --test signal_cancellation --locked
+	cargo test -p coconsole --no-default-features --features signals,tokio --test signal_cancellation --locked
+
 test-scripts:
 	$(PYTHON) -m unittest discover -s scripts -p "test_*.py"
+
+test-tools:
+	cargo test --locked --manifest-path tools/internal-tools/Cargo.toml
+
+fixtures:
+	cargo fetch --locked
+	$(PYTHON) crates/coconsole-macros/tests/run-fixtures.py
+
+# --- Guards and analysis ---
 
 check-architecture:
 	$(PYTHON) scripts/check_architecture.py
 
 check-test-organization:
 	$(PYTHON) scripts/check_test_organization.py --current-substage 00.08
-
-clippy-signals:
-	cargo clippy -p coconsole --all-targets --features signals --locked -- -D warnings
-
-test-signals:
-	cargo test -p coconsole --no-default-features --features signals --test signal_cancellation --locked
-	cargo test -p coconsole --no-default-features --features signals,tokio --test signal_cancellation --locked
-
-fixtures:
-	cargo fetch --locked
-	$(PYTHON) crates/coconsole-macros/tests/run-fixtures.py
-
-test-tools:
-	cargo test --locked --manifest-path tools/internal-tools/Cargo.toml
 
 # Flags and thresholds come from rust-code-analysis.toml.
 code-analysis:
@@ -108,33 +182,7 @@ semgrep:
 sonar-dry-run:
 	cargo sonar-scanner --dry-run
 
-check-md-full:
-	$(RUMDL) check .
-
-fmt-md:
-	$(RUMDL) fmt .
-
-fmt-check-md:
-	$(RUMDL) fmt --check .
-
-# MD013 enforced at 80 columns; .rumdl.toml enables reflow for
-# prose and exempts code blocks, whose lines cannot wrap.
-lint-md:
-	$(RUMDL) check .
-
-fmt: fmt-rs fmt-md
-
-fmt-check: fmt-check-rs fmt-check-md
-
-lint-rs: clippy clippy-signals check-architecture check-test-organization
-
-lint: lint-rs lint-md
-
-check-rs: check-rs-default check-rs-minimal
-
-check-md: lint-md
-
-check: fmt-check-rs lint check-rs
+# --- Misc ---
 
 diff-check:
 	git diff --check
