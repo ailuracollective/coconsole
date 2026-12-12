@@ -1,9 +1,8 @@
 //! Parser-neutral fixture: the executable has one handler and no console.rs.
 
-use coconsole::{
-    __internal::{CommandError, CommandMetadata, InputKind, root_descriptor},
-    Application, command,
-};
+mod common;
+use crate::common::{CommandError, CommandMetadata, InputKind, root_descriptor};
+use coconsole::{Application, command};
 
 #[command]
 fn sum_values(#[arg] left: i32, #[arg] right: i32) -> String {
@@ -57,12 +56,12 @@ fn reports_invalid_root_input_with_usage() {
         (&["2"][..], "missing positional argument 'right'"),
         (
             &["2", "bad"][..],
-            "invalid value for positional argument 'right'",
+            "invalid value 'bad' for '<RIGHT>': invalid digit found in string",
         ),
         (&["2", "40", "1"][..], "too many positional arguments"),
         (
             &["sum-values", "2", "40"][..],
-            "invalid value for positional argument 'left'",
+            "invalid value 'sum-values' for '<LEFT>': invalid digit found in string",
         ),
     ] {
         let e = fixture(argv).unwrap_err();

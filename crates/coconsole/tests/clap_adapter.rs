@@ -1,12 +1,11 @@
 //! Production Clap translation exercised without runtime or terminal I/O.
 
-use coconsole::{
-    __internal::{
-        CommandName, FlagInput, FlagMode, FlagRules, InputKind, Invocation, ParseOutcome, Parser,
-        PublicInput, ShortFlag, Validation,
-    },
-    Application, Args, Commands, command,
+mod common;
+use crate::common::{
+    CommandName, FlagInput, FlagMode, FlagRules, InputKind, Invocation, ParseOutcome, Parser,
+    PublicInput, ShortFlag, Validation,
 };
+use coconsole::{Application, Args, Commands, command};
 
 fn invocation(outcome: ParseOutcome) -> Invocation {
     let ParseOutcome::Invoke(input) = outcome else {
@@ -92,11 +91,13 @@ fn standalone_help_and_results_use_declared_inputs() {
     // Help and parsing use the executable identity, not a synthetic handler subcommand.
     let root = Application::new("scale").root(calculate::COMMAND).unwrap();
     let parser = Parser::root(&root).unwrap();
-    let help = parser.help(&[]).unwrap();
-    assert!(help.contains("Usage: scale"));
-    assert!(help.contains("--jobs"));
-    assert!(help.contains("<value>"));
-    assert!(!help.contains("calculate"));
+    let crate::common::ParseOutcome::Help(help) = parser.parse(["scale", "--help"]).unwrap() else {
+        panic!("expected help display");
+    };
+    assert!(crate::common::plain(&help).contains("Usage: scale"));
+    assert!(crate::common::plain(&help).contains("--jobs"));
+    assert!(crate::common::plain(&help).contains("<VALUE>"));
+    assert!(!crate::common::plain(&help).contains("calculate"));
 
     let inputs = invocation(parser.parse(["scale", "-j", "3", "14"]).unwrap());
     assert!(inputs.path().is_empty());
@@ -118,12 +119,23 @@ fn standalone_help_and_results_use_declared_inputs() {
 fn nested_help_and_grouped_binding_agree_with_effective_metadata() {
     // Project the globals at every node and group leaves at the declared handler.
     let parser = Parser::nested("app", &tree(), GLOBALS).unwrap();
-    let root_help = parser.help(&[]).unwrap();
-    assert!(root_help.contains("--profile"));
-    assert!(!root_help.contains("--release"));
-    let leaf_help = parser.help(&["project", "ci", "build"]).unwrap();
-    for text in ["app project ci build", "--profile", "--release", "<target>"] {
-        assert!(leaf_help.contains(text), "{leaf_help}");
+    let crate::common::ParseOutcome::Help(root_help) = parser.parse(["app", "--help"]).unwrap()
+    else {
+        panic!("expected help display");
+    };
+    assert!(crate::common::plain(&root_help).contains("--profile"));
+    assert!(!crate::common::plain(&root_help).contains("--release"));
+    let crate::common::ParseOutcome::Help(leaf_help) = parser
+        .parse(["app", "project", "ci", "build", "--help"])
+        .unwrap()
+    else {
+        panic!("expected help display");
+    };
+    for text in ["app project ci build", "--profile", "--release", "<TARGET>"] {
+        assert!(
+            crate::common::plain(&leaf_help).contains(text),
+            "{leaf_help}"
+        );
     }
 
     let argv = invocation(
@@ -295,9 +307,11 @@ fn rejects_invalid_metadata_before_clap_builds_any_scope() {
 fn declared_help_text_renders_for_positional_and_flag() {
     let root = Application::new("tool").root(greet::COMMAND).unwrap();
     let parser = Parser::root(&root).unwrap();
-    let help = parser.help(&[]).unwrap();
-    for text in ["<name>", "Name to greet", "--shout", "Shout the greeting"] {
-        assert!(help.contains(text), "{help}");
+    let crate::common::ParseOutcome::Help(help) = parser.parse(["tool", "--help"]).unwrap() else {
+        panic!("expected help display");
+    };
+    for text in ["<NAME>", "Name to greet", "--shout", "Shout the greeting"] {
+        assert!(crate::common::plain(&help).contains(text), "{help}");
     }
 
     // Declared help is metadata: arguments without it carry none.
@@ -325,11 +339,22 @@ fn declared_help_text_takes_precedence_over_synthesized_global_note() {
     const TOKEN: PublicInput<'static> =
         option("token", FlagMode::Value, None, &[]).with_help("Access token");
     let parser = Parser::nested("app", &tree(), &[TOKEN]).unwrap();
-    let leaf_help = parser.help(&["project", "ci", "build"]).unwrap();
-    assert!(leaf_help.contains("--token"), "{leaf_help}");
-    assert!(leaf_help.contains("Access token"), "{leaf_help}");
+    let crate::common::ParseOutcome::Help(leaf_help) = parser
+        .parse(["app", "project", "ci", "build", "--help"])
+        .unwrap()
+    else {
+        panic!("expected help display");
+    };
     assert!(
-        !leaf_help.contains("Required when invoking a command"),
+        crate::common::plain(&leaf_help).contains("--token"),
+        "{leaf_help}"
+    );
+    assert!(
+        crate::common::plain(&leaf_help).contains("Access token"),
+        "{leaf_help}"
+    );
+    assert!(
+        !crate::common::plain(&leaf_help).contains("Required when invoking a command"),
         "{leaf_help}"
     );
 }

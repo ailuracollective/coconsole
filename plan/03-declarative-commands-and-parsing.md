@@ -10,9 +10,12 @@ Implement declarative commands, procedural macros and Clap integration.
 
 ## Dependencies and constraints
 
-01.01–01.04, 01.10; 02.01–02.04, 02.10. Minimal execution/output slices from 05/06 required for 03.17. Crates: coconsole-macros, coconsole-core, coconsole.
+01.01–01.04, 01.10; 02.01–02.04, 02.10. Minimal execution/output slices from
+05/06 required for 03.17. Crates: coconsole-macros, coconsole-core, coconsole.
 
-See [approved decisions](../references/decisions.md) and [master plan](README.md). Dependency notes are planning guidance, not existing GitHub issue links.
+See [approved decisions](../references/decisions.md) and
+[master plan](README.md). Dependency notes are planning guidance, not existing
+GitHub issue links.
 
 ## Substages
 
@@ -71,6 +74,9 @@ stable: 03.18 exists only as the separate benchmark slice below, and
 
 ## Completion gate
 
-A real root or multi-command application works through the declarative public API, without complex services.
+A real root or multi-command application works through the declarative public
+API, without complex services.
 
-All relevant tests, documentation, dependency checks, portability and performance evidence must accompany the work. See [work management](work-management.md).
+All relevant tests, documentation, dependency checks, portability and
+performance evidence must accompany the work. See
+[work management](work-management.md).

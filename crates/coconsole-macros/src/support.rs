@@ -2,9 +2,10 @@
 
 use proc_macro_crate::{FoundCrate, crate_name};
 use proc_macro2::{Span, TokenStream};
-use quote::{ToTokens, quote, quote_spanned};
+use quote::{ToTokens, format_ident, quote, quote_spanned};
 use syn::{
-    Attribute, Error, Ident, Meta, Path, Result, Token, Type, parse::Parser, punctuated::Punctuated,
+    Attribute, Error, Expr, GenericArgument, Ident, Lit, LitStr, Meta, Path, PathArguments, Result,
+    Token, Type, TypePath, parse::Parser, punctuated::Punctuated,
 };
 
 /// Parses comma-separated Rust metadata without assigning command semantics.
@@ -59,59 +60,61 @@ pub(crate) fn ungroup(mut ty: &Type) -> &Type {
     }
 }
 
-/// Returns whether any of `tys` mentions `Rc` as a path segment or generic
-/// argument. The conservative `Send` heuristic for generated async wrappers
-/// treats an `Rc` dependency held across an await as making the wrapper
-/// future `!Send`.
-pub(crate) fn any_type_mentions_rc(tys: &[Type]) -> bool {
-    tys.iter().any(type_mentions_rc)
-}
-
-fn type_mentions_rc(ty: &Type) -> bool {
-    match ungroup(ty) {
-        Type::Path(path) => path_mentions_rc(&path.path),
-        Type::Reference(r) => type_mentions_rc(&r.elem),
-        Type::Ptr(p) => type_mentions_rc(&p.elem),
-        Type::Slice(s) => type_mentions_rc(&s.elem),
-        Type::Array(a) => type_mentions_rc(&a.elem),
-        Type::Tuple(t) => t.elems.iter().any(type_mentions_rc),
-        Type::TraitObject(o) => o.bounds.iter().any(|bound| match bound {
-            syn::TypeParamBound::Trait(b) => path_mentions_rc(&b.path),
-            _ => false,
-        }),
-        _ => false,
-    }
-}
-
-fn path_mentions_rc(path: &Path) -> bool {
-    path.segments.iter().any(|seg| seg.ident == "Rc")
-        || path.segments.iter().any(|seg| match &seg.arguments {
-            syn::PathArguments::AngleBracketed(args) => args.args.iter().any(
-                |arg| matches!(arg, syn::GenericArgument::Type(inner) if type_mentions_rc(inner)),
-            ),
-            _ => false,
-        })
-}
-
-/// Returns whether a trait-object type (e.g. `dyn Read + Send + Sync`) carries
-/// both auto-trait bounds as written. Used only to decide whether a
-/// synchronous constructor's binding also registers an async resolver: written
-/// bounds prove the object may cross the async boundary.
-pub(crate) fn trait_object_is_thread_safe(ty: &Type) -> bool {
-    let Type::TraitObject(object) = ungroup(ty) else {
-        return false;
+/// Returns the type path when `ty` spells one of `spellings` exactly
+/// (segment-for-segment, no qualified self type).
+pub(crate) fn spelled_path<'a>(ty: &'a Type, spellings: &[&[&str]]) -> Option<&'a TypePath> {
+    let Type::Path(path) = ungroup(ty) else {
+        return None;
     };
-    let mut send = false;
-    let mut sync = false;
-    for bound in &object.bounds {
-        if let syn::TypeParamBound::Trait(bound) = bound
-            && let Some(segment) = bound.path.segments.last()
-        {
-            send |= segment.ident == "Send";
-            sync |= segment.ident == "Sync";
-        }
+    if path.qself.is_some() {
+        return None;
     }
-    send && sync
+    let segments = &path.path.segments;
+    spellings
+        .iter()
+        .any(|spelling| {
+            segments.len() == spelling.len()
+                && segments
+                    .iter()
+                    .zip(spelling.iter())
+                    .all(|(segment, name)| segment.ident == *name)
+        })
+        .then_some(path)
+}
+
+/// Returns the sole type argument of a spelled generic path
+/// (`Option<T>`, `Vec<T>`, ...), when it has exactly one.
+pub(crate) fn single_argument<'a>(ty: &'a Type, spellings: &[&[&str]]) -> Option<&'a Type> {
+    let path = spelled_path(ty, spellings)?;
+    let PathArguments::AngleBracketed(arguments) = &path.path.segments.last()?.arguments else {
+        return None;
+    };
+    match arguments.args.first()? {
+        GenericArgument::Type(inner) if arguments.args.len() == 1 => Some(inner),
+        _ => None,
+    }
+}
+
+/// Extracts a string literal, or an error at `expr` with `message`.
+pub(crate) fn string_literal(expr: &Expr, message: &str) -> Result<LitStr> {
+    if let Expr::Lit(literal) = expr
+        && let Lit::Str(value) = &literal.lit
+    {
+        Ok(value.clone())
+    } else {
+        Err(unsupported(expr, message))
+    }
+}
+
+/// The declared identity of `ident` as a string literal (raw prefix stripped).
+pub(crate) fn declared_name(ident: &Ident) -> LitStr {
+    let raw = ident.to_string();
+    LitStr::new(raw.strip_prefix("r#").unwrap_or(&raw), ident.span())
+}
+
+/// Fresh `__coconsole_<name>` local at mixed site, so generated locals cannot capture or collide with user identifiers.
+pub(crate) fn fresh_local(name: &str) -> Ident {
+    format_ident!("__coconsole_{name}", span = Span::mixed_site())
 }
 
 /// Resolves the consumer's Cargo alias and generates an absolute extern path.
@@ -144,7 +147,7 @@ mod tests {
     use quote::ToTokens;
     use syn::{ItemFn, Type};
 
-    use super::{any_type_mentions_rc, conditional_attrs, trait_object_is_thread_safe, ungroup};
+    use super::{conditional_attrs, ungroup};
 
     fn attrs(source: &str) -> Vec<syn::Attribute> {
         syn::parse_str::<ItemFn>(source)
@@ -220,37 +223,17 @@ mod tests {
     }
 
     #[test]
-    fn any_type_mentions_rc_reaches_every_type_position() {
-        for source in [
-            "Rc<u32>",
-            "std::rc::Rc<u32>",
-            "Vec<Rc<u32>>",
-            "&Rc<u32>",
-            "*const Rc<u32>",
-            "[Rc<u32>]",
-            "[Rc<u32>; 3]",
-            "(u32, Rc<u32>)",
-            "dyn Rc",
-        ] {
-            let ty: Type = syn::parse_str(source).expect("fixture type");
-            assert!(any_type_mentions_rc(&[ty]), "{source}");
-        }
-        for source in ["u32", "Vec<u8>", "Box<u32>", "&u32"] {
-            let ty: Type = syn::parse_str(source).expect("fixture type");
-            assert!(!any_type_mentions_rc(&[ty]), "{source}");
-        }
-        assert!(!any_type_mentions_rc(&[]));
+    fn parse_options_rejects_malformed_metadata() {
+        let tokens: TokenStream = "a = ,".parse().expect("tokens");
+        assert!(super::parse_options(tokens).is_err());
+        let tokens: TokenStream = "a, b = 1".parse().expect("tokens");
+        assert_eq!(super::parse_options(tokens).expect("options").len(), 2);
     }
 
     #[test]
-    fn trait_object_thread_safety_requires_both_written_bounds() {
-        for source in ["dyn Send + Sync", "dyn Sync + Send", "(dyn Send + Sync)"] {
-            let ty: Type = syn::parse_str(source).expect("fixture type");
-            assert!(trait_object_is_thread_safe(&ty), "{source}");
-        }
-        for source in ["dyn Send", "dyn Sync", "dyn Send + Send", "dyn Read", "u32"] {
-            let ty: Type = syn::parse_str(source).expect("fixture type");
-            assert!(!trait_object_is_thread_safe(&ty), "{source}");
-        }
+    fn unsupported_carries_the_given_message() {
+        let ty: Type = syn::parse_str("u32").expect("type");
+        let err = super::unsupported(&ty, "custom diagnostic");
+        assert_eq!(err.to_string(), "custom diagnostic");
     }
 }

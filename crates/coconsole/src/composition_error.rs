@@ -4,9 +4,9 @@
 //! terminal `run*` entry points return only `ExitCode`. This type gives
 //! composition one funnel through `?` conversion and `render_and_exit()`.
 
-use std::error::Error;
-use std::fmt;
 use std::process::ExitCode;
+
+use thiserror::Error;
 
 use crate::ServiceRegistrationError;
 use crate::commands::RegistrationError;
@@ -14,56 +14,17 @@ use crate::hooks::HookRegistrationError;
 
 /// Any failure that prevents a valid application from being composed:
 /// command registration, hook registration, or service registration.
-#[derive(Debug)]
+#[derive(Debug, Error)]
 pub enum CompositionError {
     /// Command declarations were invalid.
-    Registration(RegistrationError),
+    #[error("command registration failed: {0:?}")]
+    Registration(#[from] RegistrationError),
     /// Hook declarations were invalid.
-    Hooks(HookRegistrationError),
+    #[error("hook registration failed: {0:?}")]
+    Hooks(#[from] HookRegistrationError),
     /// Service declarations were invalid.
-    Services(ServiceRegistrationError),
-}
-
-impl fmt::Display for CompositionError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Registration(error) => {
-                write!(formatter, "command registration failed: {error:?}")
-            }
-            Self::Hooks(error) => write!(formatter, "hook registration failed: {error:?}"),
-            Self::Services(error) => {
-                write!(formatter, "service registration failed: {error:?}")
-            }
-        }
-    }
-}
-
-impl Error for CompositionError {
-    fn source(&self) -> Option<&(dyn Error + 'static)> {
-        match self {
-            Self::Registration(error) => Some(error),
-            Self::Hooks(error) => Some(error),
-            Self::Services(error) => Some(error),
-        }
-    }
-}
-
-impl From<RegistrationError> for CompositionError {
-    fn from(error: RegistrationError) -> Self {
-        Self::Registration(error)
-    }
-}
-
-impl From<HookRegistrationError> for CompositionError {
-    fn from(error: HookRegistrationError) -> Self {
-        Self::Hooks(error)
-    }
-}
-
-impl From<ServiceRegistrationError> for CompositionError {
-    fn from(error: ServiceRegistrationError) -> Self {
-        Self::Services(error)
-    }
+    #[error("service registration failed: {0:?}")]
+    Services(#[from] ServiceRegistrationError),
 }
 
 impl CompositionError {
@@ -78,5 +39,45 @@ impl CompositionError {
     pub fn render_and_exit(&self) -> ExitCode {
         eprintln!("{self}");
         self.exit_code()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::error::Error;
+
+    use crate::{
+        CompositionError, HookKind, HookRegistrationError, RegistrationError,
+        ServiceRegistrationError,
+    };
+
+    #[test]
+    fn composition_error_keeps_debug_display_and_source() {
+        let command = CompositionError::from(RegistrationError::DuplicateGlobalGroup);
+        assert_eq!(
+            command.to_string(),
+            format!(
+                "command registration failed: {:?}",
+                RegistrationError::DuplicateGlobalGroup
+            )
+        );
+        assert!(command.source().is_some());
+
+        let hook = CompositionError::from(HookRegistrationError::DuplicateRegistration {
+            kind: HookKind::Before,
+            name: "h",
+        });
+        assert!(hook.to_string().starts_with("hook registration failed: "));
+        assert!(hook.source().is_some());
+
+        let service = CompositionError::from(ServiceRegistrationError::Duplicate { name: "s" });
+        assert_eq!(
+            service.to_string(),
+            format!(
+                "service registration failed: {:?}",
+                ServiceRegistrationError::Duplicate { name: "s" }
+            )
+        );
+        assert!(service.source().is_some());
     }
 }

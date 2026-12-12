@@ -1,11 +1,10 @@
 //! Verifies display fast paths, reservations and advertised capabilities.
 
-use coconsole::{
-    __internal::{
-        CommandName, FlagMode, InputKind, ParseOutcome, Parser, PublicInput, ShortFlag, Validation,
-    },
-    Application, Commands, command,
+mod common;
+use crate::common::{
+    CommandName, FlagMode, InputKind, ParseOutcome, Parser, PublicInput, ShortFlag, Validation,
 };
+use coconsole::{Application, Commands, command};
 
 struct Storage;
 
@@ -44,8 +43,8 @@ fn standalone_display_bypasses_required_inputs_and_keeps_no_subcommands() {
         let output = parser.parse(["app", option]).unwrap();
         assert!(matches!(output, ParseOutcome::Help(_)));
         let text = display(output);
-        assert!(text.contains("Usage: app"));
-        assert!(text.contains("<target>"));
+        assert!(crate::common::plain(&text).contains("Usage: app"));
+        assert!(text.contains("<TARGET>"));
         assert!(!text.contains("storage"));
     }
     for option in ["--version", "-V"] {
@@ -79,7 +78,7 @@ fn nested_help_flag_and_subcommand_select_scope_while_version_stays_at_root() {
         assert!(matches!(output, ParseOutcome::Help(_)));
         let text = display(output);
         assert!(text.contains("app project execute"), "{text}");
-        assert!(text.contains("<target>"));
+        assert!(text.contains("<TARGET>"));
         assert!(!text.contains("--version"));
     }
     assert!(matches!(

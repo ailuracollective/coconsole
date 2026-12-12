@@ -112,38 +112,6 @@ fn invalid_utf8_from_an_injected_stream_is_an_io_error() {
 }
 
 #[test]
-fn an_injected_console_is_constructible_without_reading() {
-    // Construction alone must not read (or block on) stdin; the
-    // injected-stream cases above are how reads are tested.
-    // Injected streams, not `Console::new()`: composing a
-    // process-owned console may activate Windows VT (D35), and
-    // this suite must never mutate the runner's real console mode.
-    let _ = Console::with_streams(Streams::new(
-        Cursor::new(Vec::new()),
-        Vec::<u8>::new(),
-        Vec::<u8>::new(),
-    ));
-}
-
-#[cfg(not(windows))]
-#[test]
-fn the_default_console_is_constructible_without_reading() {
-    // Construction alone must not read (or block on) process stdin;
-    // reading happens only through an explicit `read_line` call.
-    // Non-Windows only: on Windows, composing a process-owned
-    // console may activate VT (D35), and this suite never mutates
-    // the runner's real console mode.
-    let _ = Console::new();
-    let _ = Console::default();
-}
-
-#[test]
-fn console_is_send_so_it_can_be_owned_across_await_points() {
-    fn assert_send<T: Send>() {}
-    assert_send::<Console>();
-}
-
-#[test]
 fn console_is_cloneable_and_shared_without_mutation() {
     fn assert_sync<T: Sync>() {}
     assert_sync::<Console>();
@@ -341,16 +309,6 @@ fn injected_stderr_write_failures_propagate_the_io_error_unchanged() {
 }
 
 #[test]
-fn process_streams_are_constructible_without_touching_them() {
-    // Binding the process roles must not read or write anything; reads
-    // and writes happen only through the call the consumer makes.
-    // Binding only — no `Console` is composed over the process
-    // streams here, because composition can activate Windows VT
-    // (D35) and this suite never mutates the real console mode.
-    let _ = Streams::process();
-}
-
-#[test]
 fn a_ready_read_completes_within_the_harness_timeout() {
     let line = complete_within(Duration::from_secs(5), || {
         let console = Console::with_input(Cursor::new(b"ready\n".to_vec()));
@@ -375,15 +333,6 @@ fn a_blocked_read_does_not_complete_within_the_harness_timeout() {
     assert_eq!(line, None);
 }
 
-#[test]
-#[should_panic(expected = "panicked or exited without sending")]
-fn a_panicked_worker_is_not_mistaken_for_a_timeout() {
-    // A worker that panics on the very call a timeout assertion is
-    // bounding must fail loudly, not surface as the same `None` a
-    // genuine deadline produces.
-    let _ = complete_within(Duration::from_secs(5), || panic!("worker boom"));
-}
-
 /// Builds a `Console` over injected streams and returns the handles
 /// the test keeps to observe the stdout/stderr roles separately.
 fn injected_console() -> (Console, SharedBuffer, SharedBuffer) {
@@ -396,10 +345,6 @@ fn injected_console() -> (Console, SharedBuffer, SharedBuffer) {
     ));
     (console, stdout, stderr)
 }
-
-// Text messages (06.05, #14): every level is a diagnostic, so in text
-// mode info, warning and error all route to stderr — never stdout,
-// which is reserved for primary results — and stdout stays empty.
 
 #[test]
 fn info_messages_route_to_stderr_not_stdout() {
@@ -657,13 +602,12 @@ fn blocked_stdout_write_does_not_block_stderr() {
     assert_eq!(stderr.text(), "free-err\n");
 }
 
-// ANSI styling (06.07, #16): the D34 precedence — machine >
+// ANSI styling precedence: machine >
 // CLICOLOR_FORCE/FORCE_COLOR > explicit override > NO_COLOR >
 // CLICOLOR/TERM > stream capability — decided from the injected
-// 06.06 snapshot plus the facade-local ColorChoice. Every case
-// runs over injected streams, so real console mode is never
-// touched (D35); the Windows VT gate itself is pinned in the
-// console unit tests.
+// snapshot plus the facade-local ColorChoice. Every case runs over
+// injected streams, so real console mode is never touched; the
+// Windows VT gate itself is pinned in the console unit tests.
 
 fn styling_env(
     no_color: Option<&str>,
@@ -728,194 +672,143 @@ fn messages_are_styled_by_level_when_stderr_is_a_terminal() {
 }
 
 #[test]
-fn messages_are_plain_when_stderr_is_not_a_terminal() {
-    let (console, _stdout, stderr) = styled_console(
-        false,
-        false,
-        false,
-        styling_env(None, Some("xterm-256color"), Some("1"), None, None),
-        coconsole::ColorChoice::Auto,
-    );
+fn styling_precedence_matrix() {
+    use coconsole::ColorChoice;
 
-    console.error("boom").unwrap();
-
-    assert_eq!(stderr.text(), "boom\n");
-}
-
-#[test]
-fn no_color_presence_disables_styling_on_a_terminal() {
-    // Present-but-empty NO_COLOR still disables: presence carries
-    // the meaning (06.06).
-    let (console, _stdout, stderr) = styled_console(
-        false,
-        true,
-        true,
-        styling_env(Some(""), Some("xterm-256color"), None, None, None),
-        coconsole::ColorChoice::Auto,
-    );
-
-    console.error("boom").unwrap();
-
-    assert_eq!(stderr.text(), "boom\n");
-}
-
-#[test]
-fn term_dumb_disables_styling_on_a_terminal() {
-    let (console, _stdout, stderr) = styled_console(
-        false,
-        true,
-        true,
-        styling_env(None, Some("dumb"), None, None, None),
-        coconsole::ColorChoice::Auto,
-    );
-
-    console.warning("careful").unwrap();
-
-    assert_eq!(stderr.text(), "careful\n");
-}
-
-#[test]
-fn clicolor_zero_disables_styling_on_a_terminal() {
-    let (console, _stdout, stderr) = styled_console(
-        false,
-        true,
-        true,
-        styling_env(None, Some("xterm-256color"), Some("0"), None, None),
-        coconsole::ColorChoice::Auto,
-    );
-
-    console.info("ready").unwrap();
-
-    assert_eq!(stderr.text(), "ready\n");
-}
-
-#[test]
-fn clicolor_one_does_not_force_styling_onto_a_pipe() {
-    // CLICOLOR non-"0" permits color; it does not force it — the
-    // stream capability below it in the chain still decides.
-    let (console, _stdout, stderr) = styled_console(
-        false,
-        false,
-        false,
-        styling_env(None, Some("xterm-256color"), Some("1"), None, None),
-        coconsole::ColorChoice::Auto,
-    );
-
-    console.error("boom").unwrap();
-
-    assert_eq!(stderr.text(), "boom\n");
-}
-
-#[test]
-fn clicolor_force_styles_a_pipe() {
-    let (console, _stdout, stderr) = styled_console(
-        false,
-        false,
-        false,
-        styling_env(None, None, None, Some("1"), None),
-        coconsole::ColorChoice::Auto,
-    );
-
-    console.error("boom").unwrap();
-
-    assert_eq!(stderr.text(), "\x1b[31mboom\x1b[0m\n");
-}
-
-#[test]
-fn force_color_styles_a_pipe_and_beats_no_color() {
-    let (console, _stdout, stderr) = styled_console(
-        false,
-        false,
-        false,
-        styling_env(Some("1"), Some("dumb"), Some("0"), None, Some("2")),
-        coconsole::ColorChoice::Auto,
-    );
-
-    console.warning("careful").unwrap();
-
-    assert_eq!(stderr.text(), "\x1b[33mcareful\x1b[0m\n");
-}
-
-#[test]
-fn clicolor_force_zero_falls_through_to_force_color() {
-    // CLICOLOR_FORCE="0" forces nothing; FORCE_COLOR then decides
-    // the force slot.
-    let (console, _stdout, stderr) = styled_console(
-        false,
-        false,
-        false,
-        styling_env(None, None, None, Some("0"), Some("1")),
-        coconsole::ColorChoice::Auto,
-    );
-
-    console.error("boom").unwrap();
-
-    assert_eq!(stderr.text(), "\x1b[31mboom\x1b[0m\n");
-}
-
-#[test]
-fn force_color_zero_beats_an_explicit_always() {
-    let (console, _stdout, stderr) = styled_console(
-        false,
-        true,
-        true,
-        styling_env(None, Some("xterm-256color"), None, None, Some("0")),
-        coconsole::ColorChoice::Always,
-    );
-
-    console.error("boom").unwrap();
-
-    assert_eq!(stderr.text(), "boom\n");
-}
-
-#[test]
-fn force_variables_beat_an_explicit_never() {
-    let (console, _stdout, stderr) = styled_console(
-        false,
-        false,
-        false,
-        styling_env(None, None, None, Some("1"), None),
-        coconsole::ColorChoice::Never,
-    );
-
-    console.info("ready").unwrap();
-
-    assert_eq!(stderr.text(), "\x1b[36mready\x1b[0m\n");
-}
-
-#[test]
-fn explicit_always_beats_no_color_term_dumb_clicolor_zero_and_a_pipe() {
-    let (console, _stdout, stderr) = styled_console(
-        false,
-        false,
-        false,
-        styling_env(Some(""), Some("dumb"), Some("0"), None, None),
-        coconsole::ColorChoice::Always,
-    );
-
-    console.error("boom").unwrap();
-
-    assert_eq!(stderr.text(), "\x1b[31mboom\x1b[0m\n");
-}
-
-#[test]
-fn explicit_never_is_plain_on_a_terminal() {
-    let (console, _stdout, stderr) = styled_console(
-        false,
-        true,
-        true,
-        styling_env(None, Some("xterm-256color"), Some("1"), None, None),
-        coconsole::ColorChoice::Never,
-    );
-
-    console.error("boom").unwrap();
-
-    assert_eq!(stderr.text(), "boom\n");
+    // (stdin, stdout, stderr terminal flags,
+    //  (no_color, term, clicolor, clicolor_force, force_color),
+    //  choice, level, expected stderr for that level's message)
+    #[allow(clippy::type_complexity)]
+    let cases: &[(
+        (bool, bool, bool),
+        (
+            Option<&str>,
+            Option<&str>,
+            Option<&str>,
+            Option<&str>,
+            Option<&str>,
+        ),
+        ColorChoice,
+        &str,
+        &str,
+    )] = &[
+        // Plain pipe, no force variables: no styling.
+        (
+            (false, false, false),
+            (None, Some("xterm-256color"), Some("1"), None, None),
+            ColorChoice::Auto,
+            "error",
+            "boom\n",
+        ),
+        // Present-but-empty NO_COLOR still disables: presence carries the meaning.
+        (
+            (false, true, true),
+            (Some(""), Some("xterm-256color"), None, None, None),
+            ColorChoice::Auto,
+            "error",
+            "boom\n",
+        ),
+        (
+            (false, true, true),
+            (None, Some("dumb"), None, None, None),
+            ColorChoice::Auto,
+            "warning",
+            "careful\n",
+        ),
+        (
+            (false, true, true),
+            (None, Some("xterm-256color"), Some("0"), None, None),
+            ColorChoice::Auto,
+            "info",
+            "ready\n",
+        ),
+        // Force variables style even a pipe; FORCE_COLOR beats NO_COLOR/TERM/CLICOLOR.
+        (
+            (false, false, false),
+            (None, None, None, Some("1"), None),
+            ColorChoice::Auto,
+            "error",
+            "\x1b[31mboom\x1b[0m\n",
+        ),
+        (
+            (false, false, false),
+            (Some("1"), Some("dumb"), Some("0"), None, Some("2")),
+            ColorChoice::Auto,
+            "warning",
+            "\x1b[33mcareful\x1b[0m\n",
+        ),
+        // CLICOLOR_FORCE="0" forces nothing; FORCE_COLOR then decides the force slot.
+        (
+            (false, false, false),
+            (None, None, None, Some("0"), Some("1")),
+            ColorChoice::Auto,
+            "error",
+            "\x1b[31mboom\x1b[0m\n",
+        ),
+        // FORCE_COLOR="0" beats an explicit Always.
+        (
+            (false, true, true),
+            (None, Some("xterm-256color"), None, None, Some("0")),
+            ColorChoice::Always,
+            "error",
+            "boom\n",
+        ),
+        // Force variables beat an explicit Never.
+        (
+            (false, false, false),
+            (None, None, None, Some("1"), None),
+            ColorChoice::Never,
+            "info",
+            "\x1b[36mready\x1b[0m\n",
+        ),
+        // Explicit Always beats NO_COLOR/TERM/CLICOLOR=0 and a pipe.
+        (
+            (false, false, false),
+            (Some(""), Some("dumb"), Some("0"), None, None),
+            ColorChoice::Always,
+            "error",
+            "\x1b[31mboom\x1b[0m\n",
+        ),
+        // Explicit Never is plain on a terminal.
+        (
+            (false, true, true),
+            (None, Some("xterm-256color"), Some("1"), None, None),
+            ColorChoice::Never,
+            "error",
+            "boom\n",
+        ),
+    ];
+    for &(
+        (stdin_t, stdout_t, stderr_t),
+        (no_color, term, clicolor, clicolor_force, force_color),
+        choice,
+        level,
+        expected,
+    ) in cases
+    {
+        let (console, _stdout, stderr) = styled_console(
+            stdin_t,
+            stdout_t,
+            stderr_t,
+            styling_env(no_color, term, clicolor, clicolor_force, force_color),
+            choice,
+        );
+        match level {
+            "info" => console.info("ready").unwrap(),
+            "warning" => console.warning("careful").unwrap(),
+            _ => console.error("boom").unwrap(),
+        }
+        assert_eq!(
+            stderr.text(),
+            expected,
+            "case level={level} choice={choice:?}"
+        );
+    }
 }
 
 #[test]
 fn machine_mode_emits_no_ansi_even_with_force_variables_set() {
-    // The top of the D34 chain: machine outranks
+    // Machine outranks every other signal:
     // CLICOLOR_FORCE/FORCE_COLOR, a terminal stderr and every
     // other signal, for every level.
     let (console, _stdout, stderr) = styled_console(

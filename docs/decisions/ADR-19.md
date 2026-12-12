@@ -6,23 +6,29 @@ Accepted. See [Accepted baseline](README.md#accepted-baseline).
 
 ## Context
 
-A command may combine invocation overrides, environment values, project defaults and user settings.
+A command may combine invocation overrides, environment values, project defaults
+and user settings.
 
 ## Decision
 
-Explicit overrides > environment > project > user > defaults. Recursively merge tables and replace arrays. Native platform directories, declared local path. Typed config and injectable Environment; optional isolated dotenv.
+Explicit overrides > environment > project > user > defaults. Recursively merge
+tables and replace arrays. Native platform directories, declared local path.
+Typed config and injectable Environment; optional isolated dotenv.
 
 ## Rationale
 
-One precedence order and explicit merge semantics make effective configuration predictable across platforms.
+One precedence order and explicit merge semantics make effective configuration
+predictable across platforms.
 
 ## Alternatives
 
-Implicit flag mappings, array concatenation and global environment mutation by dotenv are outside the contract.
+Implicit flag mappings, array concatenation and global environment mutation by
+dotenv are outside the contract.
 
 ## Consequences
 
-Test precedence, recursion and array replacement; dotenv placement and exact path details are not fixed here.
+Test precedence, recursion and array replacement; dotenv placement and exact
+path details are not fixed here.
 
 ## References
 
@@ -31,4 +37,6 @@ Test precedence, recursion and array replacement; dotenv placement and exact pat
 
 ## Evidence
 
-- Implementation evidence: pending; see [POC-07: configuration engine](../specifications/open-evidence.md#poc-07); [POC-08: persistent storage](../specifications/open-evidence.md#poc-08).
+- Implementation evidence: pending; see
+  [POC-07: configuration engine](../specifications/open-evidence.md#poc-07);
+  [POC-08: persistent storage](../specifications/open-evidence.md#poc-08).

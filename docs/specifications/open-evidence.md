@@ -1,12 +1,14 @@
 # Open decisions and required evidence
 
 This is an evidence register, not a list of accepted API choices or completed
-prototypes. [Stage 01](../../plan/01-research-and-proofs-of-concept.md#substages)
-defines the experiments; this register records their source (consolidated here after the validation reference was retired). Test approved constraints without choosing an API by
-inference. Capture commands, feature combinations, platform/toolchain,
+prototypes.
+[Stage 01](../../plan/01-research-and-proofs-of-concept.md#substages) defines
+the experiments; this register records their source (consolidated here after the
+validation reference was retired). Test approved constraints without choosing an
+API by inference. Capture commands, feature combinations, platform/toolchain,
 observations and failures; 01.16 consolidates findings and any resulting
-decision. A candidate becomes normative only after approval, not because
-it appears in a test scaffold.
+decision. A candidate becomes normative only after approval, not because it
+appears in a test scaffold.
 
 Status vocabulary, applied per entry below:
 
@@ -41,20 +43,22 @@ Compile positive and negative cases demonstrating preserved callable functions,
 generated descriptors, explicit composition, grouped and heterogeneous inputs,
 and diagnostics for unsupported signatures and collisions. Compare static and
 dynamic descriptor representations, namespace/hygiene, cfg, visibility,
-re-exports and renamed dependencies. Test root-only, grouped and nested
-commands with global options on either side. Show how root/subcommand coexistence,
-aliases, short/long collisions, reserved names, defaults, repeatability, negation,
-counting and requires/conflicts behave in Clap before documenting their exact
-grammar.
+re-exports and renamed dependencies. Test root-only, grouped and nested commands
+with global options on either side. Show how root/subcommand coexistence,
+aliases, short/long collisions, reserved names, defaults, repeatability,
+negation, counting and requires/conflicts behave in Clap before documenting
+their exact grammar.
 
 ### POC-02
 
 **DI storage, trait bindings and concurrent initialization.**
 
-**Status:** evidence collected (experiments 01-05–01-06, consolidated in 01.16; prototype bounds must not be generalized).
+**Status:** evidence collected (experiments 01-05–01-06, consolidated in 01.16;
+prototype bounds must not be generalized).
 
 - core DI contracts — recorded (SPEC-09–12; Stage 04 implementation)
-- async cancellation after task drop / wait-graph cleanup / bounded fairness — pending; trigger: ADR-12
+- async cancellation after task drop / wait-graph cleanup / bounded fairness —
+  pending; trigger: ADR-12
 
 [Plan 01.05–01.06](../../plan/01-research-and-proofs-of-concept.md#substages).
 Demonstrate `T`, `Arc<T>` and `Arc<dyn Trait>` ownership without cloning service
@@ -72,8 +76,11 @@ deadlock; don't choose a cell or graph algorithm without evidence.
 
 **Status:** evidence collected (experiment 01-07, consolidated in 01.16).
 
-- execution modes (opt-in Tokio, current-thread default, explicit multithread, sync rejects transitive async) — recorded (SPEC-13/14; implemented 05.04–05.06)
-- blocking-work preemption — recorded limitation (SPEC-13/14 cooperative cancellation; aborting running blocking work did not preempt it)
+- execution modes (opt-in Tokio, current-thread default, explicit multithread,
+  sync rejects transitive async) — recorded (SPEC-13/14; implemented
+  05.04–05.06)
+- blocking-work preemption — recorded limitation (SPEC-13/14 cooperative
+  cancellation; aborting running blocking work did not preempt it)
 
 [Plan 01.07 and 01.15](../../plan/01-research-and-proofs-of-concept.md#substages).
 Build a sync-only app and verify its dependency tree has no Tokio. Test direct
@@ -86,9 +93,11 @@ macOS. Host-runtime embedding stays deferred.
 
 **Hook adapters, cleanup and output ordering.**
 
-**Status:** evidence collected (experiments 01-08–01-09, consolidated in 01.16; full ordering remained open there).
+**Status:** evidence collected (experiments 01-08–01-09, consolidated in 01.16;
+full ordering remained open there).
 
-- hook ordering and failure propagation — recorded (SPEC-15; implemented 05.08–05.13)
+- hook ordering and failure propagation — recorded (SPEC-15; implemented
+  05.08–05.13)
 - output-commit/finalization boundary — evidence collected per candidate
   order (#29 spike: merged-stream traces from the current code plus an
   isolated candidate-order model probe, consolidated in the SPEC-15 P4
@@ -99,16 +108,15 @@ macOS. Host-runtime embedding stays deferred.
 
 [Plan 01.08–01.09](../../plan/01-research-and-proofs-of-concept.md#substages);
 [implementation 05.19](../../plan/05-application-runtime-and-lifecycle.md#substages)
-and [06.18](../../plan/06-console-results-and-errors.md#substages).
-Collect execution traces for successful and failing before, handler, after and
-finally actions, interruption, and failure during output. Determine hook
-pairing, lazy dependencies, and whether/how the failing before hook is eligible for
-cleanup. Preserve the observed handler
-result for after hooks and the primary error when one exists.
-Secondary-error reporting and exit-status precedence were decided in #209
-(SPEC-15): secondaries are retained in deterministic execution order and
-reported on stderr after the primary outcome; with no primary failure the
-first secondary fixes the exit status.
+and [06.18](../../plan/06-console-results-and-errors.md#substages). Collect
+execution traces for successful and failing before, handler, after and finally
+actions, interruption, and failure during output. Determine hook pairing, lazy
+dependencies, and whether/how the failing before hook is eligible for cleanup.
+Preserve the observed handler result for after hooks and the primary error when
+one exists. Secondary-error reporting and exit-status precedence were decided
+in #209 (SPEC-15): secondaries are retained in deterministic execution order and
+reported on stderr after the primary outcome; with no primary failure the first
+secondary fixes the exit status.
 
 **Open conflict (evidence collected, choice pending acceptance):** early
 success output can be irrevocable if cleanup subsequently fails; output
@@ -128,9 +136,13 @@ until that proposal is accepted.
 
 **Result normalization and stderr framing.**
 
-**Status:** evidence collected (experiment 01-09, consolidated in 01.16; no framing or new error fields are approved).
+**Status:** evidence collected (experiment 01-09, consolidated in 01.16; no
+framing or new error fields are approved).
 
-- stderr framing (strict machine mode vs framed diagnostics protocol) — proposal recorded, decision pending acceptance: ADR-28 (Proposed, maintainer decision via coordinator 2026-12-11) chooses one versioned JSON document as the whole stderr payload; trigger: ADR-28 acceptance
+- stderr framing (strict machine mode vs framed diagnostics protocol) — proposal
+  recorded, decision pending acceptance: ADR-28 (Proposed, maintainer decision
+  via coordinator 2026-12-11) chooses one versioned JSON document as the whole
+  stderr payload; trigger: ADR-28 acceptance
 
 [Plan 01.09 and 01.15](../../plan/01-research-and-proofs-of-concept.md#substages);
 [implementation 06.12–06.17](../../plan/06-console-results-and-errors.md#substages).
@@ -138,14 +150,14 @@ Compile native and custom returns with JSON off/on, without overlapping blanket
 implementations or mandatory serialization for text-only output. Measure actual
 stdout, stderr and exit status for unit/ExitCode results, parse and handler
 failures, auxiliary warnings/progress, partial writes, noninteractive input and
-broken pipes. Verify a consumer can distinguish diagnostics from structured errors
-without assuming an unapproved field or delimiter.
+broken pipes. Verify a consumer can distinguish diagnostics from structured
+errors without assuming an unapproved field or delimiter.
 
-**Open conflict:** stderr is both the diagnostics channel and the structured-error
-channel. Plain diagnostics plus JSON can make whole-stream parsing ambiguous.
-Strict framing, diagnostic suppression and any permitted interleaving must be
-decided from the captured cases. Neither newline-delimited JSON nor a single
-stderr document is approved.
+**Open conflict:** stderr is both the diagnostics channel and the
+structured-error channel. Plain diagnostics plus JSON can make whole-stream
+parsing ambiguous. Strict framing, diagnostic suppression and any permitted
+interleaving must be decided from the captured cases. Neither newline-delimited
+JSON nor a single stderr document is approved.
 
 ### POC-06
 
@@ -155,7 +167,8 @@ stderr document is approved.
 
 - metadata representation (tested) — recorded (SPEC-21)
 - nested metadata parity — pending; trigger: SPEC-21 amendment
-- reserved names — pending; trigger: SPEC-21 amendment (only after collision tests)
+- reserved names — pending; trigger: SPEC-21 amendment (only after collision
+  tests)
 
 [Plan 01.10](../../plan/01-research-and-proofs-of-concept.md#substages).
 Compare consumed parser input, help, completion and introspection for groups,
@@ -169,7 +182,8 @@ reserved names only after collision tests.
 
 **Configuration engine and dotenv precedence.**
 
-**Status:** evidence collected (experiment 01-11, consolidated in 01.16; neither engine nor dotenv precedence is selected).
+**Status:** evidence collected (experiment 01-11, consolidated in 01.16; neither
+engine nor dotenv precedence is selected).
 
 - configuration engine selection — pending; trigger: ADR-18
 - dotenv precedence — pending; trigger: ADR-18
@@ -185,10 +199,13 @@ precedence solely from ergonomics.
 
 **Platform persistence.**
 
-**Status:** evidence collected on Linux (experiments 01-12 and 01-15, consolidated in 01.16).
+**Status:** evidence collected on Linux (experiments 01-12 and 01-15,
+consolidated in 01.16).
 
-- persistence semantics on Linux (locking, fault handling, document preservation) — recorded (SPEC-20)
-- physical durability / unsupported filesystems / non-Linux persistence — pending; trigger: ADR-20
+- persistence semantics on Linux (locking, fault handling, document
+  preservation) — recorded (SPEC-20)
+- physical durability / unsupported filesystems / non-Linux persistence —
+  pending; trigger: ADR-20
 
 [Plan 01.12 and 01.15](../../plan/01-research-and-proofs-of-concept.md#substages).
 Exercise concurrent writers and injected failures, verifying locking over the
@@ -202,10 +219,16 @@ assume atomic rename is portable in all situations.
 
 **Test harness isolation.**
 
-**Status:** evidence collected (experiment 01-13, consolidated in 01.16; no exported fixture API is selected).
+**Status:** evidence collected (experiment 01-13, consolidated in 01.16; no
+exported fixture API is selected).
 
-- test isolation behavior (concurrent instances, no cross-test leakage) — evidence collected
-- exported fixture API + checker implementation — pending; trigger: stage:08 (normative SPEC/ADR to be created in Stage 08; the [test standardization design](../../docs/designs/standardizing-tests-and-stage-08-testing-tools.md), approved with #267, is non-normative input specifying the shared test layout and checker)
+- test isolation behavior (concurrent instances, no cross-test leakage) —
+  evidence collected
+- exported fixture API + checker implementation — pending; trigger: stage:08
+  (normative SPEC/ADR to be created in Stage 08; the
+  [test standardization design](../../docs/designs/standardizing-tests-and-stage-08-testing-tools.md),
+  approved with #267, is non-normative input specifying the shared test layout
+  and checker)
 
 [Plan 01.13](../../plan/01-research-and-proofs-of-concept.md#substages).
 Run separate application instances concurrently with different singleton
@@ -220,7 +243,8 @@ independent sync and async paths.
 **Status:** evidence collected (experiment 01-14, consolidated in 01.16).
 
 - reproducible local baselines — recorded (SPEC-25)
-- numeric budgets / portable speed claims / generated-size projections — pending; trigger: ADR-25 (requires repeated benchmark/toolchain runs first)
+- numeric budgets / portable speed claims / generated-size projections —
+  pending; trigger: ADR-25 (requires repeated benchmark/toolchain runs first)
 
 [Plan 01.14](../../plan/01-research-and-proofs-of-concept.md#substages).
 Compare equivalent Rust std, Clap, Clap with manual DI, Clap with Serde/TOML
@@ -234,42 +258,92 @@ numbers.
 
 **Feature graph, MSRV and platform matrix.**
 
-**Status:** evidence collected (experiment 01-15, consolidated in 01.16, including the hosted eight-configuration portability matrix; the matrix settles none of the clauses below).
+**Status:** evidence collected (experiment 01-15, consolidated in 01.16,
+including the hosted eight-configuration portability matrix; the matrix settles
+none of the clauses below).
 
-- exact MSRV + production feature catalog — pending; trigger: ADR-26 (Stage 11 substages 11.01–11.03, 11.13–11.14 own the remaining evidence)
-- Windows console interrupt delivery + network filesystems — pending; trigger: ADR-22
+- exact MSRV + production feature catalog — pending; trigger: ADR-26 (Stage 11
+  substages 11.01–11.03, 11.13–11.14 own the remaining evidence)
+- Windows console interrupt delivery + network filesystems — pending; trigger:
+  ADR-22
 
 [Plan 01.15–01.16](../../plan/01-research-and-proofs-of-concept.md#substages)
-and [11.01–11.03, 11.13–11.14](../../plan/11-quality-dogfooding-and-public-release.md#substages).
+and
+[11.01–11.03, 11.13–11.14](../../plan/11-quality-dogfooding-and-public-release.md#substages).
 Show dependency and compile results for minimal sync, default JSON, JSON
-disabled, optional async/current-thread and multithread, config, and full feature
-sets, including feature unification. Check signals, paths, locks, Unicode and
-non-UTF-8 inputs where supported, pipes and exit codes on Linux, Windows and
-macOS. Report the lowest verified stable Rust version for required dependencies
-and features before declaring an exact MSRV.
+disabled, optional async/current-thread and multithread, config, and full
+feature sets, including feature unification. Check signals, paths, locks,
+Unicode and non-UTF-8 inputs where supported, pipes and exit codes on Linux,
+Windows and macOS. Report the lowest verified stable Rust version for required
+dependencies and features before declaring an exact MSRV.
 
 ### POC-12
 
 **Cross-crate composition and grafting.**
 
-**Status:** evidence collected ([experiment 01-17](../../experiments/01-17-cross-crate-coco-composition/README.md), issue #170).
+**Status:** evidence collected
+([experiment 01-17](../../experiments/01-17-cross-crate-coco-composition/README.md),
+issue #170).
 
-- cross-crate composition/grafting observed (base exports compose downstream and in a host, collisions rejected, standalone root reuse works) — experiment conclusion only (non-normative; no ADR/SPEC originates a decision)
-- DI shared-service diamond, hooks, configuration, packaging metrics — unevidenced (out of slice; related Stage 05.01 root composition #217 does not cover the diamond case); trigger: not yet scoped (no substage owns them yet)
+- cross-crate composition/grafting observed (base exports compose downstream and
+  in a host, collisions rejected, standalone root reuse works) — experiment
+  conclusion only (non-normative; no ADR/SPEC originates a decision)
+- DI shared-service diamond, hooks, configuration, packaging metrics —
+  unevidenced (out of slice; related Stage 05.01 root composition #217 does not
+  cover the diamond case); trigger: not yet scoped (no substage owns them yet)
 
 ### POC-13
 
 **Macro compilation cost at scale.**
 
-**Status:** evidence collected ([experiment 03-18](../../experiments/03-18-macro-build-cost/README.md), raw results in `evidence-linux.json`, Rust 1.100.1 on Linux x86_64).
+**Status:** evidence collected
+([experiment 03-18](../../experiments/03-18-macro-build-cost/README.md), raw
+results in `evidence-linux.json`, Rust 1.100.1 on Linux x86_64).
 
-- quote-without-reparse candidate — experiment conclusion (non-normative): do not land from this run; no ADR/SPEC originates a decision and no production change is proposed
-- wall-clock CI budget — experiment conclusion (non-normative): do not add from a single shared runner; compile times, runtime, and byte counts stay evidence for repeatable paired comparisons, and a future paired study owns any reduction decision
+- quote-without-reparse candidate — experiment conclusion (non-normative): do
+  not land from this run; no ADR/SPEC originates a decision and no production
+  change is proposed
+- wall-clock CI budget — experiment conclusion (non-normative): do not add from
+  a single shared runner; compile times, runtime, and byte counts stay evidence
+  for repeatable paired comparisons, and a future paired study owns any
+  reduction decision
+
+### POC-14
+
+**Full-application dogfooding.**
+
+**Status:** evidence collected ([experiment
+11-15](../../experiments/11-15-full-console-app/README.md): a complete
+multi-command app — tree, DI, hooks, sync and async leaves,
+persistence, help/version, `--json` — built and run against the public
+facade on Linux).
+
+- full-app composition observed — experiment conclusion only
+  (non-normative; no ADR/SPEC originates a decision)
+- `--json` envelope for serializable returns, storage semantics,
+  non-Linux platforms, live signals — unevidenced in this spike;
+  trigger: stage:11.15 (with 11.16 public API review)
+- pure-Clap recreation ([experiment
+  11-15-clap](../../experiments/11-15-clap-tasklane/README.md)) passes
+  the identical smoke suite, reads the same TSV file, and differs only
+  in clap-native help cosmetics; clippy clean where the coconsole
+  version warns `type_complexity` on handler signatures
 
 ## Audit risks (retired validation reference)
 
-Scope creep; ownership and DI deadlocks; procedural macro complexity; hidden runtimes; lazy initialization not equivalent to small binaries; feature unification; config read/write conflation; metadata/parser divergence; Clap constraints; public API maintenance; portability. Other blind spots: shell completions, non-UTF8 paths, broken pipes, secrets in shell history, permissions, cancellation, localization, scaffold overwrite safety, child-process signal/exit propagation, dependency security, distribution and update policy. Prioritize real use cases over speculative abstractions.
+Scope creep; ownership and DI deadlocks; procedural macro complexity; hidden
+runtimes; lazy initialization not equivalent to small binaries; feature
+unification; config read/write conflation; metadata/parser divergence; Clap
+constraints; public API maintenance; portability. Other blind spots: shell
+completions, non-UTF8 paths, broken pipes, secrets in shell history,
+permissions, cancellation, localization, scaffold overwrite safety,
+child-process signal/exit propagation, dependency security, distribution and
+update policy. Prioritize real use cases over speculative abstractions.
 
 ## Prompt provider evidence (post-MVP)
 
-Validate root-only registration, duplicate rejection, immutable provider identity, standalone root composition, custom provider without Inquire, no Clap dependency in the provider contract, cancellation, terminal restoration, secret handling, noninteractive and JSON stream safety. Use a test provider and shared conformance tests. Advanced prompt implementation remains deferred.
+Validate root-only registration, duplicate rejection, immutable provider
+identity, standalone root composition, custom provider without Inquire, no Clap
+dependency in the provider contract, cancellation, terminal restoration, secret
+handling, noninteractive and JSON stream safety. Use a test provider and shared
+conformance tests. Advanced prompt implementation remains deferred.

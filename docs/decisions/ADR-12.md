@@ -6,23 +6,29 @@ Accepted. See [Accepted baseline](README.md#accepted-baseline).
 
 ## Context
 
-Lazy initialization can fail, be cancelled, or depend on another in-flight service.
+Lazy initialization can fail, be cancelled, or depend on another in-flight
+service.
 
 ## Decision
 
-Failed/cancelled singleton initialization allows later retry; no duplicate successful instances. Detect cycles in declared graph and during resolution, including concurrent cases.
+Failed/cancelled singleton initialization allows later retry; no duplicate
+successful instances. Detect cycles in declared graph and during resolution,
+including concurrent cases.
 
 ## Rationale
 
-Recoverability and graph/resolution checks are necessary without permanently poisoning a lazy instance or leaving waiters deadlocked.
+Recoverability and graph/resolution checks are necessary without permanently
+poisoning a lazy instance or leaving waiters deadlocked.
 
 ## Alternatives
 
-Permanent failure caching and a recursion stack as the sole mechanism are insufficient for this contract. No cell algorithm is selected.
+Permanent failure caching and a recursion stack as the sole mechanism are
+insufficient for this contract. No cell algorithm is selected.
 
 ## Consequences
 
-One successful instance per application; the synchronization protocol and waiter outcomes remain experimental.
+One successful instance per application; the synchronization protocol and waiter
+outcomes remain experimental.
 
 ## References
 
@@ -31,4 +37,5 @@ One successful instance per application; the synchronization protocol and waiter
 
 ## Evidence
 
-- Implementation evidence: pending; see [POC-02: DI and concurrency](../specifications/open-evidence.md#poc-02).
+- Implementation evidence: pending; see
+  [POC-02: DI and concurrency](../specifications/open-evidence.md#poc-02).

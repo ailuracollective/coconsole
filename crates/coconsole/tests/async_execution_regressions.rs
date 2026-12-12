@@ -1,28 +1,22 @@
 //! Async cancellation and sync-path rejection.
-use coconsole::{
-    __internal::{SyncOutcome, execute_nested, execute_nested_async},
-    Commands, Services, command,
-};
-use coconsole_test_support::complete;
+use crate::common::{SyncOutcome, execute_nested, execute_nested_async};
+use coconsole::{Commands, Services, command};
+use coconsole_test_support::{complete, poll};
 
 use std::{
-    future::Future,
-    pin::Pin,
     sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
     },
-    task::{Context, Poll, Waker},
+    task::Poll,
 };
 
-fn poll<F: Future>(f: &mut Pin<Box<F>>) -> Poll<F::Output> {
-    f.as_mut().poll(&mut Context::from_waker(Waker::noop()))
-}
+mod common;
 fn run_string(
     commands: &coconsole::CommandSet,
     registry: Option<&coconsole::FrozenServices>,
     args: &[&str],
-) -> Result<String, coconsole::__internal::CommandError> {
+) -> Result<String, crate::common::CommandError> {
     let outcome = execute_nested("tool", commands, &[], registry, None, None, args)?;
     let SyncOutcome::Returned(value) = outcome else {
         panic!("expected returned value")
@@ -37,39 +31,12 @@ fn drop_execution_releases_gated_singleton_lease() {
         use std::{
             future::Future,
             pin::Pin,
-            sync::{
-                Mutex,
-                atomic::{AtomicUsize, Ordering},
-            },
-            task::{Poll, Waker},
+            sync::atomic::{AtomicUsize, Ordering},
         };
         pub static BUILDS: AtomicUsize = AtomicUsize::new(0);
-        pub struct Gate {
-            open: Mutex<bool>,
-            waker: Mutex<Option<Waker>>,
-        }
-        impl Gate {
-            pub fn wait(&self) -> impl Future<Output = ()> + '_ {
-                std::future::poll_fn(|cx| {
-                    if *self.open.lock().unwrap() {
-                        Poll::Ready(())
-                    } else {
-                        *self.waker.lock().unwrap() = Some(cx.waker().clone());
-                        Poll::Pending
-                    }
-                })
-            }
-            pub fn open(&self) {
-                *self.open.lock().unwrap() = true;
-                if let Some(w) = self.waker.lock().unwrap().take() {
-                    w.wake();
-                }
-            }
-        }
-        pub static GATE: Gate = Gate {
-            open: Mutex::new(false),
-            waker: Mutex::new(None),
-        };
+        pub use coconsole_test_support::AsyncGate as Gate;
+
+        pub static GATE: Gate = Gate::new();
         pub struct Shared(pub u32);
         #[singleton]
         pub async fn shared() -> Shared {

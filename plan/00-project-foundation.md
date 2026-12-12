@@ -11,7 +11,9 @@ Prepare repository governance and technical foundations.
 
 None; references/ is the design input.
 
-See [approved decisions](../references/decisions.md) and [master plan](README.md). Dependency notes are planning guidance, not existing GitHub issue links.
+See [approved decisions](../references/decisions.md) and
+[master plan](README.md). Dependency notes are planning guidance, not existing
+GitHub issue links.
 
 ## Substages
 
@@ -45,7 +47,7 @@ merged delivery for each substage.
 | 00.05 | #4 | implemented | Workspace dependency boundaries specified (#15); enforced by [check_architecture.py](../scripts/check_architecture.py) |
 | 00.06 | #5 | implemented | MIT OR Apache-2.0 dual license applied (#16) |
 | 00.07 | #6 | implemented | Pinned stable Rust toolchain (#17) |
-| 00.08 | #8 | implemented | Rust quality baseline enforced (#19) |
+| 00.08 | #8 | implemented | Rust quality baseline enforced (#19); test-organization standard in [docs/quality.md](../docs/quality.md) with compliance checker `scripts/check_test_organization.py` (Layer A, continuous) |
 | 00.09 | #9 | implemented | Cross-platform Rust CI established (#20) |
 | 00.10 | #10 | implemented | Agent instructions completed (#21) |
 | 00.11 | #11 | implemented | Foundation milestones and issue dependencies established (#22) |
@@ -54,4 +56,6 @@ merged delivery for each substage.
 
 Repository ready for implementation without agents inventing conventions.
 
-All relevant tests, documentation, dependency checks, portability and performance evidence must accompany the work. See [work management](work-management.md).
+All relevant tests, documentation, dependency checks, portability and
+performance evidence must accompany the work. See
+[work management](work-management.md).

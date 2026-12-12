@@ -13,8 +13,8 @@ Serialize, and the no-JSON build needs no serde stack. Unit/status no-payload,
 specific error keys, and the case vocabulary are experiments only.
 
 - Quiet machine stderr stays a single structured error, but loses diagnostics.
-- Typed JSON-line stderr retains diagnostics even when messages contain newlines;
-  callers need a frame parser and an agreed versioned protocol.
+- Typed JSON-line stderr retains diagnostics even when messages contain
+  newlines; callers need a frame parser and an agreed versioned protocol.
 - Text-plus-JSON mixed stderr (negative control) makes whole-stream JSON parsing
   fail. Success remains direct JSON data on stdout, not a wrapper.
 

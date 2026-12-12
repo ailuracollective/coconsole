@@ -1,6 +1,7 @@
 """Verify Coconsole's declared crate boundaries and resolved feature paths."""
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -17,7 +18,9 @@ ALLOWED = {
     CORE: (set(), set()),
     CONTAINER: ({CORE}, {CORE, TEST_SUPPORT}),
     CONFIG: ({CORE}, {CORE}),
-    MACROS: (set(), set()),
+    # Dev-only facade edge for the trybuild UI tests (tests/ui.rs);
+    # normal macros -> facade stays forbidden.
+    MACROS: (set(), {FACADE}),
     FACADE: ({CORE, CONTAINER, CONFIG, MACROS}, {CORE, CONTAINER, CONFIG, MACROS, TEST_SUPPORT}),
     TESTING: ({FACADE, CORE}, {FACADE, CORE}),
     TEST_SUPPORT: (set(), set()),
@@ -45,7 +48,10 @@ def declarations(packages):
             target = dep["name"]  # Underlying package, even if renamed.
             kind = dep["kind"] or "normal"
             allowed = {"normal": normal, "dev": dev}.get(kind, set())
-            if target in ALLOWED and target not in allowed:
+            # Non-optional edges are judged by cargo-strata (strata.toml,
+            # verified on 0.5.2); the checker retains optional edges,
+            # which strata's resolved graph does not judge.
+            if dep["optional"] and target in ALLOWED and target not in allowed:
                 errors.append(f"Forbidden {kind} edge: {name} -> {target}")
             if name == CORE and target in CORE_FORBIDDEN:
                 errors.append(f"Forbidden core dependency: {target}")
@@ -72,6 +78,78 @@ def declarations(packages):
                 errors.append("Facade signal bridge must be gated behind the optional dep:ctrlc feature")
         if name == MACROS and not any("proc-macro" in t["kind"] for t in package["targets"]):
             errors.append("Macro target must be a host proc macro")
+    return errors
+
+
+CORE_CONTRACT_IMPORT = re.compile(
+    r"^\s*(?:pub(?:\([^)]*\))?\s+)?use\s+coconsole_core::", re.MULTILINE
+)
+CORE_CONTRACT_ALLOWED = {"lib.rs", "core_contracts.rs"}
+
+
+def core_contract_import_errors(src_root):
+    """Facade internals reach core contracts only through core_contracts.
+
+    `lib.rs` keeps the public re-exports and the hidden generated-code ABI;
+    every other facade module must import via `crate::core_contracts`.
+    """
+    errors = []
+    for path in sorted(src_root.rglob("*.rs")):
+        rel = path.relative_to(src_root)
+        if rel.name in CORE_CONTRACT_ALLOWED and len(rel.parts) == 1:
+            continue
+        if CORE_CONTRACT_IMPORT.search(path.read_text()):
+            errors.append(
+                f"Facade module {rel} imports coconsole_core directly; "
+                "use crate::core_contracts instead"
+            )
+    return errors
+
+
+QA_ONLY_DEPENDENCIES = {"petgraph", "tokio-util", "loom", "proptest", "trybuild"}
+
+
+def fitness_errors(root, packages):
+    """Residual fitness checks not owned by cargo-strata.
+
+    Strata (strata.toml) owns the text forbids (Box::leak, module
+    direction scans, sync_only call sites) and the workspace edge
+    matrix. The checker retains the QA-only ban for normal and build
+    edges: strata's allow lists judge workspace crates, and its
+    layer deny_normal matches member edges only, so external QA
+    crates (petgraph, proptest as a normal dep, ...) need this scan.
+    Dev edges remain the sanctioned place for QA crates. See
+    references/qa-toolchain.md.
+    """
+    errors = []
+    for package in packages:
+        for dep in package["dependencies"]:
+            if (dep["kind"] or "normal") != "dev" and dep["name"] in QA_ONLY_DEPENDENCIES:
+                errors.append(
+                    f"QA-only crate {dep['name']} must not be a normal/build "
+                    f"dependency of {package['name']} (dev-dependencies only)"
+                )
+    # No unwrap() in production code (expect() with an established
+    # invariant is the sanctioned alternative; see the coding
+    # standard). Clippy's unwrap_used cannot express this split
+    # cleanly because integration-test helpers sit outside #[test]
+    # functions, so the checker scans production heads directly,
+    # skipping doc-comment lines (examples may unwrap) and stopping
+    # at the first #[cfg(test)] module (the workspace convention).
+    for path in sorted((root / "crates").glob("*/src/**/*.rs")):
+        if path.name == "tests.rs" or "tests" in path.parts:
+            continue
+        for line in path.read_text().splitlines():
+            if line.lstrip().startswith("#[cfg(test)]"):
+                break
+            if line.lstrip().startswith("//"):
+                continue
+            if ".unwrap()" in line:
+                errors.append(
+                    f"Production source {path.relative_to(root)} uses unwrap(); "
+                    "propagate the error or use expect() with an established invariant"
+                )
+                break
     return errors
 
 
@@ -117,6 +195,9 @@ def resolved(core, minimal, default, tokio, multithread, signals, json):
 def main():
     packages = json.loads(cargo("metadata", "--locked", "--no-deps", "--format-version", "1"))["packages"]
     errors = declarations(packages)
+    root = Path(__file__).resolve().parents[1]
+    errors.extend(core_contract_import_errors(root / "crates" / FACADE / "src"))
+    errors.extend(fitness_errors(root, packages))
     if not errors:
         errors.extend(resolved(
             tree(CORE, ["--all-features"]),
@@ -130,7 +211,7 @@ def main():
     if errors:
         print("\n".join(errors), file=sys.stderr)
         return 1
-    print("Declared crate boundaries and core/minimal/default/tokio/tokio-multithread/signals/json dependency paths passed.")
+    print("Declared crate boundaries, facade core-contract imports, core/minimal/default/tokio/tokio-multithread/signals/json dependency paths, and architecture fitness functions passed.")
     return 0
 
 

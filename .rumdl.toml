@@ -1,3 +1,14 @@
 [global]
 
 exclude = ["./.github", "./.ailura", "./.agents/skills"]
+
+# MD013 enforced at 80 columns. Prose wraps via reflow
+# (`rumdl fmt`); code blocks keep their authored lines because
+# wrapping shell/diagram sources would change their meaning,
+# and lines whose only overflow is an unbreakable inline code
+# span (long commands) are likewise left as authored.
+[MD013]
+line-length = 80
+reflow = true
+code-blocks = false
+code-spans = false

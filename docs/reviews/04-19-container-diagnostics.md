@@ -19,7 +19,7 @@ rustc 1.100.1 (20ddd0171 2026-11-25), pinned workspace toolchain.
 | Sync-to-async chains render the attributable path | `sync_to_async_chain_renders_the_attributable_path` | Pinned |
 | Documented examples compile | `cargo test --doc --workspace --locked` (9 passed) | Passed |
 | Minimal-feature result recorded | `cargo check -p coconsole --no-default-features --locked` | Passed; `coconsole-container` declares no features or dependencies |
-| Comparable DI cost measurement recorded | `crates/coconsole-container/examples/resolution_cost.rs`, output below | Recorded with limitations |
+| Comparable DI cost measurement recorded | `examples/resolution_cost.rs` (restored after cleanup; output below is the earlier recording) | Recorded with limitations |
 
 ## Verification commands observed
 
@@ -27,7 +27,8 @@ rustc 1.100.1 (20ddd0171 2026-11-25), pinned workspace toolchain.
 - `cargo clippy --workspace --all-targets --locked -- -D warnings` — passed.
 - `cargo check --workspace --locked` — passed.
 - `cargo check -p coconsole --no-default-features --locked` — passed.
-- `cargo test -p coconsole-container --locked --test resolution_diagnostics` — 10 passed.
+- `cargo test -p coconsole-container --locked --test resolution_diagnostics` —
+  10 passed.
 - `cargo test --workspace --locked` — 223 passed, 0 failed (aggregated).
 - `cargo test --doc --workspace --locked` — 9 passed, 0 failed.
 - `python3 -m unittest discover -s scripts -p "test_*.py"` — 5 tests, OK.
@@ -36,7 +37,8 @@ rustc 1.100.1 (20ddd0171 2026-11-25), pinned workspace toolchain.
 
 ## DI cost measurement (release, same process)
 
-Command: `cargo run --release -p coconsole-container --locked --example resolution_cost`
+Command:
+`cargo run --release -p coconsole-container --locked --example resolution_cost`
 
 ```text
 register_freeze_validate_chain_128: 1189477 ns/op over 200 iterations

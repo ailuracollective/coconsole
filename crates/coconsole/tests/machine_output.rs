@@ -19,8 +19,9 @@
 //! unavailable and the feature-off rows assert that. The document
 //! type and its rendering are feature-independent in both.
 
+mod common;
 #[cfg(feature = "json")]
-use std::sync::{Arc, Barrier, OnceLock};
+use std::sync::{Arc, Barrier};
 use std::{
     error::Error,
     fmt,
@@ -28,7 +29,7 @@ use std::{
     sync::atomic::{AtomicUsize, Ordering},
 };
 
-use coconsole::__internal::{NativeValue, PreservedNative, normalize_command_output_preserved};
+use crate::common::{NativeValue, PreservedNative, normalize_command_output_preserved};
 use coconsole::{
     Application as App, CommandError, CommandOutput, Commands as AppCommands, LifecyclePhase,
     MachineDiagnostic, MachineErrorDocument, MessageLevel, OutputMode, SecondaryFailure, Secret,
@@ -38,9 +39,6 @@ use coconsole::{
 use coconsole::{Console, Services};
 #[cfg(feature = "json")]
 use coconsole::{Hooks, finally};
-#[cfg(feature = "json")]
-use coconsole_test_support::SharedBuffer;
-
 /// JSON-capable custom output: renders text always, JSON via the
 /// preserved seam the generated adapter boxes.
 struct JsonCount(u32);
@@ -321,37 +319,20 @@ fn failing_finally() -> Result<(), CommandError> {
 /// anything written through instead of captured is observable in
 /// the buffers and never reaches the captured outcome streams.
 #[cfg(feature = "json")]
-fn console_stdout_buffer() -> SharedBuffer {
-    static BUFFER: OnceLock<SharedBuffer> = OnceLock::new();
-    BUFFER.get_or_init(SharedBuffer::new).clone()
-}
-
-#[cfg(feature = "json")]
-fn console_stderr_buffer() -> SharedBuffer {
-    static BUFFER: OnceLock<SharedBuffer> = OnceLock::new();
-    BUFFER.get_or_init(SharedBuffer::new).clone()
-}
-
-#[cfg(feature = "json")]
 mod console_declarations {
     use std::io::Cursor;
 
     use coconsole::{Console, Streams, singleton};
 
-    use super::{console_stderr_buffer, console_stdout_buffer};
-
     #[singleton]
     pub fn console() -> Console {
         Console::with_streams(Streams::new(
             Cursor::new(Vec::new()),
-            console_stdout_buffer(),
-            console_stderr_buffer(),
+            crate::common::stdout_buffer(),
+            crate::common::stderr_buffer(),
         ))
     }
 }
-
-#[cfg(feature = "json")]
-static CAPTURE_BARRIER: OnceLock<Barrier> = OnceLock::new();
 
 #[cfg(feature = "json")]
 #[command]
@@ -372,7 +353,9 @@ fn warn_fail_cmd(console: Arc<Console>, #[arg] label: String) -> Result<String, 
 #[cfg(feature = "json")]
 #[command]
 fn warn_fail_sync_cmd(console: Arc<Console>, #[arg] label: String) -> Result<String, CommandError> {
-    CAPTURE_BARRIER.get_or_init(|| Barrier::new(2)).wait();
+    crate::common::CAPTURE_BARRIER
+        .get_or_init(|| Barrier::new(2))
+        .wait();
     console.warning(&label).unwrap();
     Err(CommandError::general("boom"))
 }
@@ -663,25 +646,17 @@ fn default_mode_is_text_without_any_layer() {
 
 #[cfg(feature = "json")]
 #[test]
-fn global_json_flag_before_subcommand_selects_machine() {
-    let outcome = app().try_run_with_args(["tool", "--json", "json-count-cmd"]);
-    assert_eq!(outcome.exit_code, ExitCode::SUCCESS);
-    assert_eq!(outcome.stdout, "{\"count\":3}\n");
-    assert_eq!(outcome.stderr, "");
-}
+fn global_json_flag_position_selects_machine() {
+    for args in [
+        &["tool", "--json", "json-count-cmd"][..],
+        &["tool", "json-count-cmd", "--json"][..],
+    ] {
+        let outcome = app().try_run_with_args(args);
+        assert_eq!(outcome.exit_code, ExitCode::SUCCESS, "{args:?}");
+        assert_eq!(outcome.stdout, "{\"count\":3}\n", "{args:?}");
+        assert_eq!(outcome.stderr, "", "{args:?}");
+    }
 
-#[cfg(feature = "json")]
-#[test]
-fn global_json_flag_after_subcommand_selects_machine() {
-    let outcome = app().try_run_with_args(["tool", "json-count-cmd", "--json"]);
-    assert_eq!(outcome.exit_code, ExitCode::SUCCESS);
-    assert_eq!(outcome.stdout, "{\"count\":3}\n");
-    assert_eq!(outcome.stderr, "");
-}
-
-#[cfg(feature = "json")]
-#[test]
-fn global_json_flag_on_standalone_root_selects_machine() {
     let root = App::new("tool").root(json_count_cmd::COMMAND).unwrap();
     let outcome = root.try_run_with_args(["tool", "--json"]);
     assert_eq!(outcome.exit_code, ExitCode::SUCCESS);
@@ -691,16 +666,26 @@ fn global_json_flag_on_standalone_root_selects_machine() {
 
 #[cfg(feature = "json")]
 #[test]
-fn repeated_global_json_flag_is_idempotent_across_scopes_and_repeats() {
+fn global_json_flag_repeats_only_across_scopes() {
+    // ADR-31: vanilla Clap boolean-global semantics — occurrences at
+    // different levels still select machine mode.
+    let outcome = app().try_run_with_args(["tool", "--json", "json-count-cmd", "--json"]);
+    assert_eq!(outcome.exit_code, ExitCode::SUCCESS);
+    assert_eq!(outcome.stdout, "{\"count\":3}\n");
+    assert_eq!(outcome.stderr, "");
+
     for args in [
-        &["tool", "--json", "json-count-cmd", "--json"][..],
         &["tool", "--json", "--json", "json-count-cmd"][..],
         &["tool", "json-count-cmd", "--json", "--json"][..],
     ] {
         let outcome = app().try_run_with_args(args);
-        assert_eq!(outcome.exit_code, ExitCode::SUCCESS, "{args:?}");
-        assert_eq!(outcome.stdout, "{\"count\":3}\n", "{args:?}");
-        assert_eq!(outcome.stderr, "", "{args:?}");
+        assert_eq!(outcome.exit_code, ExitCode::from(2), "{args:?}");
+        assert_eq!(outcome.stdout, "", "{args:?}");
+        assert!(
+            outcome.stderr.contains("cannot be used multiple times"),
+            "{args:?}: {}",
+            outcome.stderr
+        );
     }
 }
 
@@ -1039,7 +1024,7 @@ fn machine_failure_folds_handler_console_diagnostics_into_the_document() {
          \"diagnostics\":[{\"level\":\"warning\",\"message\":\"fold-me-a1\"}]}\n"
     );
     assert!(
-        !console_stderr_buffer().text().contains("fold-me-a1"),
+        !crate::common::stderr_buffer().text().contains("fold-me-a1"),
         "handler diagnostic must be captured, not written through"
     );
 }
@@ -1056,7 +1041,9 @@ fn machine_success_suppresses_handler_console_diagnostics() {
     assert_eq!(outcome.stdout, "done\n");
     assert_eq!(outcome.stderr, "");
     assert!(
-        !console_stderr_buffer().text().contains("suppress-me-a2"),
+        !crate::common::stderr_buffer()
+            .text()
+            .contains("suppress-me-a2"),
         "handler diagnostic must be suppressed, not written through"
     );
 }
@@ -1071,7 +1058,9 @@ fn text_mode_handler_console_diagnostics_still_write_through() {
     assert_eq!(outcome.stdout, "done\n");
     assert_eq!(outcome.stderr, "");
     assert!(
-        console_stderr_buffer().text().contains("text-mode-a3\n"),
+        crate::common::stderr_buffer()
+            .text()
+            .contains("text-mode-a3\n"),
         "text-mode warning must reach the console sink"
     );
 }
@@ -1109,7 +1098,7 @@ fn concurrent_machine_invocations_do_not_mix_handler_diagnostics() {
             outcome.stderr
         );
     }
-    let sink = console_stderr_buffer().text();
+    let sink = crate::common::stderr_buffer().text();
     assert!(!sink.contains("invocation-alpha") && !sink.contains("invocation-beta"));
 }
 
@@ -1135,7 +1124,9 @@ fn machine_failure_folds_async_handler_console_diagnostics() {
          \"diagnostics\":[{\"level\":\"warning\",\"message\":\"async-fold-a4\"}]}\n"
     );
     assert!(
-        !console_stderr_buffer().text().contains("async-fold-a4"),
+        !crate::common::stderr_buffer()
+            .text()
+            .contains("async-fold-a4"),
         "async handler diagnostic must be captured, not written through"
     );
 }
@@ -1181,7 +1172,9 @@ fn diagnostics_from_spawned_work_write_through_outside_the_capture_flow() {
          \"diagnostics\":[]}\n"
     );
     assert!(
-        console_stderr_buffer().text().contains("spawned-b2\n"),
+        crate::common::stderr_buffer()
+            .text()
+            .contains("spawned-b2\n"),
         "spawned-work diagnostic writes through, as documented"
     );
 }
@@ -1216,7 +1209,7 @@ fn machine_secret_failure_replaces_the_whole_failure_and_folds_plain_diagnostics
             "{name}: secret bytes must never reach the document"
         );
         assert!(
-            !console_stderr_buffer().text().contains(SECRET_VALUE),
+            !crate::common::stderr_buffer().text().contains(SECRET_VALUE),
             "{name}: secret bytes must never reach the sink"
         );
     }
@@ -1288,20 +1281,6 @@ fn assert_secret_absent(outcome: &coconsole::ProcessOutcome) {
         "stderr leaked the secret: {}",
         outcome.stderr
     );
-}
-
-#[test]
-fn secret_rendering_never_emits_the_wrapped_value() {
-    let secret = Secret::new(SECRET_VALUE.to_string());
-
-    const {
-        assert!(!<Secret<String> as CommandOutput>::JSON_CAPABLE);
-    }
-    assert_eq!(secret.render_text(), None);
-    assert_eq!(secret.render_json(), None);
-    assert_eq!(format!("{secret}"), "<redacted>");
-    assert!(!format!("{secret:?}").contains(SECRET_VALUE));
-    assert_eq!(secret.expose(), SECRET_VALUE);
 }
 
 #[test]

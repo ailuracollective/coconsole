@@ -6,23 +6,30 @@ Accepted. See [Accepted baseline](README.md#accepted-baseline).
 
 ## Context
 
-Persistent edits must survive concurrent access without rewriting invalid files or leaking environment-only data.
+Persistent edits must survive concurrent access without rewriting invalid files
+or leaking environment-only data.
 
 ## Decision
 
-Cross-process locking and atomic writes where possible. Preserve comments, format and unknown fields. Invalid file: error, no mutation. Redact secrets; external secret storage optional. Never accidentally persist environment-derived values.
+Cross-process locking and atomic writes where possible. Preserve comments,
+format and unknown fields. Invalid file: error, no mutation. Redact secrets;
+external secret storage optional. Never accidentally persist environment-derived
+values.
 
 ## Rationale
 
-Locking the transaction and preserving the source document protect user data better than serializing the effective merged value.
+Locking the transaction and preserving the source document protect user data
+better than serializing the effective merged value.
 
 ## Alternatives
 
-Whole-config rewrite and invalid-file replacement are rejected. External secret storage is optional.
+Whole-config rewrite and invalid-file replacement are rejected. External secret
+storage is optional.
 
 ## Consequences
 
-Validate cross-platform replacement, locks, error recovery and redaction without assuming identical filesystem semantics.
+Validate cross-platform replacement, locks, error recovery and redaction without
+assuming identical filesystem semantics.
 
 ## References
 
@@ -31,4 +38,6 @@ Validate cross-platform replacement, locks, error recovery and redaction without
 
 ## Evidence
 
-- Implementation evidence: pending; see [POC-08: persistent storage](../specifications/open-evidence.md#poc-08); [POC-11: features and portability](../specifications/open-evidence.md#poc-11).
+- Implementation evidence: pending; see
+  [POC-08: persistent storage](../specifications/open-evidence.md#poc-08);
+  [POC-11: features and portability](../specifications/open-evidence.md#poc-11).

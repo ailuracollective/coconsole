@@ -1,39 +1,31 @@
-//! Structured machine error document (#22 / 06.12, decision package P3).
+//! Structured machine error document.
 //!
 //! The facade owns the document type and its mapping from core
-//! `CommandError` (D21): `coconsole-core` stays serialization-free and
-//! this module builds the whole document from the core contracts. The
-//! framing, schema, and governance recorded here are the P3 decision
-//! (maintainer, via the stage coordinator, 2026-12-11), filed as the
-//! ADR-28 proposal in `docs/decisions/` and restated in SPEC-17: in
+//! `CommandError`: `coconsole-core` stays serialization-free and
+//! this module builds the whole document from the core contracts. In
 //! machine mode a failure emits exactly one versioned JSON document as
 //! the whole stderr payload, diagnostics and secondary failures fold
-//! into it (D5), and the `version` field is a semver string (D20).
+//! into it, and the `version` field is a semver string.
 //!
 //! Mode *activation* (how an invocation resolves to machine rendering)
-//! is owned by #20; this module only defines the document, the mapping,
-//! and the payload rendering the single output pipeline emits.
+//! lives with the pipeline; this module only defines the document, the
+//! mapping, and the payload rendering.
 //!
-//! The facade serializer from #49 (`serialize_json`, serde-backed) was
-//! evaluated for this document during the ordered #47 -> #49 -> #48
-//! integration and deliberately not adopted: it exists only under the
-//! `json` feature (without serde's `derive` feature), while this
-//! document must render byte-identically in both feature
-//! configurations — the `machine_output` gate runs with and without
-//! `json`. Adopting it would force a dual serializer path or
-//! feature-gating this public type, so the deterministic
-//! feature-independent serializer below stays, pinned by exact-string
-//! tests in both configurations.
+//! Rendering is hand-written and feature-independent, so the document
+//! is byte-identical with and without the `json` feature, pinned by
+//! exact-string tests in both configurations.
 
+use std::borrow::Cow;
 use std::error::Error;
 
-use coconsole_core::{
+use crate::core_contracts::{
     error::{CommandError, CommandErrorKind},
-    lifecycle::{LifecyclePhase, SecondaryFailure},
+    lifecycle::LifecyclePhase,
+    outcome::SecondaryFailure,
 };
 
 use crate::console::MessageLevel;
-use crate::text_output::phase_label;
+use crate::output::{phase_label, strip_ansi};
 
 /// Failure category spelled from the existing core values.
 ///
@@ -159,7 +151,7 @@ impl MachineSecondaryFailure {
 }
 
 /// One folded diagnostic: an auxiliary message carried into the
-/// document instead of mixing into the machine stream (D5).
+/// document instead of mixing into the machine stream.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct MachineDiagnostic {
     level: MessageLevel,
@@ -193,14 +185,14 @@ impl MachineDiagnostic {
 /// use coconsole::{CommandError, MachineErrorDocument};
 ///
 /// let document =
-///     MachineErrorDocument::new(Some(&CommandError::general("boom")), &[], &[]);
+/// MachineErrorDocument::new(Some(&CommandError::general("boom")), &[], &[]);
 ///
 /// assert_eq!(document.version(), "1.0.0");
 /// assert_eq!(
-///     document.render_json(),
-///     "{\"version\":\"1.0.0\",\"error\":{\"kind\":\"general_failure\",\
-///      \"message\":\"boom\",\"exit_code\":1},\
-///      \"secondary_failures\":[],\"diagnostics\":[]}"
+/// document.render_json(),
+/// "{\"version\":\"1.0.0\",\"error\":{\"kind\":\"general_failure\",\
+/// \"message\":\"boom\",\"exit_code\":1},\
+/// \"secondary_failures\":[],\"diagnostics\":[]}"
 /// );
 /// ```
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -211,7 +203,7 @@ pub struct MachineErrorDocument {
 }
 
 impl MachineErrorDocument {
-    /// The initial schema version, a semver string (D20).
+    /// The initial schema version, a semver string.
     ///
     /// Governance (P3): a major bump removes, renames, or retypes a
     /// field; a minor bump adds optional fields; a patch changes no
@@ -225,7 +217,7 @@ impl MachineErrorDocument {
     ///
     /// Pass `None` as the primary when no primary failure exists but
     /// secondaries do: the document then carries `"error":null` and
-    /// the first secondary fixes the exit status (SPEC-15, #209).
+    /// the first secondary fixes the exit status.
     pub fn new(
         primary: Option<&CommandError>,
         secondary: &[SecondaryFailure],
@@ -306,6 +298,78 @@ impl MachineErrorDocument {
         out.push_str("]}");
         out
     }
+}
+
+/// Borrowed rendering of the machine error document for the output
+/// pipeline: byte-identical to building a [`MachineErrorDocument`]
+/// and calling `render_json`, without cloning every message into
+/// owned entries first. When `sanitize` is set, secondary messages
+/// are stripped of ANSI styling through a borrowed
+/// [`Cow`] — no rebuilt failure list, and no copy at all when a
+/// message carries no styling. The primary message arrives already
+/// sanitized by normalization, so it is rendered as-is.
+pub(crate) fn render_error_document_borrowed(
+    primary: Option<&CommandError>,
+    secondary: &[SecondaryFailure],
+    diagnostics: &[MachineDiagnostic],
+    sanitize: bool,
+) -> String {
+    let mut out = String::new();
+    out.push_str("{\"version\":");
+    push_json_string(&mut out, MachineErrorDocument::VERSION);
+    out.push_str(",\"error\":");
+    match primary {
+        Some(error) => push_borrowed_error(&mut out, error),
+        None => out.push_str("null"),
+    }
+    out.push_str(",\"secondary_failures\":[");
+    for (index, failure) in secondary.iter().enumerate() {
+        if index > 0 {
+            out.push(',');
+        }
+        let error = failure.error();
+        out.push_str("{\"phase\":");
+        push_json_string(&mut out, phase_label(failure.phase()));
+        out.push_str(",\"kind\":");
+        push_json_string(&mut out, MachineErrorKind::from_core(error.kind()).as_str());
+        out.push_str(",\"message\":");
+        let message: Cow<'_, str> = if sanitize {
+            strip_ansi(error.message())
+        } else {
+            Cow::Borrowed(error.message())
+        };
+        push_json_string(&mut out, &message);
+        out.push_str(",\"exit_code\":");
+        out.push_str(&error.exit_code().to_string());
+        out.push('}');
+    }
+    out.push_str("],\"diagnostics\":[");
+    for (index, diagnostic) in diagnostics.iter().enumerate() {
+        if index > 0 {
+            out.push(',');
+        }
+        out.push_str("{\"level\":");
+        push_json_string(&mut out, level_label(diagnostic.level));
+        out.push_str(",\"message\":");
+        push_json_string(&mut out, &diagnostic.message);
+        out.push('}');
+    }
+    out.push_str("]}");
+    out
+}
+
+fn push_borrowed_error(out: &mut String, error: &CommandError) {
+    out.push_str("{\"kind\":");
+    push_json_string(out, MachineErrorKind::from_core(error.kind()).as_str());
+    out.push_str(",\"message\":");
+    push_json_string(out, error.message());
+    out.push_str(",\"exit_code\":");
+    out.push_str(&error.exit_code().to_string());
+    if let Some(source) = error.source() {
+        out.push_str(",\"source\":");
+        push_json_string(out, &source.to_string());
+    }
+    out.push('}');
 }
 
 fn push_error(out: &mut String, error: &MachineError) {

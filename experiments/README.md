@@ -50,8 +50,9 @@ at minimum:
 4. What remains unverified or out of scope, stated explicitly.
 5. Implication and decision state: the ADR, specification or plan
    section that owns the follow-up, or an explicit "no decision" note.
-6. A line for the [open-evidence register](../docs/specifications/open-evidence.md)
-   entry it feeds (create one if none exists).
+6. A line for the
+   [open-evidence register](../docs/specifications/open-evidence.md) entry it
+   feeds (create one if none exists).
 
 Keep prototype locks, dependencies and entry points inside the
 experiment directory. Do not copy them into the production workspace,

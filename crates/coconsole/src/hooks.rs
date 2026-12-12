@@ -12,14 +12,14 @@
 //! exists; finally hooks run in reverse registration order on
 //! every initiated lifecycle path.
 
-use core::fmt;
 use std::future::Future;
 use std::pin::Pin;
 
+use crate::core_contracts::command::ExecutionMode;
+use crate::core_contracts::error::CommandError;
+use crate::core_contracts::lifecycle::{CancellationToken, HookKind, HookMetadata};
 use coconsole_container::FrozenServices;
-use coconsole_core::command::ExecutionMode;
-use coconsole_core::error::CommandError;
-use coconsole_core::lifecycle::{CancellationToken, HookKind, HookMetadata};
+use thiserror::Error;
 
 /// Generated callback for a synchronous lifecycle hook.
 ///
@@ -250,7 +250,11 @@ impl HookSet {
     /// both the synchronous and asynchronous entry points. Asynchronous
     /// after/finally hooks would never run on the sync path anyway;
     /// asynchronous before hooks are dropped here instead of rejected
-    /// at dispatch.
+    /// at dispatch. The generated sync builder does not use this
+    /// conversion: async hooks reach sync dispatch, where before hooks
+    /// are rejected by name and secondary hooks are skipped by the
+    /// runner contract.
+    #[doc(hidden)]
     pub fn sync_only(self) -> Self {
         // The semantic for dropped asynchronous before hooks is decided in the DX4 issue.
         HookSet {
@@ -264,9 +268,10 @@ impl HookSet {
 }
 
 /// Invalid hook registrations prevented the hook set from being published.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Error, PartialEq, Eq)]
 pub enum HookRegistrationError {
     /// Two declarations claimed the same hook kind and declared name.
+    #[error("duplicate lifecycle hook registration: {kind} hook '{name}' is already registered")]
     DuplicateRegistration {
         /// The disputed lifecycle kind.
         kind: HookKind,
@@ -274,25 +279,3 @@ pub enum HookRegistrationError {
         name: &'static str,
     },
 }
-
-fn kind_name(kind: HookKind) -> &'static str {
-    match kind {
-        HookKind::Before => "before",
-        HookKind::After => "after",
-        HookKind::Finally => "finally",
-    }
-}
-
-impl fmt::Display for HookRegistrationError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::DuplicateRegistration { kind, name } => write!(
-                f,
-                "duplicate lifecycle hook registration: {} hook '{name}' is already registered",
-                kind_name(*kind),
-            ),
-        }
-    }
-}
-
-impl std::error::Error for HookRegistrationError {}

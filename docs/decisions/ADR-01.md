@@ -6,23 +6,30 @@ Accepted. See [Accepted baseline](README.md#accepted-baseline).
 
 ## Context
 
-The framework needs a single public component model that humans and agents can use consistently.
+The framework needs a single public component model that humans and agents can
+use consistently.
 
 ## Decision
 
-Public component declaration/composition is 100% declarative. No parallel manual API or manual factory registration. Ordinary Rust business logic, consumer methods and extension traits remain valid. Macro-generated code may use public-but-hidden technical contracts.
+Public component declaration/composition is 100% declarative. No parallel manual
+API or manual factory registration. Ordinary Rust business logic, consumer
+methods and extension traits remain valid. Macro-generated code may use
+public-but-hidden technical contracts.
 
 ## Rationale
 
-One model keeps declaration, composition, and generated validation aligned without constraining ordinary Rust code.
+One model keeps declaration, composition, and generated validation aligned
+without constraining ordinary Rust code.
 
 ## Alternatives
 
-A parallel manual component API/factory interface was superseded; making the framework a Laravel Rust dependency or fork was rejected.
+A parallel manual component API/factory interface was superseded; making the
+framework a Laravel Rust dependency or fork was rejected.
 
 ## Consequences
 
-Extensions use ordinary Rust methods or traits, not a second component protocol. Hidden generated-code interfaces are not a supported manual surface.
+Extensions use ordinary Rust methods or traits, not a second component protocol.
+Hidden generated-code interfaces are not a supported manual surface.
 
 ## References
 
@@ -31,4 +38,5 @@ Extensions use ordinary Rust methods or traits, not a second component protocol.
 
 ## Evidence
 
-- Implementation evidence: pending; see [POC-01: descriptors and parser](../specifications/open-evidence.md#poc-01).
+- Implementation evidence: pending; see
+  [POC-01: descriptors and parser](../specifications/open-evidence.md#poc-01).

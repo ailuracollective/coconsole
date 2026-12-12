@@ -108,6 +108,20 @@ fn main() {
         let _ = black_box(registry.validate());
     });
 
+    // Repeated sync-handler validation against one frozen chain: the
+    // projected graph and its index are reused across calls, so only
+    // the walk itself is measured.
+    let chain = chain_registry(128);
+    assert!(
+        chain
+            .validate_sync_handler("handler", &["node_127"])
+            .is_ok()
+    );
+    measure("validate_sync_handler_repeated_chain_128", 20_000, || {
+        let validation = black_box(chain.validate_sync_handler("handler", &["node_127"]));
+        validation.expect("chain is all sync");
+    });
+
     let mut services = Services::new();
     services
         .register(

@@ -1,4 +1,14 @@
+//! `CommandApplication` process entry points: run, run_async, and
+//! framework-owned Tokio execution for a composed command tree.
+
 use super::*;
+
+/// A validated hierarchical application, without a standalone root command.
+pub struct CommandApplication {
+    pub(super) application: Application,
+    pub(super) commands: CommandSet,
+    pub(super) parser_cache: crate::parser::ParserCache,
+}
 
 impl CommandApplication {
     /// Selects and runs one synchronous leaf from process arguments.
@@ -11,23 +21,14 @@ impl CommandApplication {
     }
 
     /// Runs one synchronous leaf with an explicit per-call output mode
-    /// (SPEC-16, #20); precedence and failure behavior match
+    ///; precedence and failure behavior match
     /// [`RootApplication::run_with_output_mode`].
     pub fn run_with_output_mode(self, mode: OutputMode) -> ExitCode {
         self.run_inner(Some(mode))
     }
 
-    fn run_inner(self, per_call_mode: Option<OutputMode>) -> ExitCode {
-        #[cfg(feature = "signals")]
-        if let Err(error) = begin_signal_bridge(self.application.signals_enabled) {
-            return write_process_result_full_with_rendering(
-                Err(error),
-                &[],
-                &[],
-                PipelineRendering::Text,
-            );
-        }
-        let (result, secondary, mode, diagnostics) = execute_application_full(
+    fn tree_exec(&self, per_call_mode: Option<OutputMode>) -> TreeExec<'_> {
+        TreeExec::application(
             self.application.identity.name(),
             &self.commands,
             self.commands.global_flags(),
@@ -35,11 +36,38 @@ impl CommandApplication {
             self.application.hooks.as_ref(),
             self.application.version.as_deref(),
             per_call_mode,
-            std::env::args_os(),
-        );
-        #[cfg(feature = "signals")]
-        end_signal_bridge(self.application.signals_enabled);
-        write_process_result_full_with_rendering(result, &secondary, &diagnostics, mode.into())
+            Some(&self.parser_cache),
+        )
+    }
+
+    fn execute_sync<I, T>(&self, per_call_mode: Option<OutputMode>, args: I) -> ExecOutcome
+    where
+        I: IntoIterator<Item = T>,
+        T: Into<std::ffi::OsString> + Clone,
+    {
+        self.tree_exec(per_call_mode).exec_sync(args)
+    }
+
+    async fn execute_async<I, T>(&self, per_call_mode: Option<OutputMode>, args: I) -> ExecOutcome
+    where
+        I: IntoIterator<Item = T>,
+        T: Into<std::ffi::OsString> + Clone,
+    {
+        self.tree_exec(per_call_mode).exec_async(args).await
+    }
+
+    #[cfg(feature = "tokio")]
+    fn execute_tokio<I, T>(&self, per_call_mode: Option<OutputMode>, args: I) -> ExecOutcome
+    where
+        I: IntoIterator<Item = T>,
+        T: Into<std::ffi::OsString> + Clone,
+    {
+        self.tree_exec(per_call_mode)
+            .exec_tokio(self.application.tokio_flavor, args)
+    }
+    fn run_inner(self, per_call_mode: Option<OutputMode>) -> ExitCode {
+        self.application
+            .drive(|| self.execute_sync(per_call_mode, std::env::args_os()))
     }
 
     /// Selects and runs one leaf from process arguments through the
@@ -56,37 +84,17 @@ impl CommandApplication {
     }
 
     /// Runs one leaf through the asynchronous path with an explicit
-    /// per-call output mode (SPEC-16, #20); precedence and failure
+    /// per-call output mode; precedence and failure
     /// behavior match [`RootApplication::run_async_with_output_mode`].
     pub async fn run_async_with_output_mode(self, mode: OutputMode) -> ExitCode {
         self.run_async_inner(Some(mode)).await
     }
 
     async fn run_async_inner(self, per_call_mode: Option<OutputMode>) -> ExitCode {
-        #[cfg(feature = "signals")]
-        if let Err(error) = begin_signal_bridge(self.application.signals_enabled) {
-            return write_process_result_full_with_rendering(
-                Err(error),
-                &[],
-                &[],
-                PipelineRendering::Text,
-            );
-        }
         let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
-        let (result, secondary, mode, diagnostics) = execute_application_async_full(
-            self.application.identity.name(),
-            &self.commands,
-            self.commands.global_flags(),
-            self.application.services.as_ref(),
-            self.application.hooks.as_ref(),
-            self.application.version.as_deref(),
-            per_call_mode,
-            args,
-        )
-        .await;
-        #[cfg(feature = "signals")]
-        end_signal_bridge(self.application.signals_enabled);
-        write_process_result_full_with_rendering(result, &secondary, &diagnostics, mode.into())
+        self.application
+            .drive_async(|| self.execute_async(per_call_mode, args))
+            .await
     }
 
     /// Selects and runs one leaf from process arguments on a framework-owned
@@ -108,7 +116,7 @@ impl CommandApplication {
     }
 
     /// Runs one leaf on a framework-owned Tokio runtime with an
-    /// explicit per-call output mode (SPEC-16, #20); precedence and
+    /// explicit per-call output mode; precedence and
     /// failure behavior match
     /// [`RootApplication::run_tokio_with_output_mode`].
     #[cfg(feature = "tokio")]
@@ -118,29 +126,8 @@ impl CommandApplication {
 
     #[cfg(feature = "tokio")]
     fn run_tokio_inner(self, per_call_mode: Option<OutputMode>) -> ExitCode {
-        #[cfg(feature = "signals")]
-        if let Err(error) = begin_signal_bridge(self.application.signals_enabled) {
-            return write_process_result_full_with_rendering(
-                Err(error),
-                &[],
-                &[],
-                PipelineRendering::Text,
-            );
-        }
-        let (result, secondary, mode, diagnostics) = execute_application_tokio_full(
-            self.application.identity.name(),
-            &self.commands,
-            self.commands.global_flags(),
-            self.application.services.as_ref(),
-            self.application.hooks.as_ref(),
-            self.application.version.as_deref(),
-            self.application.tokio_flavor,
-            per_call_mode,
-            std::env::args_os(),
-        );
-        #[cfg(feature = "signals")]
-        end_signal_bridge(self.application.signals_enabled);
-        write_process_result_full_with_rendering(result, &secondary, &diagnostics, mode.into())
+        self.application
+            .drive(|| self.execute_tokio(per_call_mode, std::env::args_os()))
     }
 
     /// Opts into the multithread Tokio flavor on an already-composed
@@ -159,7 +146,7 @@ impl CommandApplication {
     /// `tokio-multithread` feature.
     #[cfg(feature = "tokio-multithread")]
     pub fn tokio_multithread(&mut self) {
-        // Declarative multithread opt-in (#308).
+        // Declarative multithread opt-in.
         self.application.tokio_flavor = TokioFlavor::MultiThread;
     }
 
@@ -194,7 +181,7 @@ impl CommandApplication {
 
     /// Executes one leaf in-process with explicit arguments, captured
     /// framework output, and an explicit per-call output mode
-    /// (SPEC-16, #20); precedence and failure behavior match
+    ///; precedence and failure behavior match
     /// [`RootApplication::try_run_with_args_and_output_mode`].
     pub fn try_run_with_args_and_output_mode<I, T>(
         &self,
@@ -213,70 +200,23 @@ impl CommandApplication {
         I: IntoIterator<Item = T>,
         T: Into<std::ffi::OsString> + Clone,
     {
-        // Consumer-owned persistent applications (#214, SPEC-23).
-        #[cfg(feature = "signals")]
-        if let Err(outcome) = begin_captured_signal_bridge(self.application.signals_enabled) {
-            return outcome;
-        }
-        let mut stdout = Vec::new();
-        let mut stderr = Vec::new();
         #[cfg(feature = "tokio")]
         let use_tokio = matches!(self.application.tokio_flavor, TokioFlavor::MultiThread);
         #[cfg(not(feature = "tokio"))]
-        let use_tokio = false;
-        let exit_code = if use_tokio {
+        let _use_tokio = false;
+        self.application.drive_captured(|| {
             #[cfg(feature = "tokio")]
             {
-                let (result, secondary, mode, diagnostics) = execute_application_tokio_full(
-                    self.application.identity.name(),
-                    &self.commands,
-                    self.commands.global_flags(),
-                    self.application.services.as_ref(),
-                    self.application.hooks.as_ref(),
-                    self.application.version.as_deref(),
-                    self.application.tokio_flavor,
-                    per_call_mode,
-                    args,
-                );
-                crate::text_output::render_captured_with_rendering(
-                    result,
-                    &secondary,
-                    &diagnostics,
-                    mode.into(),
-                    &mut stdout,
-                    &mut stderr,
-                )
+                if use_tokio {
+                    self.execute_tokio(per_call_mode, args)
+                } else {
+                    self.execute_sync(per_call_mode, args)
+                }
             }
             #[cfg(not(feature = "tokio"))]
             {
-                unreachable!("multithread flavor requires the tokio feature")
+                self.execute_sync(per_call_mode, args)
             }
-        } else {
-            let (result, secondary, mode, diagnostics) = execute_application_full(
-                self.application.identity.name(),
-                &self.commands,
-                self.commands.global_flags(),
-                self.application.services.as_ref(),
-                self.application.hooks.as_ref(),
-                self.application.version.as_deref(),
-                per_call_mode,
-                args,
-            );
-            crate::text_output::render_captured_with_rendering(
-                result,
-                &secondary,
-                &diagnostics,
-                mode.into(),
-                &mut stdout,
-                &mut stderr,
-            )
-        };
-        #[cfg(feature = "signals")]
-        end_signal_bridge(self.application.signals_enabled);
-        ProcessOutcome {
-            exit_code,
-            stdout: String::from_utf8_lossy(&stdout).into_owned(),
-            stderr: String::from_utf8_lossy(&stderr).into_owned(),
-        }
+        })
     }
 }

@@ -6,23 +6,29 @@ Accepted. See [Accepted baseline](README.md#accepted-baseline).
 
 ## Context
 
-Parser, help and global flags must behave consistently across small and grouped applications.
+Parser, help and global flags must behave consistently across small and grouped
+applications.
 
 ## Decision
 
-Clap selected. Single-character optional short flags; global flags before or after subcommands; reject collisions. Built-in help/version, JSON according to feature, others opt-in.
+Clap selected. Single-character optional short flags; global flags before or
+after subcommands; reject collisions. Built-in help/version, JSON according to
+feature, others opt-in.
 
 ## Rationale
 
-Clap is the selected parser; it still needs integration tests for effective scopes and option constraints.
+Clap is the selected parser; it still needs integration tests for effective
+scopes and option constraints.
 
 ## Alternatives
 
-Alternative parsers were considered; a custom parser was rejected absent a fundamental limitation. Multi-character short flags were rejected.
+Alternative parsers were considered; a custom parser was rejected absent a
+fundamental limitation. Multi-character short flags were rejected.
 
 ## Consequences
 
-Detect collisions before command execution; optional flags beyond the agreed built-ins must not appear by default.
+Detect collisions before command execution; optional flags beyond the agreed
+built-ins must not appear by default.
 
 ## References
 
@@ -31,4 +37,6 @@ Detect collisions before command execution; optional flags beyond the agreed bui
 
 ## Evidence
 
-- Implementation evidence: pending; see [POC-01: descriptors and parser](../specifications/open-evidence.md#poc-01); [POC-06: metadata parity](../specifications/open-evidence.md#poc-06).
+- Implementation evidence: pending; see
+  [POC-01: descriptors and parser](../specifications/open-evidence.md#poc-01);
+  [POC-06: metadata parity](../specifications/open-evidence.md#poc-06).

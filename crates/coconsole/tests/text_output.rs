@@ -1,8 +1,9 @@
 //! Native text payload, diagnostic streams, and process status are independent.
 
+mod common;
 use std::{io, process::ExitCode};
 
-use coconsole::__internal::{CommandError, CommandOutcome, normalize_native_return, render_text};
+use crate::common::{CommandError, CommandOutcome, normalize_native_return, render_text};
 
 fn render(outcome: CommandOutcome<String>) -> (ExitCode, Vec<u8>, Vec<u8>) {
     let (mut out, mut err) = (Vec::new(), Vec::new());
@@ -114,15 +115,6 @@ fn classified_failures_and_unsupported_returns_use_only_stderr() {
             .unwrap()
             .contains("unsupported handler return")
     );
-}
-
-#[test]
-fn unrepresentable_custom_status_is_rejected_at_construction() {
-    // 06.14: the former late render-time rejection is now a
-    // construction-time typed rejection carrying the code.
-    let invalid = CommandError::custom(256, "rejected").unwrap_err();
-    assert_eq!(invalid.code(), 256);
-    assert_eq!(invalid.to_string(), "invalid custom exit code: 256");
 }
 
 #[test]

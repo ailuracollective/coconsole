@@ -8,9 +8,9 @@ use super::{
     AsyncTransientConstructor, FrozenServices, ResolveError, ServiceDescriptorMetadata,
     erased_outcome, invoke_erased_value,
 };
-use crate::graph;
-use crate::singleton_slot::resolve_singleton_async_cached;
-use crate::wait_edges::ResolutionDepthGuard;
+use crate::registry::graph;
+use crate::registry::singleton_slot::resolve_singleton_async_cached;
+use crate::registry::wait_edges::ResolutionDepthGuard;
 use crate::{
     ConstructorMode, ServiceIdentity, ServiceLifetime, erased_error::ErasedConstructorError,
 };
@@ -22,8 +22,7 @@ impl FrozenServices {
         identity: ServiceIdentity<T>,
     ) -> Result<T, ResolveError<I::Error>> {
         poll_depth_guarded(identity.name(), async move {
-            self.validate()
-                .map_err(|error| ResolveError::Graph { error })?;
+            self.validate_graph()?;
             let (descriptor, _) =
                 self.checked::<T, I, I::Error>(identity, ServiceLifetime::Transient, false)?;
             descriptor
@@ -46,8 +45,7 @@ impl FrozenServices {
     ) -> Result<Arc<T>, ResolveError<I::Error>> {
         let name = identity.name();
         poll_depth_guarded(name, async move {
-            self.validate()
-                .map_err(|error| ResolveError::Graph { error })?;
+            self.validate_graph()?;
             let (descriptor, cache) =
                 self.checked::<T, I, I::Error>(identity, ServiceLifetime::Singleton, false)?;
             let build = move || {
@@ -66,8 +64,7 @@ impl FrozenServices {
         identity: ServiceIdentity<T>,
     ) -> Result<T, ResolveError<ErasedConstructorError>> {
         poll_depth_guarded(identity.name(), async move {
-            self.validate()
-                .map_err(|error| ResolveError::Graph { error })?;
+            self.validate_graph()?;
             let (metadata, _) = self.erased_entry(identity, ServiceLifetime::Transient, true)?;
             invoke_erased_async_value(metadata, self, identity.name()).await
         })
@@ -82,8 +79,7 @@ impl FrozenServices {
     ) -> Result<Arc<T>, ResolveError<ErasedConstructorError>> {
         let name = identity.name();
         poll_depth_guarded(name, async move {
-            self.validate()
-                .map_err(|error| ResolveError::Graph { error })?;
+            self.validate_graph()?;
             let (metadata, cache) =
                 self.erased_entry(identity, ServiceLifetime::Singleton, true)?;
             let build = move || invoke_erased_async_value(metadata, self, name);
@@ -104,6 +100,9 @@ fn poll_depth_guarded<'a, T, E, F>(
 where
     F: Future<Output = Result<T, ResolveError<E>>> + Send + 'a,
 {
+    // `Box::pin` is load-bearing here: the wrapped futures are not
+    // `Unpin` (they hold borrows across awaits), and this workspace
+    // denies `unsafe`, so a heap pin is the safe poll interception.
     let mut fut = Box::pin(fut);
     std::future::poll_fn(move |cx| {
         let Some(_guard) = ResolutionDepthGuard::enter() else {
@@ -115,7 +114,8 @@ where
     })
 }
 
-/// Asynchronous counterpart of [`invoke_erased_value`]: an asynchronous
+/// Asynchronous counterpart of [`invoke_erased_value`]: async invoker
+/// when present, else sync for sync declarations, else `ModeMismatch`.
 async fn invoke_erased_async_value<T: 'static>(
     metadata: &dyn ServiceDescriptorMetadata,
     services: &FrozenServices,

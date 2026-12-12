@@ -32,6 +32,8 @@ class ArchitectureTests(unittest.TestCase):
         packages[guard.FACADE]["dependencies"].append(dependency(guard.TEST_SUPPORT, "dev"))
         packages[guard.CONTAINER]["dependencies"].append(dependency(guard.TEST_SUPPORT, "dev"))
         self.assertEqual([], guard.declarations(packages.values()))
+        # Non-optional edges are judged by cargo-strata; the Python
+        # checker retains optional edges (see check_architecture.py).
         for owner, target, kind in [
             (guard.FACADE, guard.TEST_SUPPORT, None),
             (guard.CONTAINER, guard.TEST_SUPPORT, None),
@@ -39,7 +41,7 @@ class ArchitectureTests(unittest.TestCase):
         ]:
             with self.subTest(owner=owner, target=target, kind=kind):
                 packages = workspace()
-                packages[owner]["dependencies"].append(dependency(target, kind))
+                packages[owner]["dependencies"].append(dependency(target, kind, optional=True))
                 self.assertIn(f"Forbidden {kind or 'normal'} edge: {owner} -> {target}",
                               guard.declarations(packages.values()))
 
@@ -106,6 +108,85 @@ class ArchitectureTests(unittest.TestCase):
                       guard.resolved({guard.CORE}, minimal, minimal, tokio, tokio, signals, minimal))
         self.assertIn("Forbidden core dependencies: serde_core",
                       guard.resolved({guard.CORE, "serde_core"}, minimal, minimal, tokio, tokio, signals, json_set))
+
+    def test_facade_deep_core_imports_route_through_core_contracts(self):
+        # Only lib.rs (public surface/ABI) and core_contracts.rs may name coconsole_core.
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "lib.rs").write_text("pub use coconsole_core::error::CommandError;\n")
+            (root / "core_contracts.rs").write_text("pub(crate) use coconsole_core::capability;\n")
+            (root / "parser.rs").write_text("use crate::core_contracts::error::CommandError;\n")
+            self.assertEqual([], guard.core_contract_import_errors(root))
+
+            (root / "parser.rs").write_text("use coconsole_core::error::CommandError;\n")
+            nested = root / "dispatch"
+            nested.mkdir()
+            (nested / "tests.rs").write_text("pub use coconsole_core::metadata::CommandName;\n")
+            errors = guard.core_contract_import_errors(root)
+            self.assertEqual(2, len(errors))
+            self.assertTrue(all("imports coconsole_core directly" in e for e in errors))
+
+    def test_fitness_functions(self):
+        # Strata owns the text forbids and the normal-edge QA ban is
+        # split: checker owns normal/build QA deps and the prod unwrap scan.
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "crates" / "coconsole" / "src"
+            src.mkdir(parents=True)
+            prod = src / "x.rs"
+            prod.write_text("pub fn f() {}\n")
+
+            packages = workspace()
+            packages[guard.CONTAINER]["dependencies"].append(dependency("petgraph", "build"))
+            errors = guard.fitness_errors(root, packages.values())
+            self.assertTrue(any("QA-only crate petgraph must not be a normal/build dependency" in e for e in errors))
+
+            packages = workspace()
+            packages[guard.CONTAINER]["dependencies"].append(dependency("proptest", "dev"))
+            self.assertEqual([], guard.fitness_errors(root, packages.values()))
+
+            packages = workspace()
+            packages[guard.CONTAINER]["dependencies"].append(dependency("petgraph"))
+            errors = guard.fitness_errors(root, packages.values())
+            self.assertTrue(any("QA-only crate petgraph must not be a normal/build dependency" in e for e in errors))
+
+            # unwrap() in production heads is flagged; doc examples and
+            # cfg(test) tails are exempt.
+            prod.write_text("/// let x = thing.unwrap();\npub fn f() { let _ = thing.unwrap(); }\n")
+            errors = guard.fitness_errors(root, workspace().values())
+            self.assertTrue(any("uses unwrap()" in e for e in errors))
+            prod.write_text(
+                "pub fn f() {}\n#[cfg(test)]\nmod tests { fn t() { let _ = thing.unwrap(); } }\n"
+            )
+            self.assertEqual([], guard.fitness_errors(root, workspace().values()))
+
+    def test_strata_allowlist_matches_checker(self):
+        # The edge matrix lives in two places by design (strata.toml for
+        # resolved edges, ALLOWED for optional edges + package set);
+        # this pins them together so drift fails loudly.
+        import re
+        from pathlib import Path
+
+        text = (Path(__file__).resolve().parents[1] / "strata.toml").read_text()
+
+        def listed(block, key):
+            match = re.search(rf"^{key} = \[(.*?)\]", block, re.MULTILINE | re.DOTALL)
+            return set(re.findall(r'"([^"]+)"', match.group(1))) if match else set()
+
+        parsed = {}
+        for block in re.split(r"\[\[crate\]\]", text)[1:]:
+            name = re.search(r'name = "([^"]+)"', block).group(1)
+            parsed[name] = (listed(block, "allow"), listed(block, "allow_dev"))
+        expected = {
+            name: (set(normal), set(dev)) for name, (normal, dev) in guard.ALLOWED.items()
+        }
+        self.assertEqual(expected, parsed)
 
     def test_core_rejects_facade_and_tokio(self):
         # Resolved dependency auditing rejects forbidden transitive core edges.

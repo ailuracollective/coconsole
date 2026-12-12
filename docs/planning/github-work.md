@@ -3,9 +3,9 @@
 The [master plan](../../plan/README.md) defines 12 public-alpha stages.
 [GitHub milestones](https://github.com/ailuracollective/coconsole/milestones)
 mirror stages 00–11 by ID and title, with no due dates. The eleven foundation
-issues belong to [Stage 00: Project Foundation](https://github.com/ailuracollective/coconsole/milestone/1).
-Subsequent stage milestones follow the same ID-and-title mapping in stage
-order.
+issues belong to
+[Stage 00: Project Foundation](https://github.com/ailuracollective/coconsole/milestone/1).
+Subsequent stage milestones follow the same ID-and-title mapping in stage order.
 
 ## Foundation mapping
 
@@ -43,9 +43,9 @@ precede the workspace work in 00.04.
   coordination from actual blockers.
 - Start the next milestone with reproducible spikes: one experiment per
   question, with a deliverable recorded in `experiments/` (see
-  [`experiments/README.md`](../../experiments/README.md) for the closure format).
-  Their code does not enter production by default; changes to contracts require
-  the [ADR process](../decisions/change-process.md).
+  [`experiments/README.md`](../../experiments/README.md) for the closure
+  format). Their code does not enter production by default; changes to contracts
+  require the [ADR process](../decisions/change-process.md).
 - Use the [organization issue guide](../../.ailura/standards/guides/issues.md).
   New spikes enter review with an appropriate complexity classification, not
   `status:ready` or `ai:trigger`. Do not retroactively approve a closed issue

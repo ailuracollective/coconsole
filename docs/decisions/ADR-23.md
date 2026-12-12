@@ -6,23 +6,28 @@ Accepted. See [Accepted baseline](README.md#accepted-baseline).
 
 ## Context
 
-Some consumers are workers and daemons, but the framework is for console applications.
+Some consumers are workers and daemons, but the framework is for console
+applications.
 
 ## Decision
 
-Consumer owns worker/daemon loops; framework supplies signals, cancellation and lifecycle only. REPL deferred pending demand.
+Consumer owns worker/daemon loops; framework supplies signals, cancellation and
+lifecycle only. REPL deferred pending demand.
 
 ## Rationale
 
-Consumer-owned loops keep signal and lifecycle support independent from job infrastructure.
+Consumer-owned loops keep signal and lifecycle support independent from job
+infrastructure.
 
 ## Alternatives
 
-An in-framework supervisor or queue engine is outside scope. REPL is deferred pending demand.
+An in-framework supervisor or queue engine is outside scope. REPL is deferred
+pending demand.
 
 ## Consequences
 
-Consumers choose their own long-running loop and graceful shutdown behavior within the supplied primitives.
+Consumers choose their own long-running loop and graceful shutdown behavior
+within the supplied primitives.
 
 ## References
 
@@ -31,4 +36,6 @@ Consumers choose their own long-running loop and graceful shutdown behavior with
 
 ## Evidence
 
-- Implementation evidence: pending; see [POC-03: execution modes](../specifications/open-evidence.md#poc-03); [POC-04: hooks and finalization](../specifications/open-evidence.md#poc-04).
+- Implementation evidence: pending; see
+  [POC-03: execution modes](../specifications/open-evidence.md#poc-03);
+  [POC-04: hooks and finalization](../specifications/open-evidence.md#poc-04).
