@@ -157,7 +157,7 @@ per-call instances.
 ## Tooling (summary; rationale in references/qa-toolchain.md)
 
 Adopted: trybuild (UI fixtures), proptest (graph properties),
-cargo-nextest (CI complement; doctests separate), cargo-hack (feature
+cargo-nextest (scheduled tier; doctests separate), cargo-hack (feature
 matrix), cargo-mutants (scheduled scoped baseline), cargo-llvm-cov
 (scheduled informational). Evaluated and deferred: loom (production
 sync would need thread-local/Waker surgery first), cargo-fuzz and

@@ -28,7 +28,7 @@ that `coconsole-testing` remains the published downstream API home.
 | cargo-hack | 0.6.48 (workflow install) | Apache-2.0 OR MIT | 1.85 | PR: `--each-feature`; scheduled: `--feature-powerset --depth 2` | Active (Dec 2026 releases, taiki-e). Facade has 4 optional features (json, signals, tokio, tokio-multithread) on an empty default set, so each-feature is 7 cheap checks (~5s locally). |
 | trybuild | =1.0.127 (dev-dep, macros) | MIT OR Apache-2.0 | 1.88 (dev only) | PR via `cargo test` | Adopted earlier for the 26 standard UI fixtures; per-case-feature specials remain in `run-fixtures.py`. Exact pin: the MSRV-aware resolver otherwise selects 1.0.86, which does not compile against the locked serde split. |
 | proptest | =1.11.0 (dev-dep, container) | MIT OR Apache-2.0 | 1.85 (1.11 line; 1.12 needs 1.88) | PR: default cases; scheduled: `PROPTEST_CASES=4096` | Graph properties in `tests/graph_properties.rs`: acyclic-by-construction validates Ok, chain+back-edge reports a closed cycle path, repeated validation is deterministic. Seeded regressions persist next to the test. |
-| cargo-nextest | 0.9.152 (workflow install) | Apache-2.0 OR MIT | 1.91 (binary tool) | PR complement in `qa.yml` | Locally verified on core+container (165 tests) and macros UI tests. Nextest does not run doctests; the job keeps a separate `cargo test --doc` step. The multi-OS CI gate in `ci.yml` is unchanged. |
+| cargo-nextest | 0.9.152 (workflow install) | Apache-2.0 OR MIT | 1.91 (binary tool) | Scheduled/dispatch in `qa.yml` | Locally verified on core+container (165 tests) and macros UI tests. Nextest does not run doctests; the job keeps a separate `cargo test --doc` step. The multi-OS CI gate in `ci.yml` is unchanged. PR-tier execution was retired (Dec 2026): it duplicated the CI gate's workspace test pass (including doctests) and dominated PR wall time, so the alternate-runner signal now runs weekly only. |
 | cargo-deny | 0.22.3 (workflow install) | MIT OR Apache-2.0 | 1.95 (binary tool) | PR: full `cargo deny check` | Policy in `deny.toml`: all-features graph, licenses exactly as encountered, crates.io sources only. Adoption immediately found and fixed 3 RustSec advisories in `serde_json` 1.0.144 (lock updated to 1.0.157; advisories pass). |
 | cargo-llvm-cov | 0.9.4 (workflow install) | Apache-2.0 OR MIT | 1.87 (binary tool) | Scheduled, informational | Needs the `llvm-tools-preview` rustup component. Baseline below; no threshold until several cycles establish variance. |
 | Codecov upload | `codecov-action` v5 (SHA-pinned in `qa.yml`) | MIT (action) | n/a | Scheduled, informational | Weekly job uploads the `coverage.lcov` produced above, following the organization pattern (`ailuracollective/nestjs-hono-adapter`); token from the `CODECOV_TOKEN` secret. An upload failure fails the weekly job, but no coverage status thresholds exist yet (see `codecov.yml`). |
@@ -119,15 +119,16 @@ Implemented in `scripts/check_architecture.py` (with unit fixtures in
 guard, macro fixtures, multi-OS build matrix, code-analysis ratchet,
 markdown). `qa.yml` adds, without modifying that gate:
 
-- **Pull request**: feature matrix (cargo-hack `--each-feature`),
-  dependency policy (`cargo deny check` incl. advisories, cached DB),
-  nextest workspace run + doctests. Until these checks are selected in
-  repository settings, they are policy-mandatory but not
-  branch-protection-required.
+- **Pull request**: feature matrix (cargo-hack `--each-feature`) and
+  dependency policy (`cargo deny check` incl. advisories,
+  cached DB). Until these checks are selected in repository
+  settings, they are policy-mandatory but not
+  branch-protection-required. Tests run only in the CI gate, whose
+  `cargo test --workspace` already includes doctests.
 - **Scheduled (weekly) / dispatch**: feature powerset depth 2,
   coverage (informational, lcov artifact uploaded to Codecov),
   scoped mutation baseline (informational, `continue-on-error`),
-  proptest with 4096 cases.
+  proptest with 4096 cases, nextest workspace run + doctests.
 - **Release**: when the first publish happens, add the
   semver-checks baseline comparison and the full feature powerset as
   release gates (see Deferred). No release job exists yet because
