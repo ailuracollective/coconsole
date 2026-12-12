@@ -86,5 +86,8 @@ fn main() {
         .err()
         .unwrap();
     assert_eq!(error.exit_code(), 2);
-    assert_eq!(error.message(), "invalid value for option '--jobs'");
+    assert_eq!(
+        error.message(),
+        "invalid value 'invalid' for '--jobs <JOBS>': invalid digit found in string"
+    );
 }

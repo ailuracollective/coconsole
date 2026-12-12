@@ -50,7 +50,7 @@ fn main() {
         // An invalid second value must report conversion, not a missing argument.
         (
             vec!["store", "bad"],
-            "invalid value for positional argument 'count'",
+            "invalid value 'bad' for '<COUNT>': invalid digit found in string",
         ),
         // Extra tokens must not be silently discarded.
         (vec!["store", "7", "extra"], "too many positional arguments"),

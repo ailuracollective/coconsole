@@ -265,4 +265,8 @@ fn custom_type_invalid_value_reports_value_and_reason() {
         err.message(),
         "invalid value 'bad' for '--port <PORT>': not a port: invalid digit found in string"
     );
+
+    let port =
+        bind_value_flag::<Port>(&input, Some(FlagInput::Value("8080"))).expect("valid port parses");
+    assert_eq!(port.0, 8080);
 }

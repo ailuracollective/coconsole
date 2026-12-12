@@ -83,7 +83,7 @@ fn main() {
     // Text that cannot be converted to the declared numeric type is rejected.
     assert_eq!(
         run(&["-j", "nope"]).unwrap_err().message(),
-        "invalid value for option '--jobs'"
+        "invalid value 'nope' for '--jobs <JOBS>': invalid digit found in string"
     );
     // A value-taking option must not succeed without its required value.
     assert_eq!(
