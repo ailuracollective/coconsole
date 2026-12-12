@@ -27,8 +27,8 @@ unused_must_use = "deny"
 dbg_macro = "deny"
 
 # SonarScanner for Cargo reads this table at the virtual-workspace root. The
-# host URL and token are never committed: CI supplies SONAR_HOST_URL (repo
-# variable) and SONAR_TOKEN (secret) through the environment, which resolves
+# host URL and token are never committed: they come from the environment
+# (SONAR_HOST_URL / SONAR_TOKEN) when running locally, which resolves
 # ahead of this table. project-key must be unique in the team instance.
 [workspace.metadata.sonar]
 project-key = "ailuracollective_coconsole"

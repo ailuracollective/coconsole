@@ -88,33 +88,28 @@ a `nosemgrep` comment next to the SAFETY justification), `dbg!`, and
 
 ## SonarQube
 
-Analysis runs on the team's existing SonarQube instance through
-SonarScanner for Cargo (pinned 1.1.0 in the
-[workflow](../.github/workflows/sonarqube.yml)); configuration lives in
-`[workspace.metadata.sonar]` in the root `Cargo.toml` (`projectKey`
-`ailuracollective_coconsole`, sources `crates/`, `target/` and macro-fixture
-exclusions). The scanner auto-provisions its JRE under `~/.sonar/cache`.
+SonarQube runs locally only for now: there is no CI workflow and
+no server instance yet, so nothing in CI contacts SonarQube.
+Configuration lives in `[workspace.metadata.sonar]` in the root
+`Cargo.toml` (`projectKey` `ailuracollective_coconsole`, sources
+`crates/`, `target/` and macro-fixture exclusions), ready to
+point at an instance when one exists. The scanner
+auto-provisions its JRE under `~/.sonar/cache`.
 
-Server-side prerequisites are maintainer-owned and never committed: a
-project with that key on the instance, a `SONAR_TOKEN` secret allowed to
-run analysis on it, and the `SONAR_HOST_URL` repository variable set to
-the instance URL. Without them the workflow fails fast with an explicit
-error instead of defaulting to SonarQube Cloud.
-
-Validate the resolved configuration locally without contacting the
-server:
+Validate the resolved configuration locally without contacting
+any server:
 
 ```sh
 cargo install cargo-sonar-scanner --version 1.1.0 --locked
 SONAR_HOST_URL=https://sonarqube.example.com SONAR_TOKEN=dummy make sonar-dry-run
 ```
 
-The dry run prints each property and its origin (token masked). If the
-installed binary fails to load `libssl` on your machine, rebuild with
-`--features vendored-openssl`. The workflow runs on pushes to `main` and
-manual dispatch only — it executes Cargo builds, so the token never
-reaches pull-request head code — and it stays out of `make verify` and
-the CI gate.
+The dry run prints each property and its origin (token masked).
+If the installed binary fails to load `libssl` on your machine,
+rebuild with `--features vendored-openssl`. A real local
+analysis additionally needs `SONAR_HOST_URL` and `SONAR_TOKEN`
+for an instance you control; `sonar-dry-run` stays out of
+`make verify` and the CI gate.
 
 ## Downstream macro diagnostics
 

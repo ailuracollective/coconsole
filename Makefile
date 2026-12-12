@@ -100,8 +100,10 @@ code-analysis:
 semgrep:
 	semgrep scan --config .semgrep.yml --config p/rust --severity WARNING --severity ERROR --error --metrics=off crates
 
-# Resolves the [workspace.metadata.sonar] table plus SONAR_HOST_URL/SONAR_TOKEN
-# from the environment without contacting the server (scanner install:
+# Local-only SonarQube check (no CI job, no server for now): resolves
+# the [workspace.metadata.sonar] table plus SONAR_HOST_URL/SONAR_TOKEN
+# from the environment and prints the would-be invocation without
+# contacting any server (scanner install:
 # cargo install cargo-sonar-scanner --version 1.1.0 --locked).
 sonar-dry-run:
 	cargo sonar-scanner --dry-run

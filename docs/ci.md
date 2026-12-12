@@ -52,10 +52,9 @@ runs; `make check-md-full` runs the same full check.
 
 The separate [Portability](../.github/workflows/portability.yml) workflow runs
 the experiment 01-15 multi-OS matrix on manual dispatch only; it is not part of
-the gate. The separate [SonarQube](../.github/workflows/sonarqube.yml) workflow
-analyzes pushes to `main` and manual dispatches against the team instance
-(`SONAR_HOST_URL` variable, `SONAR_TOKEN` secret); it is not part of the gate
-and never runs on pull-request head code. These workflows run with read-only
+the gate. SonarQube analysis is local-only for now (no CI workflow, no server
+instance yet); `make sonar-dry-run` validates the resolved configuration
+locally without contacting any server. These workflows run with read-only
 contents access, no secrets for PR code, and checkout credentials disabled. It
 has no publish/deploy jobs, uses no cache, and sets per-job timeouts. Gate
 evaluation does not check out code or request permissions.
