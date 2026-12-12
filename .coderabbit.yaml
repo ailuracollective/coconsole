@@ -6,9 +6,8 @@
 # checker, macro fixtures, check and test on the default and minimal feature
 # sets); this file reviews content and cross-file invariants only.
 #
-# Adapted from `ailuracollective/standards/.coderabbit.yaml`. Only the parts that
-# match this repository's evidence are carried over: there is no CHANGELOG.md or
-# release-please manifest here yet, so those exclusions wait until those files exist.
+# Adapted from `ailuracollective/standards/.coderabbit.yaml`. The release-please
+# manifest now exists, so its generated changelogs are excluded below.
 
 # Cite the invariant a change would break, with evidence.
 tone_instructions: >-
@@ -60,6 +59,7 @@ reviews:
     - "!**/target/**"
     - "!**/__pycache__/**"
     - "!**/Cargo.lock"
+    - "!**/CHANGELOG.md"
     - "!orca.yaml"
     - "!.vscode/**"
     - "!references/**"
