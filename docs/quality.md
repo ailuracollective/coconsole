@@ -66,6 +66,26 @@ gitignored. Like the code-metrics gate, it stays out of `make verify`:
 a full run mutates and re-tests the workspace per mutant, so it runs
 on demand rather than as part of the standard gate.
 
+## Semgrep
+
+Static analysis uses Semgrep OSS at the version pinned in CI (1.189.0);
+install it with `uv tool install semgrep==1.189.0` (or pipx, or the
+`semgrep/semgrep:1.189.0` image):
+
+```sh
+make semgrep
+```
+
+The target mirrors the CI `semgrep` job exactly: local rules in
+[`.semgrep.yml`](../.semgrep.yml) plus the `p/rust` registry ruleset, gated
+at WARNING/ERROR severities with `--error` and metrics off. INFO audit
+findings stay below the gate — for example `std::env::args_os` in the
+facade's argv handling is a legitimate use, not a security decision. The
+local rules forbid unsafe blocks outside reviewed sites (suppress only with
+a `nosemgrep` comment next to the SAFETY justification), `dbg!`, and
+`todo!()`/`unimplemented!()`. Like mutation testing, it stays out of
+`make verify` locally; CI enforces it through the gate job.
+
 ## Downstream macro diagnostics
 
 Optional Markdown lint and format (requires `uvx`, or a native `rumdl`

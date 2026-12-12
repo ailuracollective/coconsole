@@ -40,7 +40,7 @@ help:
 	@echo ""
 	@echo "Override the Python executable with PYTHON=..., e.g. make verify PYTHON=python"
 
-.PHONY: help verify check check-md check-md-full check-rs check-rs-default check-rs-minimal fmt fmt-rs fmt-md fmt-check fmt-check-rs fmt-check-md lint lint-rs lint-md clippy test test-minimal test-scripts check-architecture fixtures test-tools code-analysis diff-check clean
+.PHONY: help verify check check-md check-md-full check-rs check-rs-default check-rs-minimal fmt fmt-rs fmt-md fmt-check fmt-check-rs fmt-check-md lint lint-rs lint-md clippy test test-minimal test-scripts check-architecture fixtures test-tools code-analysis semgrep diff-check clean
 
 # Full gate; exclusions explained in docs/quality.md.
 verify: check test test-minimal test-scripts fixtures test-tools diff-check
@@ -82,6 +82,11 @@ test-tools:
 # Flags and thresholds come from rust-code-analysis.toml.
 code-analysis:
 	$(PYTHON) scripts/run_code_analysis.py
+
+# Local rules in .semgrep.yml plus the p/rust registry ruleset; the severity
+# filter and --error gate are the same command the CI semgrep job runs.
+semgrep:
+	semgrep scan --config .semgrep.yml --config p/rust --severity WARNING --severity ERROR --error --metrics=off crates
 
 check-md-full:
 	$(RUMDL) check .

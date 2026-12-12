@@ -15,6 +15,8 @@ lanes:
 - Rust quality/build for `crates/**`, manifests, the toolchain file, or
   `scripts/**`.
 - Code analysis for Rust sources or manifests.
+- Semgrep for Rust sources, manifests, or Semgrep config (`.semgrep.yml`,
+  `.semgrepignore`).
 - Markdown for `**/*.md` or `.rumdl.toml`.
 - Any workflow change runs all lanes.
 
@@ -27,6 +29,7 @@ never seed `main`).
 | Rust quality | Formatting, strict Clippy, architecture fixtures, and exact downstream macro diagnostics on Linux |
 | Rust build and test (linux/macos/windows) | Pinned stable toolchain, locked workspace check and test with defaults, separate minimal facade check and test on each platform |
 | Rust code analysis | Per-file code-metrics ratchet on Linux, for Rust source/manifest changes; thresholds live in `rust-code-analysis.toml`, mirrored as job inputs in `ci.yml` and enforced locally by `make code-analysis` |
+| Semgrep | OSS scan with `.semgrep.yml` local rules plus the `p/rust` registry ruleset at WARNING/ERROR severities on Linux, for Rust/manifest/Semgrep-config changes; enforced locally by `make semgrep` |
 | Markdown (rumdl) | `rumdl check` over all Markdown on Linux, for Markdown/config changes; MD013 line length is disabled until its baseline is calibrated in `.rumdl.toml` |
 | CI gate | Stable result that passes only if every applicable lane passes; lanes skipped for drafts or unchanged areas do not block |
 

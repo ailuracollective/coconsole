@@ -1,0 +1,76 @@
+# Local Semgrep rules for coconsole. CI and `make semgrep` combine this file
+# with the `p/rust` registry ruleset and gate on WARNING/ERROR severities:
+#
+#   semgrep scan --config .semgrep.yml --config p/rust \
+#     --severity WARNING --severity ERROR --error --metrics=off crates
+#
+# The registry ruleset's INFO audit rules (for example std::env::args_os in
+# the facade's argv handling) are intentionally below the gate threshold.
+# Suppress a finding only with a `nosemgrep` comment carrying the rule id and
+# an adjacent justification (for unsafe blocks, the SAFETY comment).
+rules:
+  - id: coconsole.rust.no-unsafe-blocks
+    languages:
+      - rust
+    severity: ERROR
+    message: >-
+      Unsafe code is confined to reviewed, documented sites (workspace lints
+      deny unsafe_code). Add unsafe only with a SAFETY justification and a
+      nosemgrep suppression naming this rule.
+    metadata:
+      category: security
+      technology:
+        - rust
+      confidence: HIGH
+      likelihood: HIGH
+      impact: MEDIUM
+      references:
+        - https://doc.rust-lang.org/std/keyword.unsafe.html
+    patterns:
+      - pattern-either:
+          - pattern: unsafe { ... }
+          - pattern: unsafe fn $NAME(...) { ... }
+    paths:
+      exclude:
+        - "**/tests/**"
+  - id: coconsole.rust.no-dbg-macro
+    languages:
+      - rust
+    severity: ERROR
+    message: >-
+      dbg! left in library code leaks diagnostics to stdout/stderr; remove it
+      (workspace clippy denies dbg_macro as well).
+    metadata:
+      category: correctness
+      technology:
+        - rust
+      confidence: HIGH
+      likelihood: HIGH
+      impact: LOW
+    patterns:
+      - pattern: dbg!(...)
+    paths:
+      exclude:
+        - "**/tests/**"
+  - id: coconsole.rust.no-todo-macros
+    languages:
+      - rust
+    severity: ERROR
+    message: >-
+      todo!()/unimplemented!() are placeholders that panic at runtime; land
+      the real behavior or track the gap with an issue-linked TODO comment
+      instead.
+    metadata:
+      category: correctness
+      technology:
+        - rust
+      confidence: HIGH
+      likelihood: HIGH
+      impact: MEDIUM
+    patterns:
+      - pattern-either:
+          - pattern: todo!()
+          - pattern: unimplemented!()
+    paths:
+      exclude:
+        - "**/tests/**"
