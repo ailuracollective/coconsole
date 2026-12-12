@@ -1,4 +1,4 @@
-"""Contract checks for the Semgrep and SonarQube integration (S1-S3)."""
+"""Contract checks for the Semgrep, SonarQube, and Codecov integration."""
 
 import json
 import shutil
@@ -101,6 +101,38 @@ class SonarTests(unittest.TestCase):
         makefile = (ROOT / "Makefile").read_text()
         self.assertIn("sonar-dry-run:", makefile)
         self.assertIn("cargo sonar-scanner --dry-run", makefile)
+
+
+class CodecovTests(unittest.TestCase):
+    @unittest.skipUnless(yaml is not None, "PyYAML is not installed")
+    def test_coverage_job_uploads_lcov_to_codecov_pinned(self):
+        qa = yaml.safe_load((ROOT / ".github/workflows/qa.yml").read_text())
+        job = qa["jobs"]["coverage"]
+        # Upload stays in the scheduled tier: never on pull requests.
+        self.assertIn("pull_request", job["if"])
+        uploads = [
+            step
+            for step in job["steps"]
+            if str(step.get("uses", "")).startswith("codecov/codecov-action@")
+        ]
+        self.assertEqual(1, len(uploads))
+        upload = uploads[0]
+        # SHA-pinned like the other third-party actions in this repo.
+        pin = upload["uses"].split("@", 1)[1]
+        self.assertEqual(40, len(pin))
+        self.assertTrue(all(c in "0123456789abcdef" for c in pin))
+        with_ = upload["with"]
+        self.assertEqual("${{ secrets.CODECOV_TOKEN }}", with_["token"])
+        self.assertEqual("./coverage.lcov", with_["files"])
+        self.assertIs(with_["fail_ci_if_error"], True)
+
+    @unittest.skipUnless(yaml is not None, "PyYAML is not installed")
+    def test_codecov_config_has_no_thresholds_yet(self):
+        config = yaml.safe_load((ROOT / "codecov.yml").read_text())
+        # Baseline first, thresholds later (references/qa-toolchain.md):
+        # the config must not grow status gates before several weekly
+        # cycles show variance.
+        self.assertNotIn("status", config.get("coverage", {}))
 
 
 if __name__ == "__main__":

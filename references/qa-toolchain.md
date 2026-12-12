@@ -31,6 +31,7 @@ that `coconsole-testing` remains the published downstream API home.
 | cargo-nextest | 0.9.152 (workflow install) | Apache-2.0 OR MIT | 1.91 (binary tool) | PR complement in `qa.yml` | Locally verified on core+container (165 tests) and macros UI tests. Nextest does not run doctests; the job keeps a separate `cargo test --doc` step. The multi-OS CI gate in `ci.yml` is unchanged. |
 | cargo-deny | 0.22.3 (workflow install) | MIT OR Apache-2.0 | 1.95 (binary tool) | PR: full `cargo deny check` | Policy in `deny.toml`: all-features graph, licenses exactly as encountered, crates.io sources only. Adoption immediately found and fixed 3 RustSec advisories in `serde_json` 1.0.144 (lock updated to 1.0.157; advisories pass). |
 | cargo-llvm-cov | 0.9.4 (workflow install) | Apache-2.0 OR MIT | 1.87 (binary tool) | Scheduled, informational | Needs the `llvm-tools-preview` rustup component. Baseline below; no threshold until several cycles establish variance. |
+| Codecov upload | `codecov-action` v5 (SHA-pinned in `qa.yml`) | MIT (action) | n/a | Scheduled, informational | Weekly job uploads the `coverage.lcov` produced above, following the organization pattern (`ailuracollective/nestjs-hono-adapter`); token from the `CODECOV_TOKEN` secret. An upload failure fails the weekly job, but no coverage status thresholds exist yet (see `codecov.yml`). |
 | cargo-mutants | 27.1.0 (pinned by `tools/internal-tools`) | MIT | 1.88 (binary tool) | Scheduled, informational (`continue-on-error`) | Scoped baseline below. Full-workspace runs mutate and retest per mutant and stay out of the PR gate, per `docs/quality.md`. |
 | cargo-strata | 0.5.2 (exact `--version =0.5.2` in workflow; `tools/internal-tools` pin) | MIT | 1.85 | PR: `cargo strata check` | Young, single-maintainer tool (first release Oct 2026) adopted scoped: owns the crate-edge matrix for non-optional edges and the source forbids (Box::leak, module-direction tokens, `sync_only` call sites). POC parity on this repo: clean pass, injected normal/dev-edge and forbid violations detected with file:line. Known gaps kept in the Python checker: optional edges (not judged by strata 0.5.2's resolved graph — verified by negative test), feature definitions, resolved per-feature trees, core-contract funnel, package-set equality, and QA crates in build deps (the README-documented `external_build` key is rejected by the 0.5.2 binary). Revisit full replacement when strata judges optional edges. |
 
@@ -124,8 +125,9 @@ markdown). `qa.yml` adds, without modifying that gate:
   repository settings, they are policy-mandatory but not
   branch-protection-required.
 - **Scheduled (weekly) / dispatch**: feature powerset depth 2,
-  coverage (informational, lcov artifact), scoped mutation baseline
-  (informational, `continue-on-error`), proptest with 4096 cases.
+  coverage (informational, lcov artifact uploaded to Codecov),
+  scoped mutation baseline (informational, `continue-on-error`),
+  proptest with 4096 cases.
 - **Release**: when the first publish happens, add the
   semver-checks baseline comparison and the full feature powerset as
   release gates (see Deferred). No release job exists yet because
@@ -160,8 +162,12 @@ regions 89.58%** (4850 lines, 611 functions). Caveats: per-crate
 invocations understate cross-crate coverage (e.g. core
 `lifecycle/hooks.rs` reads 0% here because it is exercised through
 facade tests), and coverage is not correctness evidence. The weekly
-workspace run publishes the summary and lcov artifact; no threshold
-is set until several cycles show variance.
+workspace run publishes the summary and lcov artifact and uploads
+the report to Codecov (`codecov.yml` carries no status thresholds);
+no threshold is set until several cycles show variance. The upload
+needs the repository activated at codecov.io with the
+`CODECOV_TOKEN` secret set (or tokenless uploads enabled for this
+public repository).
 
 ## Known gaps
 

@@ -220,6 +220,14 @@ jobs:
         run: |
           cargo llvm-cov --workspace --summary-only --locked
           cargo llvm-cov --workspace --lcov --output-path coverage.lcov --locked
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@0fb7174895f61a3b6b78fc075e0cd60383518dac # v5
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: ./coverage.lcov
+          flags: workspace
+          name: workspace-coverage
+          fail_ci_if_error: true
       - uses: actions/upload-artifact@v7
         with:
           name: coverage-lcov
