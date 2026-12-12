@@ -2,13 +2,15 @@
 name: QA
 
 # Tiered QA tooling (see references/qa-toolchain.md):
-# - Pull requests: feature matrix (cargo-hack) and dependency policy
-#   (cargo-deny). The CI gate is the sole PR test executor: its
-#   `cargo test --workspace` run on three OSes already includes
-#   doctests, so a PR nextest run only duplicated that pass.
-# - Scheduled/dispatch: extended coverage, mutation baseline,
-#   property-test depth, and the nextest run. These never block
-#   pull requests.
+# - Pull requests: feature matrix (cargo-hack), dependency policy
+#   (cargo-deny), and the informational coverage job (llvm-cov
+#   report uploaded to Codecov; continue-on-error, never blocks,
+#   also runs on schedule/dispatch). The CI gate is the sole PR
+#   test executor: its `cargo test --workspace` run on three OSes
+#   already includes doctests, so a PR nextest run only duplicated
+#   that pass.
+# - Scheduled/dispatch: mutation baseline, property-test depth,
+#   and the nextest run. These never block pull requests.
 # Release-tier checks (API compatibility vs a published baseline) are
 # documented in references/qa-toolchain.md but not run here: the
 # workspace has no published release to compare against yet.
@@ -204,7 +206,7 @@ jobs:
 
   coverage:
     name: Coverage baseline (informational)
-    if: ${{ github.event_name != 'pull_request' }}
+    continue-on-error: true
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -248,7 +250,7 @@ jobs:
           path: coverage.lcov
           if-no-files-found: ignore
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: ${{ steps.cargo-cache.outputs.cache-hit != 'true' }}
+        if: ${{ github.event_name != 'pull_request' && steps.cargo-cache.outputs.cache-hit != 'true' }}
         with:
           path: |
             ~/.cargo/registry/cache

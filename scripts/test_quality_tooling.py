@@ -108,8 +108,8 @@ class CodecovTests(unittest.TestCase):
     def test_coverage_job_uploads_lcov_to_codecov_pinned(self):
         qa = yaml.safe_load((ROOT / ".github/workflows/qa.yml").read_text())
         job = qa["jobs"]["coverage"]
-        # Upload stays in the scheduled tier: never on pull requests.
-        self.assertIn("pull_request", job["if"])
+        self.assertIs(job.get("continue-on-error"), True)
+        self.assertNotIn("pull_request", job.get("if", ""))
         uploads = [
             step
             for step in job["steps"]

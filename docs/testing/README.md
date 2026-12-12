@@ -159,7 +159,7 @@ per-call instances.
 Adopted: trybuild (UI fixtures), proptest (graph properties),
 cargo-nextest (scheduled tier; doctests separate), cargo-hack (feature
 matrix), cargo-mutants (scheduled scoped baseline), cargo-llvm-cov
-(scheduled informational). Evaluated and deferred: loom (production
+(informational, with Codecov upload). Evaluated and deferred: loom (production
 sync would need thread-local/Waker surgery first), cargo-fuzz and
 Miri (nightly absent), insta (no snapshot-shaped tests beyond
 trybuild's blessed diagnostics today), cargo-semver-checks /
