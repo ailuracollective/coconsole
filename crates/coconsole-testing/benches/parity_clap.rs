@@ -27,7 +27,6 @@ use std::time::Instant;
 
 use coconsole::__internal::{ParseOutcome, Parser, PublicInput, execute_nested_async};
 use coconsole::OutputMode;
-use coconsole_test_support::complete;
 
 const GLOBALS: &[PublicInput<'static>] = &[];
 
@@ -42,6 +41,21 @@ fn measure(label: &str, iterations: u32, mut run: impl FnMut()) {
         "{label}: {} ns/op over {iterations} iterations",
         elapsed.as_nanos() / u128::from(iterations)
     );
+}
+
+/// Minimal current-thread `block_on` (std-only; this crate
+/// deliberately does not depend on `coconsole-test-support`).
+fn block_on<F: std::future::Future>(future: F) -> F::Output {
+    use std::task::{Context, Poll};
+    let waker = std::task::Waker::noop();
+    let mut cx = Context::from_waker(waker);
+    let mut fut = Box::pin(future);
+    loop {
+        match fut.as_mut().poll(&mut cx) {
+            Poll::Ready(value) => return value,
+            Poll::Pending => std::thread::park(),
+        }
+    }
 }
 
 fn main() {
@@ -171,7 +185,7 @@ fn main() {
     // free executor path builds its parser per call, so this figure
     // includes parser build on top of parse + async dispatch.
     measure("async_ping_coco_execute_nested_async", 2_000, || {
-        let outcome = complete(execute_nested_async(
+        let outcome = block_on(execute_nested_async(
             "tool",
             &set,
             GLOBALS,

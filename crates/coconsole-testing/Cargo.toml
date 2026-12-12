@@ -7,5 +7,40 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[dev-dependencies]
+# Benches and examples measure the facade from downstream, like a
+# consumer would (plus its __internal seam for parse-only splits).
+# Dev-only edges, per docs/architecture/crate-boundaries.md.
+coconsole = { path = "../coconsole" }
+# Parity example/bench equivalent: same clap version and feature set the
+# facade itself builds on, so the comparison is against the same clap.
+clap = { version = "=4.6.10", default-features = false, features = ["std", "string", "help", "usage", "error-context"] }
+
+# Sampling profiler for the profiled/profile_build benches. Unix-only:
+# pprof 0.15 does not compile on Windows (nix/libc unix APIs), and the
+# benches themselves are cfg(unix)-gated so Windows builds skip both.
+[target.'cfg(unix)'.dev-dependencies]
+pprof = "0.15.0"
+
+[[bench]]
+name = "parser_cost"
+harness = false
+
+[[bench]]
+name = "machine_render"
+harness = false
+
+[[bench]]
+name = "parity_clap"
+harness = false
+
+[[bench]]
+name = "profiled"
+harness = false
+
+[[bench]]
+name = "profile_build"
+harness = false
+
 [lints]
 workspace = true
