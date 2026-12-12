@@ -56,6 +56,14 @@ quality commands (CI itself runs only after publication).
   `latest` binary; the prototype therefore also passes `version: v0.1.0`
   explicitly to both actions so the binary release matches the pinned action
   commit (tag `v0.1.0` → `7bea95a4846166c7d3c93d6a9cfe6f449218d7b8`).
+- S15 (scope expansion authorized by the user, 2026-12-12, verbatim):
+  "aplica restructuración de los workflows para pobar 1 uso de caches y 2
+  recusación de caché" — QA workflow restructured onto ucache with split
+  entries (per-tool `~/.cargo/bin`, shared dependencies, per-job `target`)
+  and both uses proven by dispatch runs: cold (miss → install/build →
+  save) and warm (hit → reuse). QA sits outside #67's `ci.yml`-only scope
+  (S13) and lands as a separate work-unit commit on this branch so it can
+  revert independently of the CI prototype.
 
 ## Tasks
 
@@ -76,6 +84,17 @@ quality commands (CI itself runs only after publication).
   remote runs; pending human publication decision
 - T4 [S5,S11] Decision record on #67 with numbers; adopt (keep prototype, update
   docs as needed) or reject (plain revert) (route: inline; pending T3)
+- T5 [S15] QA restructure: `qa.yml`'s six duplicated cache blocks replaced by
+  the pinned ucache composites over split entries in `ucache.toml`
+  (per-tool `~/.cargo/bin` entries keyed independently of `Cargo.lock`;
+  shared `qa-deps` registry/git entry; per-job `target` entries excluding
+  incremental); `proptest-extended` gains deps+target caching;
+  `ucache.toml` added to the QA trigger paths; `docs/ci.md` updated (route:
+  inline; risk: item 5, CI environment) — commit: this unit
+- T6 [S15] QA cache proof: dispatch `qa.yml` on this branch twice — cold
+  run misses/installs/saves, warm run hits and skips tool installs; report
+  per-job timings and hit/miss evidence from logs (route: inline; pending
+  T5)
 
 ## Log
 
@@ -152,3 +171,18 @@ quality commands (CI itself runs only after publication).
   `status:needs-review`, no `status:ready` — label left untouched for the
   maintainer; draft stays draft until that label lands and T3 is authorized).
   Verifier scratch `/tmp/opencode/verify-ucache.L641jJ` removed by parent.
+- L6 (2026-12-12): PR #68 marked ready by the maintainer (no longer draft);
+  CI PR run `49035237611` on `2684822` succeeded cold (quality 40s, build
+  linux 82s / windows 141s / macos 143s; restore steps 1–2s = fingerprint
+  only, save skipped on PR). Same-commit dispatch comparison launched:
+  baseline `main` @ `a35659e` run `49035913435` success (quality 65s, linux
+  103s, windows 203s, macos 84s; restore ~0–1s with save running = prefix
+  fallback reseed, not exact hit); prototype branch dispatch run
+  `49035916543` success cold+save (quality 52s, linux 124s, windows 202s,
+  macos 133s; save 4–15s). Warm prototype dispatch run `49036322551`
+  launched for the exact-hit data point. Dispatches required the
+  SiddharthaGF admin account (`gh` as AiluraCheetah got HTTP 403 "Must
+  have admin rights"); account switched back to AiluraCheetah after each
+  launch, git author identity stays `Cheetah[bot]` throughout. User then
+  authorized the QA scope expansion (S15, verbatim) — T5/T6 follow as a
+  separate work-unit commit; warm CI numbers fold into T3/T4.

@@ -29,8 +29,13 @@ build artifacts are cached through
 `target/debug/incremental/**`), restored on PRs and saved only off-PR so
 PR caches never seed `main`. Cache keys are
 exact fingerprint matches only — there is no prefix fallback to an older
-lockfile's entry, so a miss re-downloads and recompiles. This prototype is
-under same-commit measurement in #67; rollback is a plain workflow revert.
+lockfile's entry, so a miss re-downloads and recompiles. The QA workflow
+uses the same definition with split entries: per-tool entries for the
+installed binaries in `~/.cargo/bin` (keyed independently of
+`Cargo.lock`, so a lockfile change does not evict them), one shared
+dependencies entry, and per-job `target` entries. This prototype (CI and
+QA) is under same-commit measurement in #67; rollback is a plain workflow
+revert.
 
 | Check | Coverage |
 | --- | --- |
