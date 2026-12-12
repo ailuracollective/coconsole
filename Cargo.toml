@@ -25,3 +25,13 @@ unused_must_use = "deny"
 
 [workspace.lints.clippy]
 dbg_macro = "deny"
+
+# SonarScanner for Cargo reads this table at the virtual-workspace root. The
+# host URL and token are never committed: CI supplies SONAR_HOST_URL (repo
+# variable) and SONAR_TOKEN (secret) through the environment, which resolves
+# ahead of this table. project-key must be unique in the team instance.
+[workspace.metadata.sonar]
+project-key = "ailuracollective_coconsole"
+project-name = "coconsole"
+sources = ["crates"]
+exclusions = ["target/**", "**/tests/fixtures/**"]
