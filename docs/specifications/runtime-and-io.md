@@ -50,58 +50,54 @@ switching modes.
 Verify with `cargo test -p coconsole --test async_execution --locked` and
 `cargo test -p coconsole-container --test async_resolution --locked`.
 
-The opt-in Tokio integration is the `tokio` feature of the `coconsole`
-facade; it depends on Tokio only when enabled, so a synchronous build
-resolves no Tokio dependency and the synchronous `run` contract is
-unchanged. With the feature, `run_tokio` on either application type owns a
-runtime for the call: it parses first (help and version return display text
-without starting a runtime), builds the runtime of the flavor declared
-before running — `current_thread` by default, or `multi_thread` when the
-application opted in with `.tokio_multithread()` under the
-`tokio-multithread` feature (`tokio` plus Tokio's `rt-multi-thread`; the
-declared choice fails rather than silently downgrading when that feature
-is off) — drives the asynchronous path with `block_on`, and drops the
-runtime before returning its status. The opt-in may be declared on the
-application draft before composition, or set afterwards through the
-`tokio_multithread(&mut self)` setter both composed application types
-expose symmetrically (#308: symmetrize the setters and amend this
-sentence, over removing the post-composition setter and keeping the
-draft-only shape). A composed setter needs `&mut` access while the entry
-points consume the application or borrow it for an in-flight invocation,
-so the flavor cannot change while an invocation is running; between
-repeated in-process invocations the holder of `&mut` may change it for
-later calls. Multithread is never the default flavor. Runtime creation is therefore framework-owned exactly for that
-call. Calling `run_tokio` from a thread with a Tokio runtime already
-current fails as a general failure without creating a nested runtime and
-without polling the handler: Coconsole never silently creates nested
-runtimes or `block_on`s from inside one. An application invoked from an
-existing runtime reuses that runtime instead by polling `run_async` on
-it, which remains the caller-polled path above.
-Verify with `cargo test -p coconsole --features tokio --test tokio_runtime --locked`,
+The opt-in Tokio integration is the `tokio` feature of the `coconsole` facade;
+it depends on Tokio only when enabled, so a synchronous build resolves no Tokio
+dependency and the synchronous `run` contract is unchanged. With the feature,
+`run_tokio` on either application type owns a runtime for the call: it parses
+first (help and version return display text without starting a runtime), builds
+the runtime of the flavor declared before running — `current_thread` by default,
+or `multi_thread` when the application opted in with `.tokio_multithread()`
+under the `tokio-multithread` feature (`tokio` plus Tokio's `rt-multi-thread`;
+the declared choice fails rather than silently downgrading when that feature is
+off) — drives the asynchronous path with `block_on`, and drops the runtime
+before returning its status. The opt-in may be declared on the application draft
+before composition, or set afterwards through the `tokio_multithread(&mut self)`
+setter both composed application types expose symmetrically (#308: symmetrize
+the setters and amend this sentence, over removing the post-composition setter
+and keeping the draft-only shape). A composed setter needs `&mut` access while
+the entry points consume the application or borrow it for an in-flight
+invocation, so the flavor cannot change while an invocation is running; between
+repeated in-process invocations the holder of `&mut` may change it for later
+calls. Multithread is never the default flavor. Runtime creation is therefore
+framework-owned exactly for that call. Calling `run_tokio` from a thread with a
+Tokio runtime already current fails as a general failure without creating a
+nested runtime and without polling the handler: Coconsole never silently creates
+nested runtimes or `block_on`s from inside one. An application invoked from an
+existing runtime reuses that runtime instead by polling `run_async` on it, which
+remains the caller-polled path above. Verify with
+`cargo test -p coconsole --features tokio --test tokio_runtime --locked`,
 `cargo test -p coconsole --features tokio-multithread --test tokio_multithread --locked`,
 and by resolving `cargo tree -p coconsole --no-default-features -e normal,build`
 without the feature, which contains no Tokio.
 
-Each invocation that selects a handler builds one invocation-scoped
-execution context at dispatch and releases it when the invocation ends;
-help and version create none. The context carries the application
-identity, the selected command path, the execution mode selected for
-that invocation, a capability-boundary snapshot (asynchronous execution
-is available exactly on the asynchronous path), and the dispatch phase
-reached so far. Internal dispatch threads it through the sync and
-asynchronous invoke functions, and only the dispatcher advances its
-phase, forward only: it starts at `Before`, advances to `Handler` once
-every before hook has succeeded (#206), to `After` once the handler
-outcome exists (#207), and to `Finally` at the end of every initiated
-invocation (#208). Cancellation consumes this same context rather
-than adding a parallel one (#211): the context owns the invocation's
-`CancellationToken`, and clones of one context share that token while
-keeping independent metadata and phase. The context is an owned value with no global or thread-local
-state, no registry, and no lookup by type or name, so it is not a
-service locator: injected services keep resolving through the frozen
-registry adapters already receive, and concurrent invocations cannot
-observe or mutate each other's context state.
-Verify with `cargo test -p coconsole-core --locked lifecycle` and
+Each invocation that selects a handler builds one invocation-scoped execution
+context at dispatch and releases it when the invocation ends; help and version
+create none. The context carries the application identity, the selected command
+path, the execution mode selected for that invocation (asynchronous execution
+availability derives from the mode at validation; no capability snapshot is
+stored on the context), and the dispatch phase reached so far. Internal dispatch
+threads it through the sync and asynchronous invoke functions, and only the
+dispatcher advances its phase, forward only: it starts at `Before`, advances to
+`Handler` once every before hook has succeeded (#206), to `After` once the
+handler outcome exists (#207), and to `Finally` at the end of every initiated
+invocation (#208). Cancellation consumes this same context rather than adding a
+parallel one (#211): the context owns the invocation's `CancellationToken`, and
+clones of one context share that token while keeping independent metadata and
+phase. The context is an owned value with no global or thread-local state, no
+registry, and no lookup by type or name, so it is not a service locator:
+injected services keep resolving through the frozen registry adapters already
+receive, and concurrent invocations cannot observe or mutate each other's
+context state. Verify with `cargo test -p coconsole-core --locked lifecycle` and
 `cargo test -p coconsole --test execution_context --locked`.
 
 ### SPEC-14
@@ -152,23 +148,23 @@ registration is detached when the invocation finishes. Support matrix:
 | Linux, macOS and other Unix | SIGINT, SIGTERM, SIGHUP | `signals` feature + `Application::signals()` |
 | Windows | Console Ctrl+C and Ctrl+Break events (no SIGTERM equivalent exists) | `signals` feature + `Application::signals()` |
 
-Without the feature or the opt-in no handler is installed and default
-signal disposition applies; the runtime-free core is unaffected either
-way. The handler is installed once per process and cannot be
-uninstalled, so in a process that runs an opted-in invocation first, a
-later invocation without the opt-in is not cancelled by the bridge, but
-the signal does not restore default disposition either: it is absorbed.
-The normal one-invocation-per-process shape is unaffected. If installation fails — for example the consumer already installed
-their own handler — the invocation does not run and the entry point
-reports a general failure (`failed to install signal handler: ...`,
-exit 1) without touching the existing handler. Signal handling requests
-cooperative cancellation only: it does not promise forced termination
-of blocking work, hook execution after abrupt termination, or any
-supervisor behavior. Verify with
-`cargo test -p coconsole --no-default-features --features signals --lib --locked signals` and
+Without the feature or the opt-in no handler is installed and default signal
+disposition applies; the runtime-free core is unaffected either way. The handler
+is installed once per process and cannot be uninstalled, so in a process that
+runs an opted-in invocation first, a later invocation without the opt-in is not
+cancelled by the bridge, but the signal does not restore default disposition
+either: it is absorbed. The normal one-invocation-per-process shape is
+unaffected. If installation fails — for example the consumer already installed
+their own handler — the invocation does not run and the entry point reports a
+general failure (`failed to install signal handler: ...`, exit 1) without
+touching the existing handler. Signal handling requests cooperative cancellation
+only: it does not promise forced termination of blocking work, hook execution
+after abrupt termination, or any supervisor behavior. Verify with
+`cargo test -p coconsole --no-default-features --features signals --lib --locked signals`
+and
 `cargo test -p coconsole --no-default-features --features signals --test signal_cancellation --locked`
-(live-signal cases run on Unix; the sync, async and Tokio entry paths are
-each exercised against a real child process signal).
+(live-signal cases run on Unix; the sync, async and Tokio entry paths are each
+exercised against a real child process signal).
 
 **Graceful shutdown (implemented, #213).** A shutdown request is not a
 separate mechanism: it is cooperative cancellation on the active
@@ -314,64 +310,59 @@ finally execution is promised after abrupt termination. Verify with
 with the Tokio feature, `--test finally_hook_tokio`.
 
 **Secondary-failure precedence and reporting (implemented, #209).** Dispatch
-returns the primary outcome — handler success, a boxed handler failure, or
-the first failure that stopped dispatch (global binding, before hook,
-adapter, or a failed advance to the `Handler` phase) — verbatim, alongside
-every secondary failure as a `SecondaryFailure` (phase plus
-`CommandError`). A failed advance to
-`After` or `Finally`, once the primary outcome already exists, is
-secondary at that phase, recorded before that phase's hooks, and never
-replaces the primary outcome (#305); failures in user code itself are
-not converted and keep natural panic behavior (SPEC-14). Secondary order is
-deterministic execution order: after-hook failures first, in reverse
-registration order, then finally-hook failures, in reverse registration
-order. An asynchronous after/finally hook skipped unpolled on the
-synchronous path does not run and reports no failure. The crate-internal
-`execute_*_full` executors retain the `(primary, secondary)` pair for
-the application paths; the plain `execute_*` entry points keep their
+returns the primary outcome — handler success, a boxed handler failure, or the
+first failure that stopped dispatch (global binding, before hook, adapter, or a
+failed advance to the `Handler` phase) — verbatim, alongside every secondary
+failure as a `SecondaryFailure` (phase plus `CommandError`). A failed advance to
+`After` or `Finally`, once the primary outcome already exists, is secondary at
+that phase, recorded before that phase's hooks, and never replaces the primary
+outcome (#305); failures in user code itself are not converted and keep natural
+panic behavior (SPEC-14). Secondary order is deterministic execution order:
+after-hook failures first, in reverse registration order, then finally-hook
+failures, in reverse registration order. An asynchronous after/finally hook
+skipped unpolled on the synchronous path does not run and reports no failure.
+The crate-internal `execute_*_full` executors retain the `(primary, secondary)`
+pair for the application paths; the plain `execute_*` entry points keep their
 earlier signatures and discard secondaries. On the process paths (`run`,
-`run_async`, `run_tokio`), the primary outcome renders first; each secondary then
-follows on stderr as one `{phase} hook failure: {message}` line (phase
-`after` or `finally`). Exit status: a primary failure keeps its classified
-code; with no primary failure (success or explicit exit), the first
-secondary failure fixes the status; with neither, the primary status
-stands (SPEC-17). Verify with
+`run_async`, `run_tokio`), the primary outcome renders first; each secondary
+then follows on stderr as one `{phase} hook failure: {message}` line (phase
+`after` or `finally`). Exit status: a primary failure keeps its classified code;
+with no primary failure (success or explicit exit), the first secondary failure
+fixes the status; with neither, the primary status stands (SPEC-17). Verify with
 `cargo test -p coconsole --lib --locked secondary_failure_reporting_tests` and,
 with the Tokio feature,
 `cargo test -p coconsole --lib --features tokio --locked secondary_failure_reporting_tokio_tests`.
 
-**Integrated invocation lifecycle (implemented, #215).** Every supported
-entry point — `run`, `run_async`, `run_tokio`, and the in-process
-`try_run_with_args` on either composed application type — runs one lifecycle
-for a selected leaf, in this order: parse typed inputs (a parse failure is
-primary and runs no hooks, services, or handler) and bind globals (a binding
-failure is primary inside dispatch: no before hooks or handler run, finally
-hooks still finalize); on the synchronous path the mode check then rejects
-asynchronous leaves without polling them, after binding exactly as on the
-asynchronous path (#215); entry cancellation check; before hooks in
-registration order (the first failure is primary and skips the handler and
-the after hooks); pre-handler cancellation check; the handler with injected
-services resolved from the frozen registry; after hooks in reverse order;
-finally hooks in reverse order on every initiated invocation. Only when
-dispatch has fully completed — finally hooks included — does rendering
-commit output: the primary outcome renders first, each secondary follows as
-one `{phase} hook failure: {message}` line on stderr, and the status
-precedence above applies, on process streams and captured output alike.
-Help and version never enter dispatch: on every entry point they render
-display text with no hooks, no service construction, and no runtime started.
-Cancellation and shutdown integrate as cooperative observation of the
-invocation token at the documented points (SPEC-14, #211–#213); dropping the
-caller-polled future mid-work still runs only RAII cleanup. This
-render-after-finalization timing is the current implemented
-output/finalization boundary; whether any output may be committed before
-finalization completes was the open POC-04 / Stage 06.18 commit-order
-question, proposed for decision in the commit-order paragraph below
+**Integrated invocation lifecycle (implemented, #215).** Every supported entry
+point — `run`, `run_async`, `run_tokio`, and the in-process `try_run_with_args`
+on either composed application type — runs one lifecycle for a selected leaf, in
+this order: parse typed inputs (a parse failure is primary and runs no hooks,
+services, or handler) and bind globals (a binding failure is primary inside
+dispatch: no before hooks or handler run, finally hooks still finalize); on the
+synchronous path the mode check then rejects asynchronous leaves without polling
+them, after binding exactly as on the asynchronous path (#215); entry
+cancellation check; before hooks in registration order (the first failure is
+primary and skips the handler and the after hooks); pre-handler cancellation
+check; the handler with injected services resolved from the frozen registry;
+after hooks in reverse order; finally hooks in reverse order on every initiated
+invocation. Only when dispatch has fully completed — finally hooks included —
+does rendering commit output: the primary outcome renders first, each secondary
+follows as one `{phase} hook failure: {message}` line on stderr, and the status
+precedence above applies, on process streams and captured output alike. Help and
+version never enter dispatch: on every entry point they render display text with
+no hooks, no service construction, and no runtime started. Cancellation and
+shutdown integrate as cooperative observation of the invocation token at the
+documented points (SPEC-14, #211–#213); dropping the caller-polled future
+mid-work still runs only RAII cleanup. This render-after-finalization timing is
+the current implemented output/finalization boundary; whether any output may be
+committed before finalization completes was the open POC-04 / Stage 06.18
+commit-order question, proposed for decision in the commit-order paragraph below
 (P4) and not decided until that proposal is accepted. Verify with
 `cargo test -p coconsole --test lifecycle_integration --locked` and, with the
 Tokio multithread flavor,
 `cargo test -p coconsole --features tokio-multithread --test lifecycle_integration --locked`;
-the suite also runs under default features, so a sync-only application needs
-no Tokio.
+the suite also runs under default features, so a sync-only application needs no
+Tokio.
 
 **Commit order (P4 proposal — pending acceptance; merge accepts).**
 Stage 06 owns this decision (#29 spike, POC-04). The candidates are
@@ -491,76 +482,66 @@ composed facade is 06.04. Verify with
 `cargo test -p coconsole --features json --test console_streams --locked`.
 
 **Noninteractive reads (implemented, #25 / 06.15, caller-flag cell).**
-Caller-supplied interactivity wins (D30): a `Console` composed
-noninteractive through `Console::with_interactive(false)` is
-noninteractive regardless of the injected terminal snapshot — detection
-never decides this — and every facade is interactive by default.
-A noninteractive `read_line` refuses before the source is touched
-with the classified unavailable-input outcome (D44; [ADR-29](../decisions/ADR-29.md),
-maintainer decision via the stage coordinator, 2026-12-11): an
-`std::io::Error` of kind
-`Unsupported` carrying the fixed message
-`input unavailable: noninteractive mode`, pinned by the
-`noninteractive` tests. The read keeps its `io::Result` signature; no
-new error type is introduced. Nothing is appended and no input is
-consumed by a refused read, so an interactive derivation over the
-same streams still sees every byte. EOF is not this outcome: on the
-interactive path an at-EOF source still returns `Ok(0)`, exactly as
-06.01 specified. Interactive reads may block (D31); only the shared
-`coconsole-test-support` harness bounds them in tests (D45), with no
-readiness polling in `Console`. Active machine mode making reads
-noninteractive (D44) is the remaining cell: it lands behind the #20
-mode-API seam after #20 merges, by coordinated rebase of this slice —
-this slice stages the caller-flag cell only and invents no parallel
-mode mechanism. Verify with
+Caller-supplied interactivity wins (D30): a `Console` composed noninteractive
+through `Console::with_interactive(false)` is noninteractive regardless of the
+injected terminal snapshot — detection never decides this — and every facade is
+interactive by default. A noninteractive `read_line` refuses before the source
+is touched with the classified unavailable-input outcome (D44;
+[ADR-29](../decisions/ADR-29.md), maintainer decision via the stage coordinator,
+2026-12-11): an `std::io::Error` of kind `Unsupported` carrying the fixed
+message `input unavailable: noninteractive mode`, pinned by the `noninteractive`
+tests. The read keeps its `io::Result` signature; no new error type is
+introduced. Nothing is appended and no input is consumed by a refused read, so
+an interactive derivation over the same streams still sees every byte. EOF is
+not this outcome: on the interactive path an at-EOF source still returns
+`Ok(0)`, exactly as 06.01 specified. Interactive reads may block (D31); only the
+shared `coconsole-test-support` harness bounds them in tests (D45), with no
+readiness polling in `Console`. Active machine mode making reads noninteractive
+(D44) is the remaining cell: it lands behind the #20 mode-API seam after #20
+merges, by coordinated rebase of this slice — this slice stages the caller-flag
+cell only and invents no parallel mode mechanism. Verify with
 `cargo test -p coconsole --features json --test noninteractive --locked`.
 
-**Stream management (implemented, #12 / 06.03).** The facade exposes
-`Streams`, the three roles behind `Console` in SPEC-16 order: stdin for
-input behind `ConsoleInput`, stdout for primary results and stderr for
-diagnostics behind `std::io::Write + Send` sinks. `Streams::process()`
-binds buffered process stdin and the process stdout/stderr handles;
-`Streams::new(input, stdout, stderr)` injects all three roles at once,
-and `Console::with_streams` composes a `Console` from them while
-`Console::with_input` keeps its 06.01 meaning (injected stdin, process
-outputs). Construction performs no I/O. The named consumers are
-`Console::read_line` and the new `Console::write_stdout` /
-`Console::write_stderr`, each writing all bytes and flushing; I/O
-failures propagate as `std::io::Error` unchanged, with no status
-classification invented here (06.17 owns output-failure mapping).
-Injecting the streams at the application composition root for handler
-use is delivered by 06.04 (below); this slice does not change the single pipeline's
-sink binding, so the process entry points keep their locked process
-streams and the captured entry point keeps its buffers. The shared
-test harness lives in the dev-only `coconsole-test-support` crate —
-in-memory stream fixtures and the bounded timeout the noninteractive
+**Stream management (implemented, #12 / 06.03).** The facade exposes `Streams`,
+the three roles behind `Console` in SPEC-16 order: stdin for input behind
+`ConsoleInput`, stdout for primary results and stderr for diagnostics behind
+`std::io::Write + Send` sinks. `Streams::process()` binds buffered process stdin
+and the process stdout/stderr handles; `Streams::new(input, stdout, stderr)`
+injects all three roles at once, and `Console::with_streams` composes a
+`Console` from them while `Console::with_input` keeps its 06.01 meaning
+(injected stdin, process outputs). Construction performs no I/O. The named
+consumers are `Console::read_line` and the new `Console::write_stdout` /
+`Console::write_stderr`, each writing all bytes and flushing; I/O failures
+propagate as `std::io::Error` unchanged, with no status classification invented
+here (06.17 owns output-failure mapping). Injecting the streams at the
+application composition root for handler use is delivered by 06.04 (below); this
+slice does not change the single pipeline's sink binding, so the process entry
+points keep their locked process streams and the captured entry point keeps its
+buffers. The shared test harness lives in the dev-only `coconsole-test-support`
+crate — in-memory stream fixtures and the bounded timeout the noninteractive
 cases will use — and is not public API. Verify with
 `cargo test -p coconsole --features json --test console_streams --locked`.
 
-**Console facade (implemented, #13 / 06.04).** The composed facade owns
-the three stream roles behind per-stream locks and the capability
-snapshot supplied at composition
-(`Console::with_streams_and_capabilities`; availability lookup keeps
-the first boundary for a capability, as in `ExecutionContext`). Each
-role lock is held only for the synchronous read or write-and-flush
-inside one call and dropped before the call returns, so no lock is
-held across an `await` point (D33); `Console` is `Clone + Send +
-Sync` with `&self` methods, and clones share the same locked streams.
-Handlers receive the facade through frozen-service injection as a
-shared singleton (`Arc<Console>` built once at the composition root
-over `Console::with_streams`); the single text pipeline keeps its
-process/captured sink binding. A facade composed with `with_streams`
-has an empty capability snapshot by contract (`capability` returns
-`None`); composition that must expose availability supplies the
-snapshot via `with_streams_and_capabilities`. The composition attribute is renamed `#[console]` to
-`#[cli]` (D9/D52, breaking): the facade keeps the name `Console`, and
-the old name remains only as a migration diagnostic pointing at
-`#[cli]`. No prompt provider, trait, or dependency is introduced
-(D32; Stage 12 owns prompts). Verify with
+**Console facade (implemented, #13 / 06.04).** The composed facade owns the
+three stream roles behind per-stream locks and the capability snapshot supplied
+at composition (`Console::with_streams_and_capabilities`; availability lookup
+keeps the first boundary for a capability). Each role lock is held only for the
+synchronous read or write-and-flush inside one call and dropped before the call
+returns, so no lock is held across an `await` point (D33); `Console` is
+`Clone + Send + Sync` with `&self` methods, and clones share the same locked
+streams. Handlers receive the facade through frozen-service injection as a
+shared singleton (`Arc<Console>` built once at the composition root over
+`Console::with_streams`); the single text pipeline keeps its process/captured
+sink binding. A facade composed with `with_streams` has an empty capability
+snapshot by contract (`capability` returns `None`); composition that must expose
+availability supplies the snapshot via `with_streams_and_capabilities`. The
+composition attribute is renamed `#[console]` to `#[cli]` (D9/D52, breaking):
+the facade keeps the name `Console`, and the old name remains only as a
+migration diagnostic pointing at `#[cli]`. No prompt provider, trait, or
+dependency is introduced (D32; Stage 12 owns prompts). Verify with
 `cargo test -p coconsole --features json --test console_streams --test console_handler_injection --locked`
-and `python3 crates/coconsole-macros/tests/run-fixtures.py` (the
-`cli-migration` case).
-**Text messages (implemented, #14 / 06.05).** Info, warning and error
+and `python3 crates/coconsole-macros/tests/run-fixtures.py` (the `cli-migration`
+case). **Text messages (implemented, #14 / 06.05).** Info, warning and error
 messages are diagnostics with one routing table — level × mode × result:
 
 | Level | Text mode, success or failure | Machine mode, success | Machine mode, failure |
@@ -635,45 +616,38 @@ record only, distinct from the 06.04 feature-availability snapshot.
 Verify with
 `cargo test -p coconsole --features json --test console_streams --locked`.
 
-**ANSI styling (implemented, #16 / 06.07).** The facade renderer
-styles framed text messages (`Console::message` and its level
-shortcuts) when the target stream is styled under the D34
-precedence, evaluated per stream role from the injected snapshot
-and the facade's `ColorChoice`: machine > `CLICOLOR_FORCE` /
-`FORCE_COLOR` > explicit override > `NO_COLOR` > `CLICOLOR` /
-`TERM` > stream capability. Variable semantics: within the force
-slot `CLICOLOR_FORCE` is consulted first (any value other than
-`"0"` forces on; `"0"` forces nothing and falls through), then a
-present `FORCE_COLOR` decides outright (`"0"` forces off, above
-even an explicit override; any other value, including empty,
-forces on); below the force slot a present `NO_COLOR` (any value,
-including empty) forces off, `CLICOLOR="0"` and `TERM="dumb"`
-force off, and all else falls through to the stream's terminal
-flag. Styling wraps the message in its level color (info cyan,
-warning yellow, error red) with a reset before the single
-terminator; an empty message stays a plain blank line. Raw
-`write_stdout` / `write_stderr` writes are never styled or
-stripped, and the pipeline's own primary/secondary diagnostics
-carry no snapshot or choice yet, so they stay plain — styling
-applies to the facade message surface only. `ColorChoice::Machine`
-is facade-local staging for machine mode until the P1 mode API
-wires invocation-level modes in: it guarantees this facade never
-emits ANSI, even with force variables set, which is the machine
-cell this slice can honestly own (the full machine disposition
-remains 06.13). On Windows, activating VT mutates console mode —
-the documented exception to the no-global-mutation rule (D35):
-each styled handle is registered process-wide with its saved
-mode and a holder count: the first holder sets
-`ENABLE_VIRTUAL_TERMINAL_PROCESSING`, later holders join the
-registration, and the saved mode restores when the last holder
-drops — and only for composition-owned process streams
-(`Streams::process`). Injected streams never trigger a
-console-mode mutation, and the test suite runs on injected
-streams, so it cannot touch the runner's real console mode. The workspace lint is `unsafe_code = "deny"` so
-this VT module is the single sanctioned `unsafe` site. Verify
-with
-`cargo test -p coconsole --features json --test console_streams --locked`
-and `cargo check -p coconsole --target x86_64-pc-windows-gnu --locked`.
+**ANSI styling (implemented, #16 / 06.07).** The facade renderer styles framed
+text messages (`Console::message` and its level shortcuts) when the target
+stream is styled under the D34 precedence, evaluated per stream role from the
+injected snapshot and the facade's `ColorChoice`: machine > `CLICOLOR_FORCE` /
+`FORCE_COLOR` > explicit override > `NO_COLOR` > `CLICOLOR` / `TERM` > stream
+capability. Variable semantics: within the force slot `CLICOLOR_FORCE` is
+consulted first (any value other than `"0"` forces on; `"0"` forces nothing and
+falls through), then a present `FORCE_COLOR` decides outright (`"0"` forces off,
+above even an explicit override; any other value, including empty, forces on);
+below the force slot a present `NO_COLOR` (any value, including empty) forces
+off, `CLICOLOR="0"` and `TERM="dumb"` force off, and all else falls through to
+the stream's terminal flag. Styling wraps the message in its level color (info
+cyan, warning yellow, error red) with a reset before the single terminator; an
+empty message stays a plain blank line. Raw `write_stdout` / `write_stderr`
+writes are never styled or stripped, and the pipeline's own primary/secondary
+diagnostics carry no snapshot or choice yet, so they stay plain — styling
+applies to the facade message surface only. `ColorChoice::Machine` is
+facade-local staging for machine mode until the P1 mode API wires
+invocation-level modes in: it guarantees this facade never emits ANSI, even with
+force variables set, which is the machine cell this slice can honestly own (the
+full machine disposition remains 06.13). On Windows, activating VT mutates
+console mode — the documented exception to the no-global-mutation rule (D35):
+each styled handle is registered process-wide with its saved mode and a holder
+count: the first holder sets `ENABLE_VIRTUAL_TERMINAL_PROCESSING`, later holders
+join the registration, and the saved mode restores when the last holder drops —
+and only for composition-owned process streams (`Streams::process`). Injected
+streams never trigger a console-mode mutation, and the test suite runs on
+injected streams, so it cannot touch the runner's real console mode. The
+workspace lint is `unsafe_code = "deny"` so this VT module is the single
+sanctioned `unsafe` site. Verify with
+`cargo test -p coconsole --features json --test console_streams --locked` and
+`cargo check -p coconsole --target x86_64-pc-windows-gnu --locked`.
 
 **Mixed-mode activation (proposed amendment, #21 / package P1).** This
 section is a proposal for the concrete activation API decided in outline
@@ -752,13 +726,16 @@ cargo feature. In a text-only build there is no built-in `--json`
 argument: an undeclared `--json` is an ordinary unknown argument
 (invalid usage), and an application may still declare its own `--json`
 flag with its own meaning, which the framework then ignores for
-rendering. Repeating `--json` in one invocation is idempotent — the
-flag is present, once is enough. Unlike an application boolean global,
-which the parser accepts only once (a second occurrence is invalid
-usage, exit 2), the built-in flag is resolved as present at any scope
-level and is never inserted into the bindable options map, where that
-once-only check lives; `tool --json subcommand --json` therefore still
-selects machine mode.
+rendering. The built-in flag follows ordinary Clap boolean-global
+semantics (ADR-31): it is resolved as present at any scope level and
+never inserted into the bindable options map, but repeating it within
+one scope level is invalid usage (exit 2), exactly like an application
+boolean global; `tool --json subcommand --json` still selects machine
+mode because each scope projects its own occurrence.
+
+With the optional `color` cargo feature, help and parse-error text
+carries Clap styles on terminals; captured output, machine rendering
+and non-terminal streams are always plain (ADR-31).
 
 When the feature is on, the spelling `json` is reserved at every scope:
 an application input — in the `#[cli]` globals group or in any command,
@@ -1039,25 +1016,22 @@ ordinary command results. Custom output and machine framing are separate work.
 
 **Native returns and line termination (06.08, #17; P2 amendment).** The
 compatible native handler returns are `()`, `String`, `ExitCode`, and
-`Result<T, CommandError>` where `T` is one of those three, plus any user
-type preserving through the internal `NativeValue` seam; custom values
-using the public `CommandOutput` trait normalize through
-`normalize_command_output` at the same stage; no
-other error type is compatible. A type alias behaves exactly like its underlying type
-by Rust type identity. The typed handler value reaches the output layer
-preserved, not stringified: an `ExitCode` success arrives as an explicit
-status, never as text. Compatibility is rejected at compile time at the
-generated adapter and, for erased registrations that bypass that adapter,
-by a runtime guard before the handler runs, so an unsupported shape
-never invokes the handler. This amendment is a proposal pending
-maintainer acceptance through the ADR change process
-(`docs/decisions/change-process.md` §§2–3); merging the change that
-records it only files the proposal and is not its acceptance. It
-governs nothing until a numbered ADR recording these native-return
-rules is Accepted and the normative text is revised in that same
-change, and until the implementing integration adds its fixtures;
-only an Accepted ADR governs in the interim (see Precedence in this
-directory's README).
+`Result<T, CommandError>` where `T` is one of those three, plus any user type
+preserving through the internal `NativeValue` seam; custom values using the
+public `CommandOutput` trait normalize through `normalize_command_output` at the
+same stage; no other error type is compatible. A type alias behaves exactly like
+its underlying type by Rust type identity. The typed handler value reaches the
+output layer preserved, not stringified: an `ExitCode` success arrives as an
+explicit status, never as text. Compatibility is rejected at compile time at the
+generated adapter and, for erased registrations that bypass that adapter, by a
+runtime guard before the handler runs, so an unsupported shape never invokes the
+handler. This amendment is a proposal pending maintainer acceptance through the
+ADR change process (`docs/decisions/change-process.md` §§2–3); merging the
+change that records it only files the proposal and is not its acceptance. It
+governs nothing until a numbered ADR recording these native-return rules is
+Accepted and the normative text is revised in that same change, and until the
+implementing integration adds its fixtures; only an Accepted ADR governs in the
+interim (see Precedence in this directory's README).
 
 Native-return termination belongs to this slice and covers the text path
 only: a non-empty `String` is written verbatim with exactly one trailing
@@ -1205,60 +1179,54 @@ binding; wiring them into the application entry points is 06.04.
 Verify with
 `cargo test -p coconsole --test text_output --locked`.
 
-**Custom command output (implemented, #18 / 06.09).** The facade owns
-the `CommandOutput` trait (D19); core stays free of rendering and
-serialization. Text rendering is always available through
-`render_text` (`None` is silent); JSON capability is the associated
-constant `JSON_CAPABLE`, queryable as `<T as CommandOutput>::JSON_CAPABLE`
-on the type before any handler runs (D53), and defaults to `false`.
-`render_json` returns already-serialized JSON text with a `None`
-default, so no serde type appears in the trait signature and a
-text-only type needs no serializer in its dependency graph; consuming
-the payload for machine output is implemented behind the facade
-`json` feature (06.11, #20): the value is captured unstringified at
-the normalization stage (`normalize_command_output_preserved`), and
-machine-mode rejection of a text-only return happens before the
-handler in the generated adapter guard. On the text path a
-custom value enters the single pipeline at its internal
-output-normalization stage, which is also the seam typed-value
-preservation (#17) attaches to; it adds no parallel output API. The
-intermediate `CommandResult` alias is removed everywhere (core
-definition, facade re-export, and the planned-execution signatures,
-which now spell `Result<T, CommandError>`; type identity
-is unchanged); the derive is implemented separately (#19, below).
+**Custom command output (implemented, #18 / 06.09).** The facade owns the
+`CommandOutput` trait (D19); core stays free of rendering and serialization.
+Text rendering is always available through `render_text` (`None` is silent);
+JSON capability is the associated constant `JSON_CAPABLE`, queryable as
+`<T as CommandOutput>::JSON_CAPABLE` on the type before any handler runs (D53),
+and defaults to `false`. `render_json` returns already-serialized JSON text with
+a `None` default, so no serde type appears in the trait signature and a
+text-only type needs no serializer in its dependency graph; consuming the
+payload for machine output is implemented behind the facade `json` feature
+(06.11, #20): the value is captured unstringified at the normalization stage
+(`normalize_command_output_preserved`), and machine-mode rejection of a
+text-only return happens before the handler in the generated adapter guard. On
+the text path a custom value enters the single pipeline at its internal
+output-normalization stage, which is also the seam typed-value preservation
+(#17) attaches to; it adds no parallel output API. The intermediate
+`CommandResult` alias is removed everywhere (core definition, facade re-export,
+and the planned-execution signatures, which now spell `Result<T, CommandError>`;
+type identity is unchanged); the derive is implemented separately (#19, below).
 Verify with
 `cargo test -p coconsole --no-default-features --test command_output_trait --locked`
-and `cargo test -p coconsole --features json --test command_output_trait --locked`.
+and
+`cargo test -p coconsole --features json --test command_output_trait --locked`.
 
-**Output derive (implemented, #19 / 06.10).** The unconditional
-derive in `coconsole-macros` (no feature gate, D54; re-exported by
-the facade under the trait's name in the macro namespace) generates
-a `CommandOutput` implementation referencing the resolved facade
-trait path, so Cargo renames of the facade keep working. A bare
-derive is text-only: the capability constant is `false`,
-`render_text` delegates to the type's `std::fmt::Display`
-implementation, and no serializer enters the dependency graph; a
-type without `Display` fails to compile. The type-level
-`#[coconsole(json)]` helper — confirmed by the maintainer via the
-stage coordinator on 2026-12-11 — opts into JSON capability: the
-constant is `true` and `render_json` delegates to the facade's
-internal serializer, whose `serde_core`/`serde_json` dependencies
-exist only under the facade `json` feature, so a JSON-opted type
-compiled without that feature fails to compile instead of silently
-degrading to text. The type supplies its own `serde::Serialize`
-implementation (typically a serde derive beside this one); which
-fields serialize and how they are named or skipped stay serde's
-grammar, and the derive declares no field attributes. `json`
-accepts the bare spelling or a boolean value (`json = false` is the
-explicit text-only spelling); unknown, duplicate and non-boolean
-uses are spanned compile errors. Consuming the payload for machine
-output remains behind the `json` feature (#20); the derive only
+**Output derive (implemented, #19 / 06.10).** The unconditional derive in
+`coconsole-macros` (no feature gate, D54; re-exported by the facade under the
+trait's name in the macro namespace) generates a `CommandOutput` implementation
+referencing the resolved facade trait path, so Cargo renames of the facade keep
+working. A bare derive is text-only: the capability constant is `false`,
+`render_text` delegates to the type's `std::fmt::Display` implementation, and no
+serializer enters the dependency graph; a type without `Display` fails to
+compile. The type-level `#[coconsole(json)]` helper — confirmed by the
+maintainer via the stage coordinator on 2026-12-11 — opts into JSON capability:
+the constant is `true` and `render_json` delegates to the facade's internal
+serializer, whose `serde_core`/`serde_json` dependencies exist only under the
+facade `json` feature, so a JSON-opted type compiled without that feature fails
+to compile instead of silently degrading to text. The type supplies its own
+`serde::Serialize` implementation (typically a serde derive beside this one);
+which fields serialize and how they are named or skipped stay serde's grammar,
+and the derive declares no field attributes. `json` accepts the bare spelling or
+a boolean value (`json = false` is the explicit text-only spelling); unknown,
+duplicate and non-boolean uses are spanned compile errors. Consuming the payload
+for machine output remains behind the `json` feature (#20); the derive only
 expresses capability and payload. Verify with
 `cargo test -p coconsole --no-default-features --test command_output_trait --locked`,
 `cargo test -p coconsole --features json --test command_output_trait --locked`,
 `python3 crates/coconsole-macros/tests/run-fixtures.py`, and
-`python3 scripts/check_architecture.py` (the minimal facade tree
-resolves no serde package).
+`python3 scripts/check_architecture.py` (the minimal facade tree resolves no
+serde package).
 
 **Structured machine errors (proposed amendment, #22 / package P3).**
 The error object shape above is proposed here, pending maintainer
@@ -1312,21 +1280,33 @@ pending demonstrated demand.
 A composed application is reusable across repeated in-process invocations:
 `try_run_with_args` borrows the application on both composed types
 (`RootApplication` and `CommandApplication`) instead of consuming it, so
-consumer code can call it again for the next unit of work while owning
-polling, scheduling, restart and supervision policy itself. Each call is one
-independent invocation — a fresh cancellation token, per-call hooks and
-service resolution — over the shared frozen registry. There is no framework
-loop, supervisor, scheduler, queue engine or daemon manager behind the pair.
-With the `signals` opt-in, the bridge is installed for the duration of each
-in-process call, so a supported signal cancels the in-flight invocation
-exactly as on the process entry points; between calls, shutdown is governed
-by the consumer's own loop condition. The process entry points (`run`,
-`run_async`, `run_tokio`) keep their consuming one-shot shape. Verify with
-`cargo test -p coconsole --test persistent_application --locked` and, with
-the `signals` feature,
+consumer code can call it again for the next unit of work while owning polling,
+scheduling, restart and supervision policy itself. Each call is one independent
+invocation — a fresh cancellation token, per-call hooks and service resolution —
+over the shared frozen registry. There is no framework loop, supervisor,
+scheduler, queue engine or daemon manager behind the pair. With the `signals`
+opt-in, the bridge is installed for the duration of each in-process call, so a
+supported signal cancels the in-flight invocation exactly as on the process
+entry points; between calls, shutdown is governed by the consumer's own loop
+condition. The process entry points (`run`, `run_async`, `run_tokio`) keep their
+consuming one-shot shape. Verify with
+`cargo test -p coconsole --test persistent_application --locked` and, with the
+`signals` feature,
 `cargo test -p coconsole --features signals --test signal_cancellation --locked signal_cancels_the_waiting_iteration_of_a_consumer_loop`.
 
 #### SPEC-27
 
-**Optional prompt provider.** Interactive prompting is optional. Inquire is the sole official provider; third parties may implement the public, provider-neutral PromptProvider extension contract without depending on Clap or Inquire. The application composition root is the sole declarative registration point (including standalone root applications). At most one provider is selected and instantiated per application before execution; its identity is immutable for the application's lifetime. No command/group overrides, DI replacements, hooks, flags, environment/config switches, runtime setters or fallback providers. Isolated tests may compose a different application root, never replace a running provider. Contracts must be usable without pulling Inquire into the dependency graph. Validate capabilities before execution and reject duplicate registrations. Exact feature names, signatures and construction mechanics require evidence; no parallel manual registration API.
-Implementation of advanced prompting remains post-MVP (Stage 12); Stage 06 preserves the boundary.
+**Optional prompt provider.** Interactive prompting is optional. Inquire is the
+sole official provider; third parties may implement the public, provider-neutral
+PromptProvider extension contract without depending on Clap or Inquire. The
+application composition root is the sole declarative registration point
+(including standalone root applications). At most one provider is selected and
+instantiated per application before execution; its identity is immutable for the
+application's lifetime. No command/group overrides, DI replacements, hooks,
+flags, environment/config switches, runtime setters or fallback providers.
+Isolated tests may compose a different application root, never replace a running
+provider. Contracts must be usable without pulling Inquire into the dependency
+graph. Validate capabilities before execution and reject duplicate
+registrations. Exact feature names, signatures and construction mechanics
+require evidence; no parallel manual registration API. Implementation of
+advanced prompting remains post-MVP (Stage 12); Stage 06 preserves the boundary.

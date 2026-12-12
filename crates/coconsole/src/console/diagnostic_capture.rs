@@ -1,10 +1,6 @@
-//! Per-invocation diagnostic capture for machine mode (06.13,
-//! #23; maintainer decision via the stage coordinator 2026-12-11,
-//! with per-invocation isolation semantics).
-//!
-//! Split out of `console.rs` following the `text_output/tests`
-//! precedent; the composition and message surface stay in the
-//! parent module.
+//! Per-invocation diagnostic capture for machine mode, with
+//! per-invocation isolation semantics. The composition and message
+//! surface stay in the parent module.
 
 use std::{
     cell::RefCell,
@@ -17,11 +13,9 @@ use std::{
 use std::io::Write;
 
 use super::{MessageLevel, lock};
-use crate::{machine_error::MachineDiagnostic, text_output::OutputMode};
+use crate::{machine_error::MachineDiagnostic, output::OutputMode};
 
-/// Per-invocation capture state for handler diagnostics in machine
-/// mode (06.13, #23; maintainer decision via the stage coordinator
-/// 2026-12-11, with per-invocation isolation semantics).
+/// Per-invocation capture state for handler diagnostics in machine mode.
 ///
 /// The execution boundary creates one capture per invocation whose
 /// resolved mode is machine and enters it around dispatch (see
@@ -32,13 +26,15 @@ use crate::{machine_error::MachineDiagnostic, text_output::OutputMode};
 /// singleton — identity, frozen services, and per-stream locks —
 /// is unchanged. The pipeline folds the taken diagnostics into
 /// the versioned error document on failure and drops them on
-/// success (SPEC-16 routing table, D5). A disabled capture (text
+/// success. A disabled capture (text
 /// mode) never records: entering it is a no-op and messages keep
 /// their text-mode write-through behavior exactly.
 #[derive(Clone)]
 pub(crate) struct DiagnosticCapture {
     enabled: bool,
-    buffer: Arc<Mutex<Vec<MachineDiagnostic>>>,
+    /// `None` exactly when disabled: text-mode dispatches never
+    /// allocate a buffer they cannot record into.
+    buffer: Option<Arc<Mutex<Vec<MachineDiagnostic>>>>,
 }
 
 impl DiagnosticCapture {
@@ -46,14 +42,17 @@ impl DiagnosticCapture {
     pub(crate) fn for_mode(mode: OutputMode) -> Self {
         Self {
             enabled: mode.is_machine(),
-            buffer: Arc::new(Mutex::new(Vec::new())),
+            buffer: mode.is_machine().then(|| Arc::new(Mutex::new(Vec::new()))),
         }
     }
 
     /// Takes the diagnostics recorded into this capture, in
     /// recording order. Later takes see only later recordings.
     pub(crate) fn take(&self) -> Vec<MachineDiagnostic> {
-        lock(&self.buffer).drain(..).collect()
+        match &self.buffer {
+            Some(buffer) => lock(buffer).drain(..).collect(),
+            None => Vec::new(),
+        }
     }
 
     /// Enters this capture on the current thread until the guard
@@ -79,10 +78,13 @@ impl Drop for DiagnosticCaptureGuard {
         if let Some(capture) = &self.capture {
             CAPTURE_STACK.with(|stack| {
                 let mut stack = stack.borrow_mut();
-                if let Some(position) = stack
-                    .iter()
-                    .rposition(|entered| Arc::ptr_eq(&entered.buffer, &capture.buffer))
-                {
+                if let Some(position) = stack.iter().rposition(|entered| {
+                    entered
+                        .buffer
+                        .as_ref()
+                        .zip(capture.buffer.as_ref())
+                        .is_some_and(|(a, b)| Arc::ptr_eq(a, b))
+                }) {
                     stack.remove(position);
                 }
             });
@@ -91,12 +93,12 @@ impl Drop for DiagnosticCaptureGuard {
 }
 
 thread_local! {
-    /// Captures of the machine-mode invocations executing on this
-    /// thread, innermost last. Execution enters one capture per
-    /// poll segment (asynchronous paths) or per synchronous
-    /// dispatch, so interleaved invocations on one thread each
-    /// record into their own buffer and nested invocations record
-    /// into the innermost.
+ /// Captures of the machine-mode invocations executing on this
+ /// thread, innermost last. Execution enters one capture per
+ /// poll segment (asynchronous paths) or per synchronous
+ /// dispatch, so interleaved invocations on one thread each
+ /// record into their own buffer and nested invocations record
+ /// into the innermost.
     static CAPTURE_STACK: RefCell<Vec<DiagnosticCapture>> = const { RefCell::new(Vec::new()) };
 }
 
@@ -113,15 +115,17 @@ thread_local! {
 pub(crate) fn record_diagnostic(level: MessageLevel, text: &str) -> bool {
     let text = text.strip_suffix('\n').unwrap_or(text);
     let capture = CAPTURE_STACK.with(|stack| stack.borrow().last().cloned());
-    if let Some(capture) = capture {
-        lock(&capture.buffer).push(MachineDiagnostic::new(level, text));
+    if let Some(capture) = capture
+        && let Some(buffer) = &capture.buffer
+    {
+        lock(buffer).push(MachineDiagnostic::new(level, text));
         return true;
     }
     false
 }
 
 /// Future wrapper entering `capture` around every poll of the
-/// inner future (06.13 per-invocation isolation): an asynchronous
+/// inner future (per-invocation isolation): an asynchronous
 /// invocation may migrate threads and interleave with others
 /// between polls, so capture follows poll segments on whichever
 /// thread is polling, never ambient state held across an await.
@@ -154,7 +158,7 @@ impl<F: Future> Future for DiagnosticCaptureFuture<F> {
 }
 
 /// Surfaces diagnostics captured during a machine-mode invocation
-/// whose caller uses a non-rendering executor wrapper (06.13):
+/// whose caller uses a non-rendering executor wrapper:
 /// those wrappers discard the `_full` tuple's diagnostics element
 /// and render no document, so the captured handler messages are
 /// written as plain terminated diagnostics lines instead of
@@ -167,7 +171,7 @@ pub(crate) fn surface_dropped_diagnostics(
     diagnostics: &[MachineDiagnostic],
 ) {
     for diagnostic in diagnostics {
-        let _ = crate::text_output::write_text_message(
+        let _ = crate::output::write_text_message(
             stderr,
             diagnostic.level(),
             diagnostic.message(),

@@ -21,11 +21,11 @@ python3 experiments/03-18-macro-build-cost/bench.py --samples 3 --runtime-sample
   --output /tmp/coconsole-macro-cost.json
 ```
 
-For the paired 500-command optimization experiment, use a second checkout
-of the measured base revision and apply `quote-without-reparse.patch` there with `git apply --unidiff-zero`.
-Pass its absolute path as `--candidate` to the same command. The patch is
-experimental and not part of the production macro unless explicitly stated
-in the results.
+For the paired 500-command optimization experiment, use a second checkout of the
+measured base revision and apply `quote-without-reparse.patch` there with
+`git apply --unidiff-zero`. Pass its absolute path as `--candidate` to the same
+command. The patch is experimental and not part of the production macro unless
+explicitly stated in the results.
 
 Each clean release measurement uses a fresh Cargo target directory after
 dependency downloads have been cached. Host-only timings build
@@ -43,12 +43,13 @@ exact normal/build feature graph for the proc macro.
 
 ## Measured result
 
-[Raw results](evidence-linux.json) were recorded against `f70c79ee6a694fbc7bc1112a30be8fc5b2788592223f8497b357f3939989b9b4`
-with Rust 1.100.1 on Linux x86_64 (Linux-6.18.64-x86_64-with-glibc2.41), AMD EPYC 9V74 80-Core Processor,
-9 CPUs available and 4 Cargo jobs. There are
-three build samples per variant/scale and seven process runs per clean binary.
-The checkout marked dirty in the baseline data contains the untracked
-measurement harness only; the candidate has the attached experimental patch.
+[Raw results](evidence-linux.json) were recorded against
+`f70c79ee6a694fbc7bc1112a30be8fc5b2788592223f8497b357f3939989b9b4` with Rust
+1.100.1 on Linux x86_64 (Linux-6.18.64-x86_64-with-glibc2.41), AMD EPYC 9V74
+80-Core Processor, 9 CPUs available and 4 Cargo jobs. There are three build
+samples per variant/scale and seven process runs per clean binary. The checkout
+marked dirty in the baseline data contains the untracked measurement harness
+only; the candidate has the attached experimental patch.
 
 All times below are milliseconds, as median (min–max). Sizes are stripped
 executable bytes. Runtime intervals pool the 21 process launches per row.

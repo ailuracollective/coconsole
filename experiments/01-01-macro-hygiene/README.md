@@ -1,9 +1,10 @@
 # 01.01: Procedural macro hygiene
 
-This spike answers [issue #23](https://github.com/ailuracollective/coconsole/issues/23).
-It is a separate, unpublished Cargo workspace with its own lockfile. It does
-not change the seven production members, their lockfile, features, supported
-API, or CI. All annotations and adapter names here are experimental.
+This spike answers
+[issue #23](https://github.com/ailuracollective/coconsole/issues/23). It is a
+separate, unpublished Cargo workspace with its own lockfile. It does not change
+the seven production members, their lockfile, features, supported API, or CI.
+All annotations and adapter names here are experimental.
 
 ## Reproduce
 

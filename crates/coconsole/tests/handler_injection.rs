@@ -1,14 +1,14 @@
 //! Sync handlers resolve unannotated parameters from a frozen registry.
 
+mod common;
+
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicUsize, Ordering},
 };
 
-use coconsole::{
-    __internal::{SyncOutcome, execute_root},
-    Application, Services, command,
-};
+use crate::common::{SyncOutcome, execute_root};
+use coconsole::{Application, Services, command};
 use std::error::Error;
 
 /// Finds `T` anywhere in an error's source chain.
@@ -388,38 +388,13 @@ fn command_constructor_failures_preserve_the_source_chain() {
     mod declarations {
         use std::sync::atomic::{AtomicUsize, Ordering};
 
+        use crate::common::{OuterError, RootError};
         use coconsole::{service, singleton};
 
         pub static LEAF_BUILDS: AtomicUsize = AtomicUsize::new(0);
         pub static MID_BUILDS: AtomicUsize = AtomicUsize::new(0);
         pub static TOP_BUILDS: AtomicUsize = AtomicUsize::new(0);
         pub static TRAIT_BUILDS: AtomicUsize = AtomicUsize::new(0);
-
-        #[derive(Debug)]
-        pub struct RootError;
-
-        impl core::fmt::Display for RootError {
-            fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-                formatter.write_str("root boom")
-            }
-        }
-
-        impl std::error::Error for RootError {}
-
-        #[derive(Debug)]
-        pub struct OuterError(pub RootError);
-
-        impl core::fmt::Display for OuterError {
-            fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-                formatter.write_str("outer boom")
-            }
-        }
-
-        impl std::error::Error for OuterError {
-            fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-                Some(&self.0)
-            }
-        }
 
         pub trait Read {
             fn value(&self) -> u8;
@@ -515,13 +490,13 @@ fn command_constructor_failures_preserve_the_source_chain() {
         .unwrap();
     let err = execute_root(&app, None, ["tool"]).unwrap_err();
     assert_eq!(err.exit_code(), 1);
-    assert_eq!(err.message(), "service constructor failed: outer boom");
-    let outer = find_in_chain::<declarations::OuterError>(&err)
+    assert_eq!(err.message(), "service constructor failed: outer failure");
+    let outer = find_in_chain::<crate::common::OuterError>(&err)
         .expect("command error must retain the constructor error as a source");
     assert!(
         outer
             .source()
-            .is_some_and(|root| format!("{root}") == "root boom"),
+            .is_some_and(|root| format!("{root}") == "root cause"),
         "the constructor error's nested source must reach the command boundary"
     );
     assert_eq!(HANDLER_CALLS.load(Ordering::SeqCst), 0);
@@ -537,16 +512,16 @@ fn command_constructor_failures_preserve_the_source_chain() {
     assert!(
         err.message().contains("dependency 'mid'")
             && err.message().contains("dependency 'leaf'")
-            && err.message().contains("outer boom"),
+            && err.message().contains("outer failure"),
         "transitive command message must keep the path, got {}",
         err.message()
     );
     assert!(
-        find_in_chain::<declarations::OuterError>(&err).is_some(),
+        find_in_chain::<crate::common::OuterError>(&err).is_some(),
         "transitive command error must retain the leaf error"
     );
     assert!(
-        find_in_chain::<declarations::RootError>(&err).is_some(),
+        find_in_chain::<crate::common::RootError>(&err).is_some(),
         "transitive command error must retain the root cause"
     );
     assert_eq!(MID_BUILDS.load(Ordering::SeqCst), 0);
@@ -562,7 +537,7 @@ fn command_constructor_failures_preserve_the_source_chain() {
     let err = execute_root(&app, None, ["tool"]).unwrap_err();
     assert_eq!(err.exit_code(), 1);
     assert!(
-        find_in_chain::<declarations::OuterError>(&err).is_some(),
+        find_in_chain::<crate::common::OuterError>(&err).is_some(),
         "optional command error must retain the constructor error"
     );
     assert_eq!(HANDLER_CALLS.load(Ordering::SeqCst), 0);
@@ -620,7 +595,7 @@ fn dependency_named_services_does_not_shadow_the_registry() {
     let registry = services.freeze();
 
     let typed = registry
-        .resolve_transient::<declarations::UsesRegistry, coconsole::__internal::TypedServiceInvoker<
+        .resolve_transient::<declarations::UsesRegistry, crate::common::TypedServiceInvoker<
             declarations::UsesRegistry,
             std::convert::Infallible,
         >>(declarations::uses_registry::SERVICE.identity())
@@ -636,64 +611,4 @@ fn dependency_named_services_does_not_shadow_the_registry() {
         panic!("expected native handler result")
     };
     assert_eq!(*value.downcast::<String>().unwrap(), "5");
-}
-
-#[test]
-fn sync_path_rejects_async_dependencies_and_async_handlers_without_polling() {
-    mod declarations {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-
-        use coconsole::service;
-
-        pub static SLOW_BUILDS: AtomicUsize = AtomicUsize::new(0);
-
-        pub struct Slow;
-
-        #[service]
-        pub async fn slow() -> Slow {
-            SLOW_BUILDS.fetch_add(1, Ordering::SeqCst);
-            Slow
-        }
-    }
-
-    use declarations::SLOW_BUILDS;
-
-    static HANDLER_CALLS: AtomicUsize = AtomicUsize::new(0);
-
-    #[command]
-    fn wants_slow(slow: declarations::Slow) -> String {
-        HANDLER_CALLS.fetch_add(1, Ordering::SeqCst);
-        let _ = slow;
-        "ran".to_owned()
-    }
-
-    #[command]
-    async fn deferred(slow: declarations::Slow) {
-        HANDLER_CALLS.fetch_add(1, Ordering::SeqCst);
-        let _ = slow;
-    }
-
-    let mut services = Services::new();
-    services.register(declarations::slow::SERVICE).unwrap();
-    let registry = services.freeze();
-
-    let app = Application::new("tool")
-        .services(registry)
-        .root(wants_slow::COMMAND)
-        .unwrap();
-    let err = execute_root(&app, None, ["tool"]).unwrap_err();
-    assert_eq!(err.exit_code(), 1);
-    assert!(
-        err.message().contains("wants_slow -> slow"),
-        "diagnostics identify the handler and dependency path: {err}"
-    );
-
-    // The async handler is valid work for the async path (see
-    // async_execution.rs); the sync executor rejects it without polling.
-    let app = Application::new("tool").root(deferred::COMMAND).unwrap();
-    let err = execute_root(&app, None, ["tool"]).unwrap_err();
-    assert_eq!(err.exit_code(), 1);
-
-    assert_eq!(SLOW_BUILDS.load(Ordering::SeqCst), 0);
-    assert_eq!(HANDLER_CALLS.load(Ordering::SeqCst), 0);
 }

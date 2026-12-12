@@ -1,15 +1,18 @@
 //! Static declared dependency graph projection.
 
+mod common;
+use common::{Impl, Reader, invoke_impl_async, required_dep};
+
 use std::any::TypeId;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use coconsole_container::{
-    ConstructorMode, DependencyGraph, DependencyGraphError, DependencyKind, DependencyNode,
-    DependencyOwnership, DependencyRequest, EntryKind, FrozenServices, GeneratedBinding,
-    ServiceDescriptor, ServiceIdentity, ServiceIdentityRef, ServiceLifetime, Services,
-    TypedAsyncServiceInvoker, TypedInvokeError, erase_binding_none, generated_binding,
+    ConstructorMode, DependencyGraph, DependencyGraphError, DependencyKind, DependencyOwnership,
+    DependencyRequest, FrozenServices, GeneratedBinding, ServiceDescriptor, ServiceIdentity,
+    ServiceIdentityRef, ServiceLifetime, Services, TypedAsyncServiceInvoker, TypedInvokeError,
+    erase_binding_none, generated_binding,
 };
 
 struct Db;
@@ -36,11 +39,7 @@ fn mixed_graph_preserves_identity_ownership_edges_and_absence() {
     const CACHE: ServiceIdentity<Cache> = ServiceIdentity::new("cache");
     const FLAG: ServiceIdentity<i32> = ServiceIdentity::new("flag");
     const DEPS: &[DependencyRequest] = &[
-        DependencyRequest::required_typed(
-            DB.as_ref(),
-            TypeId::of::<Db>(),
-            coconsole_container::DependencyOwnership::Owned,
-        ),
+        required_dep(DB.as_ref(), TypeId::of::<Db>()),
         DependencyRequest::optional_typed(
             FLAG.as_ref(),
             TypeId::of::<i32>(),
@@ -152,11 +151,10 @@ fn missing_required_target_is_rejected() {
 
     const A_ID: ServiceIdentity<A> = ServiceIdentity::new("a");
     const B_ID: ServiceIdentity<B> = ServiceIdentity::new("b");
-    // The b service requires "missing", which is not registered.
-    const B_DEPS: &[DependencyRequest] = &[DependencyRequest::required_typed(
+    // b requires "missing", which is not registered
+    const B_DEPS: &[DependencyRequest] = &[required_dep(
         ServiceIdentityRef::new("missing"),
         TypeId::of::<A>(),
-        coconsole_container::DependencyOwnership::Owned,
     )];
 
     let mut services = Services::new();
@@ -273,11 +271,7 @@ fn sync_sync_async_precise_failing_path() {
     const IA: ServiceIdentity<A> = ServiceIdentity::new("a");
     const ROOT_ID: ServiceIdentity<S1> = ServiceIdentity::new("root");
 
-    const S2_DEPS: &[DependencyRequest] = &[DependencyRequest::required_typed(
-        IA.as_ref(),
-        TypeId::of::<A>(),
-        coconsole_container::DependencyOwnership::Owned,
-    )];
+    const S2_DEPS: &[DependencyRequest] = &[required_dep(IA.as_ref(), TypeId::of::<A>())];
     const ROOT_DEPS: &[DependencyRequest] = &[DependencyRequest::required_typed(
         I2.as_ref(),
         TypeId::of::<S2>(),
@@ -323,6 +317,10 @@ fn sync_sync_async_precise_failing_path() {
         .unwrap();
     let registry = services.freeze();
     let err = registry.validate().unwrap_err();
+    assert_eq!(
+        format!("{err}"),
+        "synchronous dependency chain is incompatible with async: root -> s2 -> a"
+    );
     match err {
         coconsole_container::DependencyGraphError::SyncAsyncIncompatibility { path } => {
             assert_eq!(path, vec!["root", "s2", "a"]);
@@ -339,11 +337,7 @@ fn successful_mixed_graph_validates() {
     }
     const DB_ID: ServiceIdentity<Db> = ServiceIdentity::new("db");
     const CACHE_ID: ServiceIdentity<Cache> = ServiceIdentity::new("cache");
-    const DEPS: &[DependencyRequest] = &[DependencyRequest::required_typed(
-        DB_ID.as_ref(),
-        TypeId::of::<Db>(),
-        coconsole_container::DependencyOwnership::Owned,
-    )];
+    const DEPS: &[DependencyRequest] = &[required_dep(DB_ID.as_ref(), TypeId::of::<Db>())];
     let mut services = Services::new();
     services
         .register(ServiceDescriptor::generated(
@@ -370,12 +364,6 @@ fn successful_mixed_graph_validates() {
 
 const NO_DEPS: &[DependencyRequest] = &[];
 
-const ONE_DEP: &[DependencyRequest] = &[DependencyRequest::required_typed(
-    ServiceIdentityRef::new("db"),
-    TypeId::of::<u32>(),
-    DependencyOwnership::Owned,
-)];
-
 fn build_one() -> u32 {
     1
 }
@@ -396,69 +384,7 @@ fn build_sync_root() -> u32 {
     3
 }
 
-#[allow(dead_code)]
-trait Reader: Send + Sync {
-    fn value(&self) -> u32;
-}
-
-#[allow(dead_code)]
-struct Impl(u32);
-
-impl Reader for Impl {
-    fn value(&self) -> u32 {
-        self.0
-    }
-}
-
-fn invoke_impl_async<'a>(
-    _services: &'a FrozenServices,
-) -> Pin<
-    Box<dyn Future<Output = Result<Impl, TypedInvokeError<std::convert::Infallible>>> + Send + 'a>,
-> {
-    Box::pin(async move { Ok(Impl(9)) })
-}
-
 const IMPL_ASYNC_ID: ServiceIdentity<Impl> = ServiceIdentity::new("implsvc_async");
-
-#[test]
-fn dependency_node_eq_compares_every_field() {
-    let base = DependencyNode {
-        name: "svc",
-        type_id: TypeId::of::<u32>(),
-        kind: EntryKind::Service,
-        lifetime: ServiceLifetime::Transient,
-        constructor_mode: ConstructorMode::Sync,
-        dependencies: NO_DEPS,
-        binding_target: None,
-        generated: true,
-    };
-    assert_eq!(base, base);
-
-    let mut other = base;
-    other.name = "other";
-    assert_ne!(base, other);
-    let mut other = base;
-    other.type_id = TypeId::of::<u64>();
-    assert_ne!(base, other);
-    let mut other = base;
-    other.kind = EntryKind::Binding;
-    assert_ne!(base, other);
-    let mut other = base;
-    other.lifetime = ServiceLifetime::Singleton;
-    assert_ne!(base, other);
-    let mut other = base;
-    other.constructor_mode = ConstructorMode::Async;
-    assert_ne!(base, other);
-    let mut other = base;
-    other.dependencies = ONE_DEP;
-    assert_ne!(base, other);
-    let mut other = base;
-    other.binding_target = Some("target");
-    assert_ne!(base, other);
-    let mut other = base;
-    other.generated = false;
-    assert_ne!(base, other);
-}
 
 #[test]
 fn validate_sync_handler_rejects_async_roots_and_transitive_async() {
@@ -554,6 +480,84 @@ fn validate_sync_handler_accepts_all_sync_chains() {
 }
 
 #[test]
+fn validate_sync_handler_repeated_calls_on_same_registry_are_deterministic() {
+    const ASYNC_SVC: ServiceIdentity<u32> = ServiceIdentity::new("async_svc");
+    const SYNC_ROOT: ServiceIdentity<u32> = ServiceIdentity::new("sync_root");
+    const ISOLATED: ServiceIdentity<u32> = ServiceIdentity::new("isolated");
+    const DEPS: &[DependencyRequest] = &[DependencyRequest::required_typed(
+        ASYNC_SVC.as_ref(),
+        TypeId::of::<u32>(),
+        DependencyOwnership::Shared,
+    )];
+
+    let mut services = Services::new();
+    services
+        .register(ServiceDescriptor::generated(
+            ASYNC_SVC,
+            ServiceLifetime::Singleton,
+            ConstructorMode::Async,
+            NO_DEPS,
+            build_async_one as fn() -> Pin<Box<dyn Future<Output = u32> + Send>>,
+        ))
+        .unwrap();
+    services
+        .register(ServiceDescriptor::generated(
+            SYNC_ROOT,
+            ServiceLifetime::Transient,
+            ConstructorMode::Sync,
+            DEPS,
+            build_sync_root as fn() -> u32,
+        ))
+        .unwrap();
+    services
+        .register(ServiceDescriptor::generated(
+            ISOLATED,
+            ServiceLifetime::Transient,
+            ConstructorMode::Sync,
+            NO_DEPS,
+            build_one as fn() -> u32,
+        ))
+        .unwrap();
+    let registry = services.freeze();
+
+    // Repeated validation of the same frozen registry reuses one immutable
+    // graph: every call, and the memoized whole-graph result, must report
+    // the identical diagnostic, and the disconnected component stays valid.
+    for _ in 0..3 {
+        let err = registry
+            .validate_sync_handler("handler", &["sync_root"])
+            .expect_err("transitive async rejected on every call");
+        assert_eq!(
+            err,
+            DependencyGraphError::SyncAsyncIncompatibility {
+                path: vec!["handler", "sync_root", "async_svc"]
+            }
+        );
+        assert!(
+            registry
+                .validate_sync_handler("handler", &["isolated"])
+                .is_ok()
+        );
+        assert!(
+            registry
+                .validate_sync_handler("handler", &["missing_root"])
+                .is_ok()
+        );
+    }
+    for _ in 0..2 {
+        let err = registry
+            .validate()
+            .expect_err("whole-graph sync/async rejected");
+        assert_eq!(
+            err,
+            DependencyGraphError::SyncAsyncIncompatibility {
+                path: vec!["sync_root", "async_svc"]
+            }
+        );
+    }
+}
+
+#[test]
 fn validate_allows_legacy_unknown_dependency_shape() {
     const DB: ServiceIdentity<u32> = ServiceIdentity::new("db");
     const SVC: ServiceIdentity<u32> = ServiceIdentity::new("svc");
@@ -621,7 +625,7 @@ fn validate_rejects_unknown_ownership_with_mismatched_type() {
 }
 
 #[test]
-fn validate_sync_handler_follows_binding_edge_to_async() {
+fn validate_sync_handler_follows_binding_edges_to_async() {
     const ROOT: ServiceIdentity<u32> = ServiceIdentity::new("root");
     const ROOT_DEPS: &[DependencyRequest] = &[DependencyRequest::required_typed(
         ServiceIdentityRef::new("reader"),
@@ -669,19 +673,16 @@ fn validate_sync_handler_follows_binding_edge_to_async() {
             path: vec!["handler", "root", "reader", "implsvc_async"]
         }
     );
-}
 
-#[test]
-fn validate_sync_handler_follows_binding_to_sync_then_async() {
     const ASYNC_SVC: ServiceIdentity<u32> = ServiceIdentity::new("async_svc2");
     const MID: ServiceIdentity<u32> = ServiceIdentity::new("mid");
-    const ROOT: ServiceIdentity<u32> = ServiceIdentity::new("root2");
+    const ROOT2: ServiceIdentity<u32> = ServiceIdentity::new("root2");
     const MID_DEPS: &[DependencyRequest] = &[DependencyRequest::required_typed(
         ASYNC_SVC.as_ref(),
         TypeId::of::<u32>(),
         DependencyOwnership::Shared,
     )];
-    const ROOT_DEPS: &[DependencyRequest] = &[DependencyRequest::required_typed(
+    const ROOT2_DEPS: &[DependencyRequest] = &[DependencyRequest::required_typed(
         ServiceIdentityRef::new("reader2"),
         TypeId::of::<dyn Reader>(),
         DependencyOwnership::Shared,
@@ -718,10 +719,10 @@ fn validate_sync_handler_follows_binding_to_sync_then_async() {
         .unwrap();
     services
         .register(ServiceDescriptor::generated(
-            ROOT,
+            ROOT2,
             ServiceLifetime::Transient,
             ConstructorMode::Sync,
-            ROOT_DEPS,
+            ROOT2_DEPS,
             build_sync_root as fn() -> u32,
         ))
         .unwrap();

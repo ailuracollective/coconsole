@@ -32,13 +32,19 @@ including `cargo test --workspace --locked`.
 
 ## Documentation
 
-- [Normative specification](docs/specifications/README.md) — approved requirements.
-- [Architecture decision records](docs/decisions/README.md) — accepted decisions and their history.
-- [Architecture and workspace boundaries](docs/architecture/README.md) — crate graph and dependency rules.
+- [Normative specification](docs/specifications/README.md) — approved
+  requirements.
+- [Architecture decision records](docs/decisions/README.md) — accepted decisions
+  and their history.
+- [Architecture and workspace boundaries](docs/architecture/README.md) — crate
+  graph and dependency rules.
 - [Implementation plan](plan/README.md) — stage and substage breakdown.
-- [GitHub milestones and blockers](docs/planning/github-work.md) — milestone mapping and blockers.
-- [Design references](references/README.md) — design input, subordinate to the specifications and ADRs.
-- [Open evidence register](docs/specifications/open-evidence.md) — unresolved decisions and required proof-of-concept evidence.
+- [GitHub milestones and blockers](docs/planning/github-work.md) — milestone
+  mapping and blockers.
+- [Design references](references/README.md) — design input, subordinate to the
+  specifications and ADRs.
+- [Open evidence register](docs/specifications/open-evidence.md) — unresolved
+  decisions and required proof-of-concept evidence.
 
 ## License
 

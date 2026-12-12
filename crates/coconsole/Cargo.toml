@@ -1,7 +1,7 @@
 [package]
 name = "coconsole"
 description = "Public declarative facade for synchronous command applications."
-version.workspace = true
+version = "0.0.0"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -33,6 +33,10 @@ tokio-multithread = ["tokio", "tokio/rt-multi-thread"]
 # Builds without it resolve no signal-handling dependency and install
 # no handler; `coconsole-core` never depends on one either way.
 signals = ["dep:ctrlc"]
+# Optional styled terminal help: forwards clap's `color` feature so help
+# and parse errors render with ANSI styling on a terminal. Off by default;
+# builds without it resolve no anstream dependency and emit plain text.
+color = ["clap/color"]
 
 [target.'cfg(windows)'.dependencies]
 # Windows console-mode save/restore for VT activation (D35, #16): the
@@ -48,11 +52,11 @@ serde_core = { version = "1", optional = true }
 serde_json = { version = "1", optional = true }
 tokio = { version = "1", optional = true, default-features = false, features = ["rt", "time"] }
 ctrlc = { version = "3", optional = true, default-features = false, features = ["termination"] }
+thiserror = "2"
 
 [dev-dependencies]
 # Dev-only leaf (#307, ADR-22 amendment): shared bounded-wait helpers for
 # in-repo tests; never part of the facade's normal dependency graph.
 coconsole-test-support = { path = "../coconsole-test-support" }
-
 [lints]
 workspace = true

@@ -12,144 +12,19 @@
 //! bounded watchdog around each scenario: a hypothetical deadlock fails the
 //! test explicitly instead of hanging it.
 
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Barrier, Condvar, Mutex};
-use std::time::Duration;
 
 use coconsole_container::{
     ConstructorMode, DependencyGraphError, FrozenServices, ResolveError, ServiceDescriptor,
     ServiceIdentity, ServiceLifetime, Services,
 };
 
-static TEST_LOCK: Mutex<()> = Mutex::new(());
-
-fn lock_tests() -> std::sync::MutexGuard<'static, ()> {
-    TEST_LOCK
-        .lock()
-        .unwrap_or_else(|poison| poison.into_inner())
-}
-
-/// Upper bound for one concurrent scenario.
-///
-/// The rendezvous completes in microseconds, so the bound never fires on a
-/// healthy run; it only turns a hypothetical deadlock into an explicit test
-/// failure. On expiry the scenario thread is detached: it owns everything it
-/// touches, so the panic is sound and the process can still exit.
-const SCENARIO_BOUND: Duration = Duration::from_secs(10);
-
-fn run_bounded<R: Send + 'static>(scenario: impl FnOnce() -> R + Send + 'static) -> R {
-    let (sender, receiver) = std::sync::mpsc::channel();
-    let handle = std::thread::spawn(move || {
-        let _ = sender.send(scenario());
-    });
-    match receiver.recv_timeout(SCENARIO_BOUND) {
-        Ok(value) => {
-            handle.join().expect("scenario thread finished");
-            value
-        }
-        Err(_) => panic!(
-            "concurrent scenario did not finish within {SCENARIO_BOUND:?}: \
-             an owner or waiter is stuck (possible deadlock)"
-        ),
-    }
-}
-
-/// Deterministic owner/waiter rendezvous: the constructing owner blocks until
-/// the test releases it, and waiters announce themselves before resolving.
-struct Gate {
-    state: Mutex<GateState>,
-    changed: Condvar,
-}
-
-#[derive(Clone, Copy)]
-struct GateState {
-    owner_blocked: bool,
-    waiters_ready: usize,
-    released: bool,
-}
-
-impl Gate {
-    const fn new() -> Self {
-        Self {
-            state: Mutex::new(GateState {
-                owner_blocked: false,
-                waiters_ready: 0,
-                released: false,
-            }),
-            changed: Condvar::new(),
-        }
-    }
-
-    fn reset(&self) {
-        *self
-            .state
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner()) = GateState {
-            owner_blocked: false,
-            waiters_ready: 0,
-            released: false,
-        };
-    }
-
-    fn owner_block(&self) {
-        let mut state = self
-            .state
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner());
-        state.owner_blocked = true;
-        self.changed.notify_all();
-        while !state.released {
-            state = self
-                .changed
-                .wait(state)
-                .unwrap_or_else(|poison| poison.into_inner());
-        }
-    }
-
-    fn wait_owner_blocked(&self) {
-        let mut state = self
-            .state
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner());
-        while !state.owner_blocked {
-            state = self
-                .changed
-                .wait(state)
-                .unwrap_or_else(|poison| poison.into_inner());
-        }
-    }
-
-    fn waiter_ready(&self) {
-        let mut state = self
-            .state
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner());
-        state.waiters_ready += 1;
-        self.changed.notify_all();
-    }
-
-    fn wait_waiters_ready(&self, count: usize) {
-        let mut state = self
-            .state
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner());
-        while state.waiters_ready < count {
-            state = self
-                .changed
-                .wait(state)
-                .unwrap_or_else(|poison| poison.into_inner());
-        }
-    }
-
-    fn release(&self) {
-        let mut state = self
-            .state
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner());
-        state.released = true;
-        self.changed.notify_all();
-    }
-}
+mod common;
+use common::{
+    A_FIRST, B_FIRST, C_FIRST, CHAIN_BARRIER, CYCLE_ENABLED, CYCLE_PATHS, Gate, PAIR_BARRIER,
+    reset_cycle_state, run_bounded,
+};
 
 // --- multi-worker race -----------------------------------------------------
 
@@ -172,7 +47,7 @@ const RACE_ID: ServiceIdentity<RaceValue> = ServiceIdentity::new("race");
 
 #[test]
 fn deterministic_multi_worker_race_publishes_one_instance() {
-    let _guard = lock_tests();
+    let _guard = common::lock_tests();
     RACE_BUILDS.store(0, Ordering::SeqCst);
     RACE_ARMED.store(true, Ordering::SeqCst);
     RACE_GATE.reset();
@@ -265,7 +140,7 @@ const INDEPENDENT_B_ID: ServiceIdentity<IndependentB> = ServiceIdentity::new("in
 
 #[test]
 fn independent_keys_make_progress_while_a_constructor_is_blocked() {
-    let _guard = lock_tests();
+    let _guard = common::lock_tests();
     A_BUILDS.store(0, Ordering::SeqCst);
     B_BUILDS.store(0, Ordering::SeqCst);
     A_ARMED.store(true, Ordering::SeqCst);
@@ -328,14 +203,6 @@ struct CycleB;
 #[derive(Debug)]
 struct CycleC;
 
-static A_FIRST: AtomicBool = AtomicBool::new(true);
-static B_FIRST: AtomicBool = AtomicBool::new(true);
-static C_FIRST: AtomicBool = AtomicBool::new(true);
-static CYCLE_ENABLED: AtomicBool = AtomicBool::new(true);
-static PAIR_BARRIER: Barrier = Barrier::new(2);
-static CHAIN_BARRIER: Barrier = Barrier::new(3);
-static CYCLE_PATHS: Mutex<Vec<Vec<&'static str>>> = Mutex::new(Vec::new());
-
 const CYCLE_A_ID: ServiceIdentity<CycleA> = ServiceIdentity::new("cycle_a");
 const CYCLE_B_ID: ServiceIdentity<CycleB> = ServiceIdentity::new("cycle_b");
 const CYCLE_C_ID: ServiceIdentity<CycleC> = ServiceIdentity::new("cycle_c");
@@ -382,17 +249,6 @@ fn build_cycle_b(services: &FrozenServices) -> Result<CycleB, &'static str> {
     Ok(CycleB)
 }
 
-fn reset_cycle_state() {
-    A_FIRST.store(true, Ordering::SeqCst);
-    B_FIRST.store(true, Ordering::SeqCst);
-    C_FIRST.store(true, Ordering::SeqCst);
-    CYCLE_ENABLED.store(true, Ordering::SeqCst);
-    CYCLE_PATHS
-        .lock()
-        .unwrap_or_else(|poison| poison.into_inner())
-        .clear();
-}
-
 fn cross_task_paths() -> Vec<Vec<&'static str>> {
     CYCLE_PATHS
         .lock()
@@ -426,9 +282,25 @@ fn cycle_registry() -> FrozenServices {
     services.freeze()
 }
 
+/// Asserts at least one cross-task cycle was reported and every reported
+/// path is closed (first == last).
+fn assert_closed_cycle_paths(paths: &[Vec<&'static str>]) {
+    assert!(
+        !paths.is_empty(),
+        "at least one waiter must observe the cross-task cycle"
+    );
+    for path in paths {
+        assert_eq!(
+            path.first(),
+            path.last(),
+            "the cycle path is closed: {path:?}"
+        );
+    }
+}
+
 #[test]
 fn reciprocal_concurrent_cycle_returns_without_deadlock() {
-    let _guard = lock_tests();
+    let _guard = common::lock_tests();
     reset_cycle_state();
     let registry = cycle_registry();
 
@@ -467,18 +339,7 @@ fn reciprocal_concurrent_cycle_returns_without_deadlock() {
         a.is_err() && b.is_err(),
         "a cycle cannot publish: {a:?} {b:?}"
     );
-    let paths = cross_task_paths();
-    assert!(
-        !paths.is_empty(),
-        "at least one waiter must observe the cross-task cycle"
-    );
-    for path in &paths {
-        assert_eq!(
-            path.first(),
-            path.last(),
-            "the cycle path is closed: {path:?}"
-        );
-    }
+    assert_closed_cycle_paths(&cross_task_paths());
     let _ = recovered;
 }
 
@@ -561,7 +422,7 @@ fn chain_registry() -> FrozenServices {
 
 #[test]
 fn chained_concurrent_cycle_returns_without_deadlock() {
-    let _guard = lock_tests();
+    let _guard = common::lock_tests();
     reset_cycle_state();
     let registry = chain_registry();
 
@@ -622,16 +483,5 @@ fn chained_concurrent_cycle_returns_without_deadlock() {
         a.is_err() && b.is_err() && c.is_err(),
         "a cycle cannot publish: {a:?} {b:?} {c:?}"
     );
-    let paths = cross_task_paths();
-    assert!(
-        !paths.is_empty(),
-        "the wait-for walk must close the chain cycle"
-    );
-    for path in &paths {
-        assert_eq!(
-            path.first(),
-            path.last(),
-            "the cycle path is closed: {path:?}"
-        );
-    }
+    assert_closed_cycle_paths(&cross_task_paths());
 }

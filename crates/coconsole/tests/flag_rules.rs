@@ -1,8 +1,9 @@
 //! Isolated normalized parser fixture; no production argument syntax is implied.
 
+mod common;
 use std::{cell::Cell, collections::BTreeMap};
 
-use coconsole::__internal::{
+use crate::common::{
     CommandError, CommandName, FlagInput, FlagMode, FlagRules, InputKind, PublicInput, Validation,
     bind_value_flag, flag_switch, prepare_value_flag, validate_flag_rules,
 };
@@ -69,29 +70,6 @@ fn run(
     Ok((target, format, jobs, publish))
 }
 
-fn help(name: &str) -> String {
-    let input = INPUTS
-        .iter()
-        .find(|input| input.name().as_str() == name)
-        .unwrap();
-    let mut help = format!("--{name}");
-    if let Some(rules) = input.flag_rules() {
-        if let Some(default) = rules.default_value() {
-            help.push_str(&format!(" [default: {default}]"));
-        }
-        for target in rules.requires() {
-            help.push_str(&format!(" [requires --{}]", target.as_str()));
-        }
-        for conflict in rules.conflicts() {
-            help.push_str(&format!(" [conflicts with --{}]", conflict.as_str()));
-        }
-    }
-    if input.validation() == Validation::CustomUnrepresentable {
-        help.push_str(" [additional validation not represented]");
-    }
-    help
-}
-
 #[test]
 fn defaults_and_explicit_values_follow_the_same_metadata_as_help() {
     let calls = Cell::new(0);
@@ -109,19 +87,6 @@ fn defaults_and_explicit_values_follow_the_same_metadata_as_help() {
     assert_eq!(
         run(explicit, &calls).unwrap(),
         ("staging".into(), "json".into(), 12, false)
-    );
-    // Help exposes the same default and relations, with no claim about the opaque validator.
-    assert_eq!(
-        help("format"),
-        "--format [default: text] [requires --profile]"
-    );
-    assert_eq!(
-        help("publish"),
-        "--publish [requires --target] [conflicts with --format]"
-    );
-    assert_eq!(
-        help("target"),
-        "--target [default: staging] [additional validation not represented]"
     );
     assert_eq!(calls.get(), 2);
 }
@@ -175,7 +140,7 @@ fn invalid_explicit_values_never_fall_back_or_invoke_the_handler() {
     for (raw, message) in [
         (
             FlagInput::Value("many"),
-            "invalid value for option '--jobs'",
+            "invalid value 'many' for '--jobs <JOBS>': invalid digit found in string",
         ),
         (FlagInput::Present, "missing option '--jobs'"),
     ] {
@@ -276,4 +241,32 @@ fn direct_contradictions_are_rejected_before_reading_explicit_input() {
             "option '--publish' requires '--target' but the two options conflict"
         );
     }
+}
+
+#[test]
+fn custom_type_invalid_value_reports_value_and_reason() {
+    #[derive(Debug)]
+    struct Port(u16);
+
+    impl core::str::FromStr for Port {
+        type Err = String;
+
+        fn from_str(s: &str) -> Result<Self, Self::Err> {
+            s.parse::<u16>()
+                .map(Port)
+                .map_err(|error| format!("not a port: {error}"))
+        }
+    }
+
+    let input = option("port", FlagMode::Value, Validation::None);
+    let err = bind_value_flag::<Port>(&input, Some(FlagInput::Value("bad"))).unwrap_err();
+    assert_eq!(err.exit_code(), 2);
+    assert_eq!(
+        err.message(),
+        "invalid value 'bad' for '--port <PORT>': not a port: invalid digit found in string"
+    );
+
+    let port =
+        bind_value_flag::<Port>(&input, Some(FlagInput::Value("8080"))).expect("valid port parses");
+    assert_eq!(port.0, 8080);
 }

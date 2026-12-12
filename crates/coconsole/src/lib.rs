@@ -37,8 +37,9 @@ pub use coconsole_core::capability::{Availability, Capability, CapabilityBoundar
 pub use coconsole_core::error::{CommandError, InvalidCustomCode};
 pub use coconsole_core::lifecycle::{
     Authorization, CancellationToken, ExecutionContext, HookKind, LifecyclePhase, Plan,
-    PlannedDecision, PlannedOutcome, SecondaryFailure, planned_decision,
+    PlannedDecision, PlannedOutcome, planned_decision,
 };
+pub use coconsole_core::outcome::SecondaryFailure;
 
 pub use application::{Application, CommandApplication, ProcessOutcome, RootApplication};
 pub use coconsole_container::{
@@ -46,11 +47,11 @@ pub use coconsole_container::{
     SyncTransientConstructor, TraitResolveError, TypedInvokeError,
 };
 pub use coconsole_macros::console;
-pub use command_output::CommandOutput;
+pub use commands::command_output::CommandOutput;
 
 /// Derives a [`CommandOutput`] implementation for a custom output type.
 ///
-/// The derive is unconditional (no feature gate, D54) and shares the
+/// The derive is unconditional (no feature gate) and shares the
 /// trait's name in the macro namespace. A bare derive is text-only:
 /// `render_text` delegates to the type's `Display` implementation,
 /// the `JSON_CAPABLE` constant is `false`, and no serializer enters
@@ -60,10 +61,7 @@ pub use command_output::CommandOutput;
 /// under the `json` feature); the type then also needs its own
 /// `serde::Serialize` implementation, and serde's grammar decides
 /// which fields serialize. Malformed helper use is a spanned
-/// compile error. Decision confirmed by the maintainer via the
-/// stage coordinator on 2026-12-11; see SPEC-17. Compiled examples
-/// live in the downstream macro fixtures and the facade
-/// `command_output_trait` tests.
+/// compile error.
 pub use coconsole_macros::CommandOutput;
 pub use composition_error::CompositionError;
 pub use console::{
@@ -71,42 +69,29 @@ pub use console::{
     TerminalEnvironment,
 };
 pub use execution::{Confirmer, run_planned};
+pub use input::Secret;
 pub use machine_error::{
     MachineDiagnostic, MachineError, MachineErrorDocument, MachineErrorKind,
     MachineSecondaryFailure,
 };
-pub use secret::Secret;
-pub use text_output::OutputMode;
+pub use output::OutputMode;
 
 mod application;
-mod command_output;
 mod commands;
 mod compose;
 mod composition_error;
 mod console;
+mod core_contracts;
 mod dispatch;
 mod execution;
-mod flag_rules;
 mod hooks;
+mod input;
 mod machine_error;
-mod native_return;
+mod output;
 mod parser;
-mod secret;
-#[cfg(feature = "signals")]
-mod signals;
-mod text_output;
 
 #[cfg(test)]
-mod machine_rendering_tests;
-
-#[cfg(test)]
-mod output_failure_probes;
-
-#[cfg(test)]
-mod secondary_failure_reporting_tests;
-
-#[cfg(all(test, feature = "tokio"))]
-mod secondary_failure_reporting_tokio_tests;
+mod test_support;
 
 #[doc(hidden)]
 pub mod __internal {
@@ -116,6 +101,13 @@ pub mod __internal {
     //! generated from declarative command annotations. Its path and contents
     //! are coordinated with the macro implementation and may change without a
     //! semver-stable manual-API guarantee.
+    //!
+    //! The intermediate `CommandResult` alias was removed everywhere; it
+    //! must not reappear on this surface:
+    //!
+    //! ```compile_fail
+    //! use coconsole::__internal::CommandResult;
+    //! ```
 
     pub use crate::application::root_descriptor;
     pub use crate::commands::declare_console_globals;
@@ -130,10 +122,11 @@ pub mod __internal {
     };
     #[cfg(feature = "tokio")]
     pub use crate::execution::{TokioFlavor, execute_nested_tokio, execute_root_tokio};
-    pub use crate::flag_rules::{
-        PreparedValueFlag, bind_value_flag, prepare_value_flag, validate_flag_rules,
-    };
     pub use crate::hooks::{AsyncHookAdapter, HookDescriptor, SyncHookAdapter, generated_hook};
+    pub use crate::input::flag_rules::{
+        PreparedValueFlag, bind_value_flag, prepare_value_flag, validate_flag_presence_only,
+        validate_flag_rules,
+    };
     pub use crate::parser::{Invocation, ParseOutcome, Parser};
     pub use coconsole_core::command::{
         AsyncCommand, AsyncInvoker, CommandDeclaration, ExecutionMode, SyncCommand, SyncInvoker,
@@ -141,18 +134,18 @@ pub mod __internal {
     pub use coconsole_core::error::{CommandError, InvalidCustomCode};
     pub use coconsole_core::metadata::{
         CommandIdentity, CommandMetadata, CommandName, CommandSpellingCollision, FlagMode,
-        FlagRules, InputKind, PublicInput, SchemaVersion, ShortFlag, Validation,
+        FlagRules, InputKind, PublicInput, SchemaVersion, ShortFlag, Validation, ValueKind,
         input_conflicts_with_previous, validate_command_spellings,
     };
 
     #[cfg(feature = "json")]
-    pub use crate::command_output::serialize_json;
-    pub use crate::text_output::{
+    pub use crate::commands::command_output::serialize_json;
+    pub use crate::output::{
         MachineCapable, NativeReturn, NativeValue, OutputMode, PreservedNative, invoke_native,
         invoke_native_async, invoke_native_async_erased, invoke_native_async_with_mode,
         invoke_native_erased, invoke_native_with_mode, normalize_command_output,
-        normalize_command_output_preserved, normalize_native_return, preserve_erased_native_return,
-        render_text,
+        normalize_command_output_preserved, normalize_command_output_preserved_for,
+        normalize_native_return, preserve_erased_native_return, render_text,
     };
     pub use coconsole_container::{
         CaptureConstructorFailure, ConstructorFailureValue, ConstructorMode, DependencyKind,
@@ -166,197 +159,14 @@ pub mod __internal {
     pub use coconsole_core::capability::{Availability, Capability, CapabilityBoundary};
     pub use coconsole_core::lifecycle::{
         AsyncHook, CancellationToken, ExecutionContext, HookDeclaration, HookKind, HookMetadata,
-        LifecyclePhase, SecondaryFailure, SyncHook,
+        LifecyclePhase, SyncHook,
     };
-    pub use coconsole_core::outcome::CommandOutcome;
+    pub use coconsole_core::outcome::{CommandOutcome, SecondaryFailure};
 
-    type GroupBinder<T> = for<'a> fn(
-        &mut dyn Iterator<Item = &'a str>,
-        &mut dyn FnMut(&str) -> Option<FlagInput<'a>>,
-    ) -> Result<T, CommandError>;
-
-    /// Opaque group metadata and binder emitted together by `#[derive(Args)]`.
-    pub struct ArgumentGroup<T> {
-        inputs: &'static [PublicInput<'static>],
-        bind: GroupBinder<T>,
-    }
-
-    impl<T> ArgumentGroup<T> {
-        /// Canonical leaf metadata in declaration order.
-        pub const fn inputs(&self) -> &'static [PublicInput<'static>] {
-            self.inputs
-        }
-
-        /// Binds fields using the enclosing command's parser sources.
-        pub fn bind<'a>(
-            &self,
-            positionals: &mut dyn Iterator<Item = &'a str>,
-            flags: &mut dyn FnMut(&str) -> Option<FlagInput<'a>>,
-        ) -> Result<T, CommandError> {
-            (self.bind)(positionals, flags)
-        }
-    }
-
-    /// Constructor used by derive expansions, not a manual grouping API.
-    pub const fn generated_args<T>(
-        inputs: &'static [PublicInput<'static>],
-        bind: GroupBinder<T>,
-    ) -> ArgumentGroup<T> {
-        ArgumentGroup { inputs, bind }
-    }
-
-    /// Binds one required positional for generated adapters.
-    pub fn required_positional<T: core::str::FromStr>(
-        name: &str,
-        input: Option<&str>,
-    ) -> Result<T, CommandError> {
-        parse_required(name, input, "positional argument", "")
-    }
-
-    /// The parser's normalized result for an option seen on the command line.
-    pub enum FlagInput<'a> {
-        /// A switch was supplied without a value.
-        Present,
-        /// A named option was supplied with its raw value.
-        Value(&'a str),
-        /// A repeatable named option was supplied with every raw value,
-        /// in invocation order.
-        Values(&'a [String]),
-    }
-
-    /// Binds a Boolean switch without interpreting text as a Boolean value.
-    pub fn flag_switch(name: &str, input: Option<FlagInput<'_>>) -> Result<bool, CommandError> {
-        match input {
-            None => Ok(false),
-            Some(FlagInput::Present) => Ok(true),
-            Some(FlagInput::Value(_)) | Some(FlagInput::Values(_)) => Err(
-                CommandError::invalid_usage(format!("option '--{name}' does not take a value")),
-            ),
-        }
-    }
-
-    /// Binds one required value-bearing flag for generated adapters.
-    pub fn required_flag<T: core::str::FromStr>(
-        name: &str,
-        input: Option<FlagInput<'_>>,
-    ) -> Result<T, CommandError> {
-        let value = match input {
-            Some(FlagInput::Value(value)) => Some(value),
-            Some(FlagInput::Values(_)) => return Err(multiple_occurrences(name)),
-            _ => None,
-        };
-        parse_required(name, value, "option", "--")
-    }
-
-    /// Binds one optional value-bearing flag for generated adapters.
-    ///
-    /// Absence binds `None`; a supplied value must parse for `T`.
-    pub fn optional_flag<T: core::str::FromStr>(
-        name: &str,
-        input: Option<FlagInput<'_>>,
-    ) -> Result<Option<T>, CommandError> {
-        match input {
-            Some(FlagInput::Value(value)) => value.parse().map(Some).map_err(|_| {
-                CommandError::invalid_usage(format!("invalid value for option '--{name}'"))
-            }),
-            Some(FlagInput::Values(_)) => Err(multiple_occurrences(name)),
-            Some(FlagInput::Present) => parse_required::<T>(name, None, "option", "--").map(Some),
-            None => Ok(None),
-        }
-    }
-
-    /// Binds one value-bearing flag with a declared default.
-    ///
-    /// Absence parses the default literal; a supplied value must parse for `T`.
-    pub fn defaulted_flag<T: core::str::FromStr>(
-        name: &str,
-        default: &str,
-        input: Option<FlagInput<'_>>,
-    ) -> Result<T, CommandError> {
-        match input {
-            Some(FlagInput::Value(value)) => parse_required(name, Some(value), "option", "--"),
-            Some(FlagInput::Values(_)) => Err(multiple_occurrences(name)),
-            Some(FlagInput::Present) => parse_required(name, None, "option", "--"),
-            None => default.parse().map_err(|_| {
-                CommandError::general(format!("invalid default for option '--{name}'"))
-            }),
-        }
-    }
-
-    /// Binds every occurrence of a repeatable value-bearing flag.
-    ///
-    /// Absence binds an empty collection; a supplied value must parse
-    /// for `T`, and values keep invocation order.
-    pub fn repeatable_flag<T: core::str::FromStr>(
-        name: &str,
-        input: Option<FlagInput<'_>>,
-    ) -> Result<Vec<T>, CommandError> {
-        match input {
-            None => Ok(Vec::new()),
-            Some(FlagInput::Value(value)) => value
-                .parse()
-                .map(|parsed| vec![parsed])
-                .map_err(|_| invalid_value(name)),
-            Some(FlagInput::Values(values)) => values
-                .iter()
-                .map(|value| value.parse().map_err(|_| invalid_value(name)))
-                .collect(),
-            Some(FlagInput::Present) => {
-                parse_required::<T>(name, None, "option", "--").map(|parsed| vec![parsed])
-            }
-        }
-    }
-
-    /// Binds an optional repeatable value-bearing flag.
-    ///
-    /// Absence binds `None`; any supplied occurrence binds `Some` of the
-    /// collected values in invocation order.
-    pub fn optional_repeatable_flag<T: core::str::FromStr>(
-        name: &str,
-        input: Option<FlagInput<'_>>,
-    ) -> Result<Option<Vec<T>>, CommandError> {
-        match input {
-            None => Ok(None),
-            Some(_) => repeatable_flag(name, input).map(Some),
-        }
-    }
-
-    /// Binds a repeatable value-bearing flag with a declared default.
-    ///
-    /// Absence binds a one-element collection holding the parsed default;
-    /// explicit occurrences replace the default entirely.
-    pub fn defaulted_repeatable_flag<T: core::str::FromStr>(
-        name: &str,
-        default: &str,
-        input: Option<FlagInput<'_>>,
-    ) -> Result<Vec<T>, CommandError> {
-        match input {
-            None => default.parse().map(|parsed| vec![parsed]).map_err(|_| {
-                CommandError::general(format!("invalid default for option '--{name}'"))
-            }),
-            Some(_) => repeatable_flag(name, input),
-        }
-    }
-
-    fn invalid_value(name: &str) -> CommandError {
-        CommandError::invalid_usage(format!("invalid value for option '--{name}'"))
-    }
-
-    fn multiple_occurrences(name: &str) -> CommandError {
-        CommandError::invalid_usage(format!("option '--{name}' cannot be used multiple times"))
-    }
-
-    pub(crate) fn parse_required<T: core::str::FromStr>(
-        name: &str,
-        input: Option<&str>,
-        kind: &str,
-        prefix: &str,
-    ) -> Result<T, CommandError> {
-        let input = input.ok_or_else(|| {
-            CommandError::invalid_usage(format!("missing {kind} '{prefix}{name}'"))
-        })?;
-        input.parse().map_err(|_| {
-            CommandError::invalid_usage(format!("invalid value for {kind} '{prefix}{name}'"))
-        })
-    }
+    pub(crate) use crate::input::flag_bindings::parse_required;
+    pub use crate::input::flag_bindings::{
+        ArgumentGroup, FlagInput, defaulted_flag, defaulted_repeatable_flag, flag_switch,
+        generated_args, optional_flag, optional_repeatable_flag, repeatable_flag, required_flag,
+        required_positional,
+    };
 }

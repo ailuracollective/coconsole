@@ -36,17 +36,19 @@ dependency missing or appearing unexpectedly is a failure.
 | Signals and locks | 6 | ctrlc and fs2 |
 | All features unified | 10 | All five; tokio multithread on |
 
-The native tests use child processes for path arguments, pipe breakage,
-explicit exit codes and file contention. On Unix they separately verify exact non-UTF-8 argv bytes and exercise the
-filesystem response. The [first macOS run](https://github.com/ailuracollective/coconsole/actions/runs/47629499676)
-observed EILSEQ when creating the same filename that succeeds on Linux.
-On macOS accept only that specific rejection or an actual successful read;
-verify a rejected path returns a nonzero status, stderr, and no stdout. Linux
-still requires the real file round-trip. Unix SIGINT is sent **after** the child
-reports its handler ready. On Windows they check native wide `OsString` preservation in memory
-and console handler registration; the fixture does **not** send a Windows
-console interrupt or claim arbitrary UTF-16 path validity. macOS uses the Unix
-cases, but passing on Linux is not a substitute for a macOS run.
+The native tests use child processes for path arguments, pipe breakage, explicit
+exit codes and file contention. On Unix they separately verify exact non-UTF-8
+argv bytes and exercise the filesystem response. The
+[first macOS run](https://github.com/ailuracollective/coconsole/actions/runs/47629499676)
+observed EILSEQ when creating the same filename that succeeds on Linux. On macOS
+accept only that specific rejection or an actual successful read; verify a
+rejected path returns a nonzero status, stderr, and no stdout. Linux still
+requires the real file round-trip. Unix SIGINT is sent **after** the child
+reports its handler ready. On Windows they check native wide `OsString`
+preservation in memory and console handler registration; the fixture does
+**not** send a Windows console interrupt or claim arbitrary UTF-16 path
+validity. macOS uses the Unix cases, but passing on Linux is not a substitute
+for a macOS run.
 
 This committed artifact observes only Linux. Run the same matrix on native
 Windows and macOS and check the artifacts before reporting either as passed.

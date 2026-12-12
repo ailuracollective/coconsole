@@ -1,4 +1,4 @@
-//! Windows VT activation, with save/restore (D35, #16).
+//! Windows VT activation, with save/restore.
 //!
 //! Enabling ANSI output on a Windows console mutates the console
 //! mode — the one documented exception to the facade's
@@ -87,7 +87,7 @@ mod windows {
             // has no preconditions beyond a valid id, listed in the
             // Win32 docs. A null/invalid handle (redirected stream)
             // is rejected before any further call.
-            let handle = unsafe { GetStdHandle(handle_id) };
+            let handle = unsafe { GetStdHandle(handle_id) }; // nosemgrep: coconsole.rust.no-unsafe-blocks
             if handle.is_null() || handle as usize == usize::MAX {
                 return;
             }
@@ -99,7 +99,7 @@ mod windows {
             // SAFETY: `handle` was just obtained from GetStdHandle
             // and checked non-null/valid above; `mode` points to a
             // live, aligned u32 that outlives the call.
-            let has_mode = unsafe { GetConsoleMode(handle, &mut mode) };
+            let has_mode = unsafe { GetConsoleMode(handle, &mut mode) }; // nosemgrep: coconsole.rust.no-unsafe-blocks
             if has_mode == 0 {
                 // Not a console (redirected stream): nothing to do.
                 return;
@@ -118,7 +118,7 @@ mod windows {
                 // read, under the registry lock so no concurrent
                 // registration can interleave.
                 let enabled =
-                    unsafe { SetConsoleMode(handle, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING) };
+                    unsafe { SetConsoleMode(handle, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING) }; // nosemgrep: coconsole.rust.no-unsafe-blocks
                 if enabled == 0 {
                     return;
                 }
@@ -162,7 +162,7 @@ mod windows {
                     // this process's standard handles; restoring
                     // the exact saved mode word once the last
                     // holder drops is the documented contract.
-                    unsafe { SetConsoleMode(handle, entry.saved_mode) };
+                    unsafe { SetConsoleMode(handle, entry.saved_mode) }; // nosemgrep: coconsole.rust.no-unsafe-blocks
                 }
             }
         }

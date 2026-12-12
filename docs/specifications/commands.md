@@ -1,8 +1,9 @@
 # Declarative composition and commands
 
-Source: [ADR-01–ADR-07](../../references/decisions.md#api-and-composition).
-The [traceability index](README.md#adr-coverage) maps each requirement to its plan
-substage. Parser and macro evidence is tracked in [POC-01](open-evidence.md#poc-01).
+Source: [ADR-01–ADR-07](../../references/decisions.md#api-and-composition). The
+[traceability index](README.md#adr-coverage) maps each requirement to its plan
+substage. Parser and macro evidence is tracked in
+[POC-01](open-evidence.md#poc-01).
 
 ## SPEC-01
 
@@ -72,13 +73,12 @@ dispatch/help with the hierarchy and clap adapter tests.
 
 ### SPEC-04
 
-**Parameter sources.** Treat `#[arg]` as a positional input, `#[flag]` as a named
-option, and `#[args]` as an explicit grouped-input declaration. Support direct
-parameters and grouped structs declared with `#[derive(Args)]`. A handwritten
-binder or metadata provider is not a supported way to declare a group.
-Unannotated parameters are injected, not
-inferred CLI inputs. Do not require a parameter bag, including a partial bag,
-or an `Inject<T>` wrapper.
+**Parameter sources.** Treat `#[arg]` as a positional input, `#[flag]` as a
+named option, and `#[args]` as an explicit grouped-input declaration. Support
+direct parameters and grouped structs declared with `#[derive(Args)]`. A
+handwritten binder or metadata provider is not a supported way to declare a
+group. Unannotated parameters are injected, not inferred CLI inputs. Do not
+require a parameter bag, including a partial bag, or an `Inject<T>` wrapper.
 
 ### SPEC-05
 
@@ -106,12 +106,12 @@ invocation is a usage error, because no leaf exists to invoke. Frozen
 service declarations supplied through `.services(..)` resolve only for the
 selected leaf, after CLI binding.
 
-Reproduce direct typed binding, help without input, and missing, malformed
-and excess inputs with `cargo test -p coconsole --test standalone_root --locked`.
-This fixture feeds normalized positional tokens to the generated binder and
-uses generated metadata for usage text. The executable integration is
-not covered by an automated downstream test as of this change;
-root/subcommand coexistence remains outside the supported minimum.
+Reproduce direct typed binding, help without input, and missing, malformed and
+excess inputs with `cargo test -p coconsole --test standalone_root --locked`.
+This fixture feeds normalized positional tokens to the generated binder and uses
+generated metadata for usage text. The executable integration is not covered by
+an automated downstream test as of this change; root/subcommand coexistence
+remains outside the supported minimum.
 
 For the minimum executable facade, call `.run()` on either a validated
 root or an application composed with an existing `Commands::compose` tree.
@@ -120,12 +120,12 @@ the process exit status. Use `.version(...)` to supply optional root version
 metadata. Output and diagnostics follow SPEC-16 and SPEC-17. The public
 facade does not register raw callbacks or expose a parallel factory.
 
-Real process stdout, stderr and exit status in a downstream minimal
-build are not covered by an automated downstream test as of this
-change. The executable slice concerns native synchronous commands with and without
-injected services and the existing boolean default. Tokio, async DI, JSON,
-custom output, and authored default syntax are deferred. See SPEC-07 for
-global declarations and the dependency specification for handler injection.
+Real process stdout, stderr and exit status in a downstream minimal build are
+not covered by an automated downstream test as of this change. The executable
+slice concerns native synchronous commands with and without injected services
+and the existing boolean default. Tokio, async DI, JSON, custom output, and
+authored default syntax are deferred. See SPEC-07 for global declarations and
+the dependency specification for handler injection.
 
 ### SPEC-06
 
@@ -173,12 +173,12 @@ case occurrences at every level collect in invocation order. Reject a
 repeated occurrence of a non-repeatable option as invalid usage rather than
 choosing a value or deduplicating silently.
 
-Reproduce the adapter with `cargo test -p coconsole --test clap_adapter --locked`.
-It preflights metadata before building Clap, renders help from that metadata,
-and normalizes valid argv for the generated binders without invoking handlers.
-Declared defaults stay distinct from explicit input; typed conversion and typed
-default validation remain binding concerns. Root/subcommand coexistence stays
-outside this slice.
+Reproduce the adapter with
+`cargo test -p coconsole --test clap_adapter --locked`. It preflights metadata
+before building Clap, renders help from that metadata, and normalizes valid argv
+for the generated binders without invoking handlers. Declared defaults stay
+distinct from explicit input; typed conversion and typed default validation
+remain binding concerns. Root/subcommand coexistence stays outside this slice.
 
 For a hierarchical application, define a single flag-only `#[derive(Args)]`
 group and add `#[coconsole::cli(globals = GlobalFlags)]` to the root
@@ -212,18 +212,18 @@ it does not accept a value. A required value-bearing option consumes one
 value through either spelling. Counts and negation are not defined by this
 slice.
 
-For a scalar value-taking named option, an explicit value takes precedence
-over a declared default. Missing or invalid explicit values are usage
-errors, not a reason to fall back. Requirements and conflicts use explicit
-occurrences of canonical option names, including declared short spellings
-resolved to those names. A default neither activates nor fulfills a
-requirement and does not cause a conflict. Validate the relations before
-invocation. Validate typed defaults and reject direct require/conflict
-contradictions before consulting invocation values. Custom validation remains marked as not representable when
-machine metadata cannot express it. The attribute syntax is
-`#[flag(conflicts = ["format"], requires = ["target"], default = "text")]`;
-an `Option<T>` value flag is optional and binds `None` when absent. Production
-Clap wiring consumes the same metadata, including declared defaults.
+For a scalar value-taking named option, an explicit value takes precedence over
+a declared default. Missing or invalid explicit values are usage errors, not a
+reason to fall back. Requirements and conflicts use explicit occurrences of
+canonical option names, including declared short spellings resolved to those
+names. A default neither activates nor fulfills a requirement and does not cause
+a conflict. Validate the relations before invocation. Validate typed defaults
+and reject direct require/conflict contradictions before consulting invocation
+values. Custom validation remains marked as not representable when machine
+metadata cannot express it. The attribute syntax is
+`#[flag(conflicts = ["format"], requires = ["target"], default = "text")]`; an
+`Option<T>` value flag is optional and binds `None` when absent. Production Clap
+wiring consumes the same metadata, including declared defaults.
 
 A `Vec<T>` value flag is a repeatable value flag (Stage 03.20): every
 occurrence binds in invocation order through either spelling, a single
@@ -268,7 +268,8 @@ fn greet(#[arg] name: String, console: Console) -> String {
 
 Only the parameter-source distinction and compatible return form are normative
 here. This snippet does not specify how to register a descriptor or import
-types; see the [illustrative reference examples](../../references/api-examples.md).
-A returned `String` is rendered as terminal text: it is newline-terminated
-exactly once when non-empty and not already terminated; `()` and an empty
-`String` render nothing.
+types; see the
+[illustrative reference examples](../../references/api-examples.md). A returned
+`String` is rendered as terminal text: it is newline-terminated exactly once
+when non-empty and not already terminated; `()` and an empty `String` render
+nothing.

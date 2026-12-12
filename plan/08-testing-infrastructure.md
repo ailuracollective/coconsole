@@ -8,9 +8,15 @@ Provide consumer-facing testing tools, distinct from internal framework tests.
 
 ## Dependencies and constraints
 
-01.13; relevant 03–07 slices. Crate: coconsole-testing. Framework tests required from first implementation commit.
+01.13 evidence reconciled at 01.16; per-substage slice map and gates in
+[the test-standardization design](../docs/designs/standardizing-tests-and-stage-08-testing-tools.md)
+(Unit 7). Crate: coconsole-testing (experimental until its freeze rule
+passes). Framework tests exist and pass independently of this crate
+from the first implementation commit (Layer A, Stage 00.08).
 
-See [approved decisions](../references/decisions.md) and [master plan](README.md). Dependency notes are planning guidance, not existing GitHub issue links.
+See [approved decisions](../references/decisions.md) and
+[master plan](README.md). Dependency notes are planning guidance, not existing
+GitHub issue links.
 
 ## Substages
 
@@ -35,7 +41,9 @@ See [approved decisions](../references/decisions.md) and [master plan](README.md
 
 ## Traceability
 
-Testing infrastructure beyond ad-hoc suites is pending; every substage is pending until its issue lands. The standardization design is noted where it applies and does not by itself implement any substage.
+Testing infrastructure beyond ad-hoc suites is pending; every substage is
+pending until its issue lands. The standardization design is noted where it
+applies and does not by itself implement any substage.
 
 | Substage | Issue | State | Evidence |
 | --- | --- | --- | --- |
@@ -56,8 +64,20 @@ Testing infrastructure beyond ad-hoc suites is pending; every substage is pendin
 | 08.15 | — | pending | Standardization design noted; checker implementation is pending |
 | 08.16 | — | pending | — |
 
+## Amendment — framework QA infrastructure
+
+The consumer-facing substages above remain pending. Separately, the
+framework's own QA toolchain (feature matrix, property tests,
+dependency policy, fitness functions, coverage/mutation baselines)
+is implemented and documented in
+[references/qa-toolchain.md](../references/qa-toolchain.md); it does
+not by itself deliver any substage below.
+
 ## Completion gate
 
-Commands, services, configuration and output can be tested with isolated application resources.
+Commands, services, configuration and output can be tested with isolated
+application resources.
 
-All relevant tests, documentation, dependency checks, portability and performance evidence must accompany the work. See [work management](work-management.md).
+All relevant tests, documentation, dependency checks, portability and
+performance evidence must accompany the work. See
+[work management](work-management.md).

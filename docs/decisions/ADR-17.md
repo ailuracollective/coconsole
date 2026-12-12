@@ -6,23 +6,30 @@ Accepted. See [Accepted baseline](README.md#accepted-baseline).
 
 ## Context
 
-Both human-friendly commands and automation need predictable results and exit conventions.
+Both human-friendly commands and automation need predictable results and exit
+conventions.
 
 ## Decision
 
-Native returns (), String, ExitCode, compatible `Result<T,E>`. Custom output through CommandOutput, optional derive; JSON gated by features. Successful JSON is direct data. Structured errors on stderr. Exit 0 success, 1 general failure, 2 invalid usage, custom codes permitted.
+Native returns (), String, ExitCode, compatible `Result<T,E>`. Custom output
+through CommandOutput, optional derive; JSON gated by features. Successful JSON
+is direct data. Structured errors on stderr. Exit 0 success, 1 general failure,
+2 invalid usage, custom codes permitted.
 
 ## Rationale
 
-Native returns and explicit custom output avoid making every command adopt a universal response wrapper.
+Native returns and explicit custom output avoid making every command adopt a
+universal response wrapper.
 
 ## Alternatives
 
-Mandatory success envelopes and mandatory serialization for text-only custom output were not selected.
+Mandatory success envelopes and mandatory serialization for text-only custom
+output were not selected.
 
 ## Consequences
 
-Keep success data direct; test native/custom coherence, error framing and output ordering without inventing a result schema.
+Keep success data direct; test native/custom coherence, error framing and output
+ordering without inventing a result schema.
 
 ## References
 
@@ -31,4 +38,6 @@ Keep success data direct; test native/custom coherence, error framing and output
 
 ## Evidence
 
-- Implementation evidence: pending; see [POC-04: hooks and finalization](../specifications/open-evidence.md#poc-04); [POC-05: outputs and framing](../specifications/open-evidence.md#poc-05).
+- Implementation evidence: pending; see
+  [POC-04: hooks and finalization](../specifications/open-evidence.md#poc-04);
+  [POC-05: outputs and framing](../specifications/open-evidence.md#poc-05).

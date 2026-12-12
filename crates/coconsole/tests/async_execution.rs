@@ -1,29 +1,20 @@
 //! Generated async handlers run through the async path; the sync path keeps
 //! rejecting async-only work instead of polling or blocking.
 
+mod common;
 use std::{
-    future::Future,
-    pin::Pin,
     sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
     },
-    task::{Context, Poll, Waker},
+    task::Poll,
 };
 
-use coconsole::{
-    __internal::{
-        CommandError, SyncOutcome, execute_nested, execute_nested_async, execute_root_async,
-    },
-    Application, Commands, Services, command,
+use crate::common::{
+    CommandError, SyncOutcome, execute_nested, execute_nested_async, execute_root_async,
 };
-use coconsole_test_support::{complete, complete_immediately};
-
-fn poll<F: Future>(future: &mut Pin<Box<F>>) -> Poll<F::Output> {
-    future
-        .as_mut()
-        .poll(&mut Context::from_waker(Waker::noop()))
-}
+use coconsole::{Application, Commands, Services, command};
+use coconsole_test_support::{complete, poll};
 
 #[test]
 fn async_root_completes_through_the_async_path() {
@@ -532,20 +523,5 @@ fn async_handler_receives_opted_in_globals() {
     assert_eq!(
         commands.resolve_path(&["show"]).as_deref(),
         Some(&["show"][..])
-    );
-}
-
-#[test]
-#[should_panic(expected = "future did not complete within the block_on deadline")]
-fn complete_times_out_after_the_deadline() {
-    complete(std::future::pending::<()>());
-}
-
-#[test]
-#[should_panic(expected = "probe future must complete immediately")]
-fn complete_immediately_panics_on_a_pending_future() {
-    complete_immediately(
-        std::future::pending::<()>(),
-        "probe future must complete immediately",
     );
 }

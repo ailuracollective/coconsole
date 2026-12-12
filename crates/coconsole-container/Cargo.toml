@@ -1,16 +1,26 @@
 [package]
 name = "coconsole-container"
 description = "Dependency resolution scaffold."
-version.workspace = true
+version = "0.0.0"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[dependencies]
+thiserror = "2"
+
 [dev-dependencies]
+# Pinned to the 1.11 line: 1.12 requires rustc 1.88, above this
+# workspace's edition-2024 floor; dev-only either way.
+proptest = "=1.11.0"
 # Dev-only leaf (#307, ADR-22 amendment): shared bounded-wait helpers for
 # in-repo tests; never part of the container's normal dependency graph.
 coconsole-test-support = { path = "../coconsole-test-support" }
+
+[[bench]]
+name = "resolution_scaling"
+harness = false
 
 [lints]
 workspace = true

@@ -15,21 +15,21 @@ edges require a documented need and architectural review before adoption.
 | `coconsole-core` | Parser- and runtime-neutral contracts for commands, metadata, execution and failures | None | None |
 | `coconsole-container` | Service registry, graph validation, ownership and resolution; no command dispatch | `coconsole-core` | `coconsole-core`, `coconsole-test-support` |
 | `coconsole-config` | Typed configuration, environment and paths, TOML load/store; no CLI parsing | `coconsole-core` | `coconsole-core` |
-| `coconsole-macros` | Procedural macros and generated descriptor/invocation adapters | None | None |
+| `coconsole-macros` | Procedural macros and generated descriptor/invocation adapters | None | `coconsole` (dev-only, UI tests) |
 | `coconsole` | Public declarative facade, composition, Clap adapter and optional runtime wiring | `coconsole-core`, `coconsole-container`, `coconsole-config` (optional), `coconsole-macros` (required host proc macro) | `coconsole-core`, `coconsole-container`, `coconsole-config`, `coconsole-macros`, `coconsole-test-support` |
 | `coconsole-testing` | Isolated application fixtures and assertions | `coconsole`, `coconsole-core` | `coconsole`, `coconsole-core` |
 | `coconsole-test-support` | Shared harness helpers (bounded waits, stream fixtures) for in-repo tests; dev-only leaf, never published | None | None |
 | `coconsole-cli` | Scaffolding and developer tools; no consumer runtime role | `coconsole` | `coconsole`, `coconsole-testing` |
 
-A dependency on a proc-macro crate is normally a Cargo dependency, compiled
-for the build host rather than linked into the consumer binary as runtime
-logic. Put end-to-end facade/macro coverage in downstream fixtures or the
-testing crate, not a reverse dev edge from the facade or macros to testing.
-One valid topological order is test-support, core/macros, container/config,
-facade, testing, then CLI (including dev edges). The normal graph reachable
-from the public facade must never include testing, test-support, or CLI. Core must not acquire Clap, Tokio,
-or the facade; container may read core contracts but not command internals.
-Config does not depend on Clap or the parser adapter.
+A dependency on a proc-macro crate is normally a Cargo dependency, compiled for
+the build host rather than linked into the consumer binary as runtime logic. Put
+end-to-end facade/macro coverage in downstream fixtures or the testing crate,
+not a reverse dev edge from the facade or macros to testing. One valid
+topological order is test-support, core/macros, container/config, facade,
+testing, then CLI (including dev edges). The normal graph reachable from the
+public facade must never include testing, test-support, or CLI. Core must not
+acquire Clap, Tokio, or the facade; container may read core contracts but not
+command internals. Config does not depend on Clap or the parser adapter.
 
 ## Generated versus supported interfaces
 

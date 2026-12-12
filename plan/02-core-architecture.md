@@ -11,7 +11,9 @@ Implement minimal technology-independent contracts in coconsole-core.
 
 00.04–00.05; relevant 01 POCs. Core: no Clap, Tokio or facade dependency.
 
-See [approved decisions](../references/decisions.md) and [master plan](README.md). Dependency notes are planning guidance, not existing GitHub issue links.
+See [approved decisions](../references/decisions.md) and
+[master plan](README.md). Dependency notes are planning guidance, not existing
+GitHub issue links.
 
 ## Substages
 
@@ -55,4 +57,6 @@ verification.
 
 Core builds and is tested without depending on Clap, Tokio or the facade.
 
-All relevant tests, documentation, dependency checks, portability and performance evidence must accompany the work. See [work management](work-management.md).
+All relevant tests, documentation, dependency checks, portability and
+performance evidence must accompany the work. See
+[work management](work-management.md).

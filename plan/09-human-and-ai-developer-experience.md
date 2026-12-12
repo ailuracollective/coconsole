@@ -8,9 +8,12 @@ Expose consistent human help and machine-readable discovery.
 
 ## Dependencies and constraints
 
-01.10, 02.03, 03.14–03.16, 05.14, 06.11–06.15; documentation/examples start earlier. Skills/MCP and advanced effect metadata deferred.
+01.10, 02.03, 03.14–03.16, 05.14, 06.11–06.15; documentation/examples start
+earlier. Skills/MCP and advanced effect metadata deferred.
 
-See [approved decisions](../references/decisions.md) and [master plan](README.md). Dependency notes are planning guidance, not existing GitHub issue links.
+See [approved decisions](../references/decisions.md) and
+[master plan](README.md). Dependency notes are planning guidance, not existing
+GitHub issue links.
 
 ## Substages
 
@@ -35,7 +38,8 @@ See [approved decisions](../references/decisions.md) and [master plan](README.md
 
 ## Traceability
 
-09.09 is implemented (#253/#257); every other substage is pending until its issue lands.
+09.09 is implemented (#253/#257); every other substage is pending until its
+issue lands.
 
 | Substage | Issue | State | Evidence |
 | --- | --- | --- | --- |
@@ -58,6 +62,9 @@ See [approved decisions](../references/decisions.md) and [master plan](README.md
 
 ## Completion gate
 
-Agents can discover commands, understand inputs and invoke them without ambiguous textual inference.
+Agents can discover commands, understand inputs and invoke them without
+ambiguous textual inference.
 
-All relevant tests, documentation, dependency checks, portability and performance evidence must accompany the work. See [work management](work-management.md).
+All relevant tests, documentation, dependency checks, portability and
+performance evidence must accompany the work. See
+[work management](work-management.md).

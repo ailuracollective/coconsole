@@ -64,15 +64,19 @@ repository workflow is green.
   [DI and execution #41](https://github.com/ailuracollective/coconsole/pull/41),
   [hooks, output and metadata #42](https://github.com/ailuracollective/coconsole/pull/42),
   [configuration and persistence #43](https://github.com/ailuracollective/coconsole/pull/43),
-  and [isolation, benchmarks and portability #44](https://github.com/ailuracollective/coconsole/pull/44)
-  were integrated with Contribution policy and Rust CI passing. The root Rust CI does not
-  execute each separate prototype; see the individual experiment evidence for their local runs.
-- The standalone [hosted portability matrix](https://github.com/ailuracollective/coconsole/actions/runs/47629852147)
-  actually exercised eight configurations on Linux, Windows and macOS. Each host recorded 46
-  passing test invocations across feature selections (not 46 unique tests); all three jobs
-  printed the observed dependency and test results. The
+  and
+  [isolation, benchmarks and portability #44](https://github.com/ailuracollective/coconsole/pull/44)
+  were integrated with Contribution policy and Rust CI passing. The root Rust CI
+  does not execute each separate prototype; see the individual experiment
+  evidence for their local runs.
+- The standalone
+  [hosted portability matrix](https://github.com/ailuracollective/coconsole/actions/runs/47629852147)
+  actually exercised eight configurations on Linux, Windows and macOS. Each host
+  recorded 46 passing test invocations across feature selections (not 46 unique
+  tests); all three jobs printed the observed dependency and test results. The
   [earlier macOS failure](https://github.com/ailuracollective/coconsole/actions/runs/47629499676)
-  exposed EILSEQ on a non-UTF-8 filename. The corrected probe independently checks raw argv
-  and the filesystem response: success must return the file contents; the specific
-  macOS rejection must surface a path error, never silent success or data loss.
-  Windows console delivery (as distinct from handler registration) remains unverified.
+  exposed EILSEQ on a non-UTF-8 filename. The corrected probe independently
+  checks raw argv and the filesystem response: success must return the file
+  contents; the specific macOS rejection must surface a path error, never silent
+  success or data loss. Windows console delivery (as distinct from handler
+  registration) remains unverified.

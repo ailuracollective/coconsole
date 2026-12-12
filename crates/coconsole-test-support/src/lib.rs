@@ -1,17 +1,18 @@
 //! Shared test harness helpers for in-repo tests.
 //!
-//! Bounded-wait helpers for futures, plus the stream fixtures and
-//! bounded-execution helper the Stage 06 stream cases use (test
-//! streams that never touch process globals, and a timeout that
-//! bounds a blocking read instead of hanging the suite). This crate
+//! Bounded-wait helpers for futures and blocking work, stream
+//! fixtures, a deterministic rendezvous gate, shared error fixtures,
+//! and a simple call recorder. This crate
 //! depends on no other workspace crate and uses only `std`, so the
 //! fixtures stay usable without pulling the facade into the harness.
 
 use std::{
+    error::Error,
     future::Future,
     io::{self, Write},
-    sync::{Arc, Mutex},
-    task::{Context, Poll, Waker},
+    pin::Pin,
+    sync::{Arc, Condvar, Mutex},
+    task::{Context, Poll, Wake, Waker},
     time::{Duration, Instant},
 };
 
@@ -52,8 +53,8 @@ pub fn complete<F: Future>(future: F) -> F::Output {
 /// pass while the code under test actually failed.
 ///
 /// This is the timeout that bounds blocking stream reads in tests:
-/// a read on an open pipe with no data blocks indefinitely (Stage 06
-/// decision D31 keeps blocking reads), so the harness — not the code
+/// a read on an open pipe with no data blocks indefinitely, so the
+/// harness — not the code
 /// under test — enforces the bound and a stuck case fails instead of
 /// hanging the suite. The worker thread is detached; a timed-out
 /// worker stays parked and is reaped when the test process exits.
@@ -164,5 +165,322 @@ pub fn complete_immediately<F: Future>(future: F, message: &str) -> F::Output {
     {
         Poll::Ready(output) => output,
         Poll::Pending => panic!("{message}"),
+    }
+}
+
+/// Polls `future` exactly once with a no-op waker.
+pub fn poll<F: Future>(future: &mut Pin<Box<F>>) -> Poll<F::Output> {
+    future
+        .as_mut()
+        .poll(&mut Context::from_waker(Waker::noop()))
+}
+
+/// Upper bound for one concurrent scenario run by [`run_bounded`].
+pub const SCENARIO_BOUND: Duration = Duration::from_secs(10);
+
+/// Runs `scenario` on a spawned thread, panicking if it does not finish
+/// within [`SCENARIO_BOUND`] (a stuck owner/waiter must fail fast, not
+/// hang the suite). On success the thread is joined.
+pub fn run_bounded<R: Send + 'static>(scenario: impl FnOnce() -> R + Send + 'static) -> R {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let handle = std::thread::spawn(move || {
+        let _ = sender.send(scenario());
+    });
+    match receiver.recv_timeout(SCENARIO_BOUND) {
+        Ok(value) => {
+            handle.join().expect("scenario thread finished");
+            value
+        }
+        Err(_) => panic!(
+            "concurrent scenario did not finish within {SCENARIO_BOUND:?}: \
+             an owner or waiter is stuck (possible deadlock)"
+        ),
+    }
+}
+
+/// Deterministic owner/waiter rendezvous: one attempt blocks until the
+/// test releases it, so competing callers queue while it runs. No sleeps:
+/// every wait is a condvar wait on explicit state.
+pub struct Gate {
+    state: Mutex<GateState>,
+    changed: Condvar,
+}
+
+#[derive(Clone, Copy)]
+struct GateState {
+    owner_blocked: bool,
+    waiters_ready: usize,
+    released: bool,
+}
+
+impl Default for Gate {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Gate {
+    /// Creates a closed gate.
+    pub const fn new() -> Self {
+        Self {
+            state: Mutex::new(GateState {
+                owner_blocked: false,
+                waiters_ready: 0,
+                released: false,
+            }),
+            changed: Condvar::new(),
+        }
+    }
+
+    /// Resets the gate to its initial closed state.
+    pub fn reset(&self) {
+        *self
+            .state
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner()) = GateState {
+            owner_blocked: false,
+            waiters_ready: 0,
+            released: false,
+        };
+    }
+
+    /// Marks the owner blocked, then waits until [`release`](Self::release).
+    pub fn owner_block(&self) {
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        state.owner_blocked = true;
+        self.changed.notify_all();
+        while !state.released {
+            state = self
+                .changed
+                .wait(state)
+                .unwrap_or_else(|poison| poison.into_inner());
+        }
+    }
+
+    /// Waits until an owner has blocked on this gate.
+    pub fn wait_owner_blocked(&self) {
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        while !state.owner_blocked {
+            state = self
+                .changed
+                .wait(state)
+                .unwrap_or_else(|poison| poison.into_inner());
+        }
+    }
+
+    /// Records that one waiter is ready.
+    pub fn waiter_ready(&self) {
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        state.waiters_ready += 1;
+        self.changed.notify_all();
+    }
+
+    /// Waits until at least `count` waiters have reported ready.
+    pub fn wait_waiters_ready(&self, count: usize) {
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        while state.waiters_ready < count {
+            state = self
+                .changed
+                .wait(state)
+                .unwrap_or_else(|poison| poison.into_inner());
+        }
+    }
+
+    /// Releases the blocked owner and every current waiter.
+    pub fn release(&self) {
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        state.released = true;
+        self.changed.notify_all();
+    }
+}
+
+/// Root error fixture: the bottom of a two-level source chain.
+#[derive(Debug)]
+pub struct RootError;
+
+impl core::fmt::Display for RootError {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter.write_str("root cause")
+    }
+}
+
+impl Error for RootError {}
+
+/// Outer error fixture wrapping [`RootError`] as its source.
+#[derive(Debug)]
+pub struct OuterError(pub RootError);
+
+impl core::fmt::Display for OuterError {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter.write_str("outer failure")
+    }
+}
+
+impl Error for OuterError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        Some(&self.0)
+    }
+}
+
+/// Simple message error fixture carrying a static message.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MessageError(pub &'static str);
+
+impl core::fmt::Display for MessageError {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter.write_str(self.0)
+    }
+}
+
+impl Error for MessageError {}
+
+static CALLS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// Appends one entry to the shared call log.
+pub fn record_call(value: impl Into<String>) {
+    CALLS
+        .lock()
+        .expect("call recorder mutex poisoned")
+        .push(value.into());
+}
+
+/// Drains the shared call log.
+pub fn take_calls() -> Vec<String> {
+    core::mem::take(&mut *CALLS.lock().expect("call recorder mutex poisoned"))
+}
+
+/// A gate whose future never blocks the polling thread: waiters park on a
+/// stored waker until [`open`](Self::open) wakes them.
+pub struct AsyncGate {
+    open: Mutex<bool>,
+    waker: Mutex<Option<Waker>>,
+}
+
+impl Default for AsyncGate {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl AsyncGate {
+    /// Creates a closed gate.
+    pub const fn new() -> Self {
+        Self {
+            open: Mutex::new(false),
+            waker: Mutex::new(None),
+        }
+    }
+
+    /// Future resolving once the gate is opened.
+    pub fn wait(&self) -> impl Future<Output = ()> + '_ {
+        std::future::poll_fn(|cx| {
+            if *self.open.lock().expect("async gate mutex poisoned") {
+                Poll::Ready(())
+            } else {
+                *self.waker.lock().expect("async gate waker mutex poisoned") =
+                    Some(cx.waker().clone());
+                Poll::Pending
+            }
+        })
+    }
+
+    /// Opens the gate and wakes the current waiter, if any.
+    pub fn open(&self) {
+        *self.open.lock().expect("async gate mutex poisoned") = true;
+        if let Some(waker) = self
+            .waker
+            .lock()
+            .expect("async gate waker mutex poisoned")
+            .take()
+        {
+            waker.wake();
+        }
+    }
+
+    /// Closes the gate again; the stored waker is dropped.
+    pub fn reset(&self) {
+        *self.open.lock().expect("async gate mutex poisoned") = false;
+        *self.waker.lock().expect("async gate waker mutex poisoned") = None;
+    }
+}
+
+/// Waker that counts how many times it was woken.
+#[derive(Debug, Default)]
+pub struct CountingWaker(Mutex<usize>);
+
+impl Wake for CountingWaker {
+    fn wake(self: Arc<Self>) {
+        *self.0.lock().expect("counting waker mutex poisoned") += 1;
+    }
+
+    fn wake_by_ref(self: &Arc<Self>) {
+        *self.0.lock().expect("counting waker mutex poisoned") += 1;
+    }
+}
+
+impl CountingWaker {
+    /// Number of wakeups observed so far.
+    pub fn count(&self) -> usize {
+        *self.0.lock().expect("counting waker mutex poisoned")
+    }
+}
+
+/// Creates a counting waker and its counter handle.
+pub fn counting_waker() -> (Arc<CountingWaker>, Waker) {
+    let counter = Arc::new(CountingWaker::default());
+    let waker = Waker::from(counter.clone());
+    (counter, waker)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[should_panic(expected = "future did not complete within the block_on deadline")]
+    fn complete_times_out_after_the_deadline() {
+        complete(std::future::pending::<()>());
+    }
+
+    #[test]
+    #[should_panic(expected = "probe future must complete immediately")]
+    fn complete_immediately_panics_on_a_pending_future() {
+        complete_immediately(
+            std::future::pending::<()>(),
+            "probe future must complete immediately",
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "panicked or exited without sending")]
+    fn complete_within_panicked_worker_is_not_a_timeout() {
+        // A worker that panics must fail loudly, not surface as the
+        // same `None` a genuine deadline produces.
+        let _ = complete_within(Duration::from_secs(5), || panic!("worker boom"));
+    }
+
+    #[test]
+    fn complete_within_times_out_on_blocked_work() {
+        let result = complete_within(Duration::from_millis(50), || {
+            loop {
+                std::thread::park();
+            }
+        });
+        assert!(result.is_none());
     }
 }

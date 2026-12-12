@@ -6,23 +6,28 @@ Accepted. See [Accepted baseline](README.md#accepted-baseline).
 
 ## Context
 
-Container state, environment, and streams can otherwise leak between invocations or tests.
+Container state, environment, and streams can otherwise leak between invocations
+or tests.
 
 ## Decision
 
-Isolated per-application test container, environment, input and output; declarative test-only overrides.
+Isolated per-application test container, environment, input and output;
+declarative test-only overrides.
 
 ## Rationale
 
-An isolated application exercises real behavior with explicit fixtures while preserving declarative composition.
+An isolated application exercises real behavior with explicit fixtures while
+preserving declarative composition.
 
 ## Alternatives
 
-Process-global mutable fixtures and production manual overrides are not part of the accepted test model.
+Process-global mutable fixtures and production manual overrides are not part of
+the accepted test model.
 
 ## Consequences
 
-Verify isolation, especially when async tests or singleton consumers run concurrently.
+Verify isolation, especially when async tests or singleton consumers run
+concurrently.
 
 ## References
 
@@ -31,4 +36,5 @@ Verify isolation, especially when async tests or singleton consumers run concurr
 
 ## Evidence
 
-- Implementation evidence: pending; see [POC-09: test isolation](../specifications/open-evidence.md#poc-09).
+- Implementation evidence: pending; see
+  [POC-09: test isolation](../specifications/open-evidence.md#poc-09).

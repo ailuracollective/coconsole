@@ -1,0 +1,44 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "initial-version": "0.0.0",
+  "label": "release:pending",
+  "release-label": "release:tagged",
+  "bump-minor-pre-major": true,
+  "separate-pull-requests": true,
+  "sequential-calls": true,
+  "plugins": ["cargo-workspace"],
+  "packages": {
+    "crates/coconsole": {
+      "component": "coconsole",
+      "release-type": "rust"
+    },
+    "crates/coconsole-cli": {
+      "component": "coconsole-cli",
+      "release-type": "rust"
+    },
+    "crates/coconsole-config": {
+      "component": "coconsole-config",
+      "release-type": "rust"
+    },
+    "crates/coconsole-container": {
+      "component": "coconsole-container",
+      "release-type": "rust"
+    },
+    "crates/coconsole-core": {
+      "component": "coconsole-core",
+      "release-type": "rust"
+    },
+    "crates/coconsole-macros": {
+      "component": "coconsole-macros",
+      "release-type": "rust"
+    },
+    "crates/coconsole-test-support": {
+      "component": "coconsole-test-support",
+      "release-type": "rust"
+    },
+    "crates/coconsole-testing": {
+      "component": "coconsole-testing",
+      "release-type": "rust"
+    }
+  }
+}

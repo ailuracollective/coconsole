@@ -10,19 +10,23 @@ Service usage must respect owned versus shared Rust values.
 
 ## Decision
 
-Singleton and transient only initially; lazy initialization. T for transient, `Arc<T>` for singleton. `Arc<dyn Trait>` in MVP for dyn-compatible traits.
+Singleton and transient only initially; lazy initialization. T for transient,
+`Arc<T>` for singleton. `Arc<dyn Trait>` in MVP for dyn-compatible traits.
 
 ## Rationale
 
-Separate lifetime and handle semantics preserve ownership and avoid surprising clones.
+Separate lifetime and handle semantics preserve ownership and avoid surprising
+clones.
 
 ## Alternatives
 
-Universal Arc, silent singleton cloning and mandatory Inject were rejected; scoped lifetimes were deferred.
+Universal Arc, silent singleton cloning and mandatory Inject were rejected;
+scoped lifetimes were deferred.
 
 ## Consequences
 
-Consumers request owned transient values or shared singleton handles; exact trait binding syntax and ownership bounds need evidence.
+Consumers request owned transient values or shared singleton handles; exact
+trait binding syntax and ownership bounds need evidence.
 
 ## References
 
@@ -31,4 +35,5 @@ Consumers request owned transient values or shared singleton handles; exact trai
 
 ## Evidence
 
-- Implementation evidence: pending; see [POC-02: DI and concurrency](../specifications/open-evidence.md#poc-02).
+- Implementation evidence: pending; see
+  [POC-02: DI and concurrency](../specifications/open-evidence.md#poc-02).

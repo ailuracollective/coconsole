@@ -23,13 +23,13 @@ registration after freeze).
 | Registration | Duplicate registration errors; replacement requires an existing typed key; freeze consumes the builder. |
 | Bounds | Local transient returned an `Rc` without `Send`. An `Arc<dyn Trait + Send + Sync>` rejects an `Rc`-holding payload; an `Any` slot rejects a borrowed value. |
 
-For a binding prototype, keep local ownership and thread-safety independent.
-The fixture registers concrete and trait keys against one lazy allocation.
-Per-key initialization would be simpler if identity across keys were irrelevant,
-but would not satisfy this fixture's alias-identity requirement. A static
+For a binding prototype, keep local ownership and thread-safety independent. The
+fixture registers concrete and trait keys against one lazy allocation. Per-key
+initialization would be simpler if identity across keys were irrelevant, but
+would not satisfy this fixture's alias-identity requirement. A static
 associated-type binding could avoid dynamic erasure, at the cost of encoding
-bindings in the registry type rather than the fixture's frozen table.
-These are design comparisons, not approved syntax. `Any` currently supplies
-the fixture's `'static` bound; do not project it onto all future representations.
-This registry is deliberately local and does not test concurrent initialization,
+bindings in the registry type rather than the fixture's frozen table. These are
+design comparisons, not approved syntax. `Any` currently supplies the fixture's
+`'static` bound; do not project it onto all future representations. This
+registry is deliberately local and does not test concurrent initialization,
 upcasting one trait object to another, or async/command integration.

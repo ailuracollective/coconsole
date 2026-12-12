@@ -10,11 +10,13 @@ Implicit registration overwrite makes execution depend on non-obvious ordering.
 
 ## Decision
 
-Reject duplicate registrations; explicit replacement before freeze. Freeze registry before execution.
+Reject duplicate registrations; explicit replacement before freeze. Freeze
+registry before execution.
 
 ## Rationale
 
-Explicit replacement distinguishes intended substitution from duplicate mistakes while freezing yields a stable resolution graph.
+Explicit replacement distinguishes intended substitution from duplicate mistakes
+while freezing yields a stable resolution graph.
 
 ## Alternatives
 
@@ -22,7 +24,8 @@ Implicit last-registration-wins and post-freeze mutation are not supported.
 
 ## Consequences
 
-Applications and tests must finish composition before executing; test overrides do not permit production mutation.
+Applications and tests must finish composition before executing; test overrides
+do not permit production mutation.
 
 ## References
 
@@ -31,4 +34,6 @@ Applications and tests must finish composition before executing; test overrides 
 
 ## Evidence
 
-- Implementation evidence: pending; see [POC-02: DI and concurrency](../specifications/open-evidence.md#poc-02); [POC-09: test isolation](../specifications/open-evidence.md#poc-09).
+- Implementation evidence: pending; see
+  [POC-02: DI and concurrency](../specifications/open-evidence.md#poc-02);
+  [POC-09: test isolation](../specifications/open-evidence.md#poc-09).

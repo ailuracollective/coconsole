@@ -31,10 +31,12 @@
 //! and no post-document collapse can occur there either; output
 //! failures are not `CommandError`s and never enter that mapping.
 
+mod common;
+
 use std::io::{self, ErrorKind, Write};
 use std::process::ExitCode;
 
-use coconsole::__internal::{CommandOutcome, normalize_native_return, render_text};
+use crate::common::{CommandOutcome, normalize_native_return, render_text};
 use coconsole::{CommandError, InvalidCustomCode, MachineErrorDocument};
 
 /// Codes that must construct on the host platform and keep their
@@ -102,7 +104,7 @@ fn native_exit_code_reduces_to_binary_in_text_rendering() {
     );
     let custom = CommandError::custom(7, "policy rejected").unwrap();
     assert_eq!(
-        render(coconsole::__internal::CommandOutcome::Failure(custom)),
+        render(CommandOutcome::Failure(custom)),
         (ExitCode::from(7), Vec::new(), b"policy rejected\n".to_vec())
     );
 }
@@ -337,4 +339,44 @@ fn stderr_failure_while_reporting_stdout_failure_keeps_mapped_status() {
     let status = render_text(success_payload(), &mut stdout, &mut stderr);
     assert_eq!(status, ExitCode::from(141));
     assert_eq!(stderr.write_calls, 1, "one diagnostic attempt, no retry");
+}
+
+/// The real OS broken-pipe case, not a synthetic writer: the write
+/// end of a real pipe whose reader has exited fails with EPIPE,
+/// and the matrix maps it to 141. Unix only — Windows pipe
+/// semantics differ and its rows are covered by the synthetic
+/// `ErrorKind` cases above on that CI leg.
+#[cfg(unix)]
+#[test]
+fn real_closed_pipe_broken_pipe_maps_to_141() {
+    use std::process::{Command, Stdio};
+
+    let mut child = Command::new("sh")
+        .arg("-c")
+        .arg("exit 0")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn sh");
+    let mut pipe = child.stdin.take().expect("piped stdin");
+    assert!(child.wait().expect("wait for sh").success());
+
+    let mut stderr: Vec<u8> = Vec::new();
+    let status = render_text(success_payload(), &mut pipe, &mut stderr);
+    assert_eq!(
+        status,
+        ExitCode::from(141),
+        "stderr: {}",
+        String::from_utf8_lossy(&stderr)
+    );
+    let line = String::from_utf8(stderr).unwrap();
+    assert!(
+        line.starts_with("could not write command result to stdout: "),
+        "{line}"
+    );
+    assert!(
+        line.contains("Broken pipe") || line.contains("broken pipe"),
+        "{line}"
+    );
 }

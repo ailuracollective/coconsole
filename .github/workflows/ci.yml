@@ -16,6 +16,8 @@ name: CI
       - "rust-toolchain.toml"
       - "scripts/**"
       - ".rumdl.toml"
+      - ".semgrep.yml"
+      - ".semgrepignore"
       - ".github/workflows/**"
   schedule:
     - cron: "0 6 * * 1"
@@ -43,6 +45,7 @@ jobs:
       rust: ${{ steps.detect.outputs.rust }}
       analysis: ${{ steps.detect.outputs.analysis }}
       markdown: ${{ steps.detect.outputs.markdown }}
+      security: ${{ steps.detect.outputs.security }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -63,15 +66,17 @@ jobs:
             [ -n "$files" ] || files="__all__"
           fi
           echo "$files"
-          rust=false; analysis=false; markdown=false
+          rust=false; analysis=false; markdown=false; security=false
           if [ "$files" = "__all__" ] || printf '%s\n' "$files" | grep -Eq '^crates/|^scripts/|^(Cargo\.toml|Cargo\.lock|rust-toolchain\.toml)$'; then rust=true; fi
           if [ "$files" = "__all__" ] || printf '%s\n' "$files" | grep -Eq '\.rs$|^(Cargo\.toml|Cargo\.lock)$'; then analysis=true; fi
           if [ "$files" = "__all__" ] || printf '%s\n' "$files" | grep -Eq '\.md$|^\.rumdl\.toml$'; then markdown=true; fi
-          if printf '%s\n' "$files" | grep -Eq '^\.github/workflows/'; then rust=true; analysis=true; markdown=true; fi
+          if [ "$files" = "__all__" ] || printf '%s\n' "$files" | grep -Eq '^crates/|\.rs$|^(Cargo\.toml|Cargo\.lock)$|^\.semgrep\.yml$|^\.semgrepignore$'; then security=true; fi
+          if printf '%s\n' "$files" | grep -Eq '^\.github/workflows/'; then rust=true; analysis=true; markdown=true; security=true; fi
           {
             echo "rust=$rust"
             echo "analysis=$analysis"
             echo "markdown=$markdown"
+            echo "security=$security"
           } >> "$GITHUB_OUTPUT"
 
   quality:
@@ -107,6 +112,7 @@ jobs:
         run: |
           python3 -m unittest discover -s scripts -p "test_*.py"
           python3 scripts/check_architecture.py
+          python3 scripts/check_test_organization.py --current-substage 00.08
       - name: Downstream macro diagnostic fixtures
         run: |
           cargo fetch --locked
@@ -154,12 +160,8 @@ jobs:
             ${{ runner.os }}-cargo-build-
       - name: Use pinned development toolchain
         run: cargo --version
-      - name: Check default workspace
-        run: cargo check --workspace --locked
       - name: Test default workspace
         run: cargo test --workspace --locked
-      - name: Check minimal facade
-        run: cargo check -p coconsole --no-default-features --locked
       - name: Test minimal facade
         run: cargo test -p coconsole --no-default-features --locked
       - name: Test signal bridge (#212)
@@ -191,7 +193,7 @@ jobs:
           persist-credentials: false
       - name: Install rust-code-analysis-cli (pinned, checksum-verified)
         run: |
-          version=$(cargo tree --locked --quiet --manifest-path crates/coconsole-internal-tools/Cargo.toml -i rust-code-analysis-cli --prefix none | awk 'NR==1 {sub(/^v/, "", $2); print $2}')
+          version=$(cargo tree --locked --quiet --manifest-path tools/internal-tools/Cargo.toml -i rust-code-analysis-cli --prefix none | awk 'NR==1 {sub(/^v/, "", $2); print $2}')
           case "$version" in
             0.0.25) expected=9ec2a217b8ff191e02dab5d5f2eee6158b63fd975c532b2c5d67c2e6c7249894 ;;
             *) echo "no pinned sha256 for rust-code-analysis-cli $version; update ci.yml" >&2; exit 1 ;;
@@ -255,10 +257,28 @@ jobs:
       - name: Check Markdown
         run: rumdl check --disable MD013 .
 
+  semgrep:
+    name: Semgrep
+    if: ${{ !cancelled() && needs.changes.outputs.security == 'true' }}
+    needs: [changes]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    container:
+      # Semgrep 1.189.0, pinned by digest (same version as local runs).
+      image: semgrep/semgrep@sha256:2408c330d17e5454690bb878ecbe48161ca20dca131c763128f0dc4b01e27d40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run Semgrep (OSS)
+        run: semgrep scan --config .semgrep.yml --config p/rust --severity WARNING --severity ERROR --error --metrics=off crates
+
   gate:
     name: CI gate
     if: ${{ always() }}
-    needs: [changes, quality, build, analysis, markdown]
+    needs: [changes, quality, build, analysis, markdown, semgrep]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
@@ -269,7 +289,8 @@ jobs:
           (needs.quality.result != 'success' && needs.quality.result != 'skipped') ||
           (needs.build.result != 'success' && needs.build.result != 'skipped') ||
           (needs.analysis.result != 'success' && needs.analysis.result != 'skipped') ||
-          (needs.markdown.result != 'success' && needs.markdown.result != 'skipped') }}
+          (needs.markdown.result != 'success' && needs.markdown.result != 'skipped') ||
+          (needs.semgrep.result != 'success' && needs.semgrep.result != 'skipped') }}
         run: exit 1
       - name: Record passing checks
         run: echo "Applicable checks passed (or intentionally skipped for draft PRs or unchanged areas)."

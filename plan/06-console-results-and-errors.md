@@ -120,16 +120,16 @@ acceptable, and documenting the collision does not resolve it.
 
 ## Native return line termination
 
-06.08 owns terminal-text termination for native returns. A non-empty
-`String` is written verbatim except that one trailing `\n` is added when
-it is missing; interior bytes and an existing terminator are unchanged,
-never doubled. `()` and an empty `String` write nothing; `ExitCode`
-writes nothing. The terminator is framing of the text path only. 06.13
-machine framing (ratified final by maintainer decision via stage coordinator 2026-12-11, #23; ADR-28 remains Proposed) states its own payload
-terminator and inherits no decorative text beyond it. This rule covers
-native returns only; message termination and routing belong to 06.05.
-The rule is recorded in SPEC-17 by amendment (see Decisions) because a
-plan section does not originate normative behavior.
+06.08 owns terminal-text termination for native returns. A non-empty `String` is
+written verbatim except that one trailing `\n` is added when it is missing;
+interior bytes and an existing terminator are unchanged, never doubled. `()` and
+an empty `String` write nothing; `ExitCode` writes nothing. The terminator is
+framing of the text path only. 06.13 machine framing (ratified final by
+maintainer decision via stage coordinator 2026-12-11, #23; ADR-28 remains
+Proposed) states its own payload terminator and inherits no decorative text
+beyond it. This rule covers native returns only; message termination and routing
+belong to 06.05. The rule is recorded in SPEC-17 by amendment (see Decisions)
+because a plan section does not originate normative behavior.
 
 ## Crate ownership
 
@@ -254,12 +254,13 @@ state. Packages, in dependency order:
 ## Non-goals
 
 Inquire and any prompt implementation; tables, spinners, progress; TUI;
-mandatory Tokio; a mandatory JSON envelope; configuration loading or
-persistence (Stage 07); test infrastructure (Stage 08); documentation/DX
-(Stage 09); CLI tooling (Stage 10); packaging, benchmarks, and release
-(Stage 11); REPL or process supervision; framing guarantees for consumer
-writes that bypass framework output APIs; deciding POC-04/POC-05 questions
-by fiat in this plan. Rustdoc for new public APIs and compiled examples are not deferred with DX guides: they belong to the touching issue and are verified in 06.19.
+mandatory Tokio; a mandatory JSON envelope; configuration loading or persistence
+(Stage 07); test infrastructure (Stage 08); documentation/DX (Stage 09); CLI
+tooling (Stage 10); packaging, benchmarks, and release (Stage 11); REPL or
+process supervision; framing guarantees for consumer writes that bypass
+framework output APIs; deciding POC-04/POC-05 questions by fiat in this plan.
+Rustdoc for new public APIs and compiled examples are not deferred with DX
+guides: they belong to the touching issue and are verified in 06.19.
 
 ## Traceability
 
@@ -287,7 +288,7 @@ output API is tracked here.
 | 06.14 | #24 | implemented | Per-platform custom ranges validated at construction (`CommandError::custom` returns `Result<Self, InvalidCustomCode>`; Unix `3..=127`, Windows `3..=255` excluding `141`; `0`/`1`/`2` and signal reserves rejected); native `ExitCode` reduces to binary success/failure in both renderings (D25); validated custom codes keep their value and the machine document's reported status, with no post-document collapse. Evidence: `output_failures` Slice D target (construction pass/fail per host platform rule, standard/custom machine rows, text reduction row) plus both platform rules unit-proven in `coconsole-core`; broken-pipe/flush classes remain 06.17 (#27) |
 | 06.15 | - | pending | Machine mode implies noninteractive for `Console` reads |
 | 06.16 | - | pending | Shared with 07.21; typed only; fails the invocation on a typed secret reaching output |
-| 06.17 | #27 | implemented | Stream x failure-class matrix at the single pipeline rendering stage (D36/D37): immediate stdout broken pipe (write/flush) -> 141, partial write and other stdout write/flush failures -> failure (1), distinct diagnostic per class (text line; folded `error` diagnostic in the machine document), stderr failure stops all further framework writes with the decided status standing and no retry; `Console` consumer writes keep propagating `io` errors to the handler (06.03). Evidence: `output_failures` Slice D target extended with per-class failing-sink rows (status, bytes accepted, diagnostic text, attempt counts) plus machine folding/no-retry pins in `machine_rendering_tests`; synthetic-sink matrix is platform-independent (`ErrorKind::BrokenPipe`) and runs in CI on Linux/Windows/macOS; real-pipe evidence is the Unix CI leg plus recorded manual evidence per D41, with Windows real-pipe coverage recorded as unavailable rather than claimed |
+| 06.17 | #27 | implemented | Stream x failure-class matrix at the single pipeline rendering stage (D36/D37): immediate stdout broken pipe (write/flush) -> 141, partial write and other stdout write/flush failures -> failure (1), distinct diagnostic per class (text line; folded `error` diagnostic in the machine document), stderr failure stops all further framework writes with the decided status standing and no retry; `Console` consumer writes keep propagating `io` errors to the handler (06.03). Evidence: `output_failures` Slice D target extended with per-class failing-sink rows (status, bytes accepted, diagnostic text, attempt counts) plus machine folding/no-retry pins in the `output` unit tests (`src/output/tests.rs`, `src/output/tests/probes.rs`); synthetic-sink matrix is platform-independent (`ErrorKind::BrokenPipe`) and runs in CI on Linux/Windows/macOS; real-pipe evidence is the Unix CI leg plus recorded manual evidence per D41, with Windows real-pipe coverage recorded as unavailable rather than claimed |
 | 06.18 | - | pending | SPEC-15 amendment package precedes implementation; delta from 05.19 stated there |
 | 06.19 | - | pending | Consolidation/audit; compiled examples and performance baseline verified here |
 

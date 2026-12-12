@@ -11,18 +11,21 @@ use std::future::Future;
 use std::pin::Pin;
 use std::task::{Context, Poll, Waker};
 
-use coconsole_core::command::ExecutionMode;
-use coconsole_core::lifecycle::{CancellationToken, HookMetadata, LifecyclePhase};
-use coconsole_core::metadata::{CommandIdentity, CommandMetadata, CommandName, SchemaVersion};
+use crate::core_contracts::command::ExecutionMode;
+use crate::core_contracts::lifecycle::{CancellationToken, HookMetadata, LifecyclePhase};
+use crate::core_contracts::metadata::{
+    CommandIdentity, CommandMetadata, CommandName, SchemaVersion,
+};
 use coconsole_test_support::complete;
 
+use super::hooks::{run_secondary_hooks_async, run_secondary_hooks_sync};
 use super::*;
 use crate::Commands;
 use crate::commands::generated_command;
-use crate::execution::{
-    execute_application_async_full, execute_application_full, generated_globals,
-    generated_invocation_context,
-};
+use crate::core_contracts::error::CommandError;
+use crate::core_contracts::lifecycle::HookKind;
+use crate::execution::SyncOutcome;
+use crate::execution::{TreeExec, generated_globals, generated_invocation_context};
 use crate::hooks::{Hooks, SyncHookAdapter, generated_hook};
 
 // Each libtest test runs on its own thread, so a thread-local recorder
@@ -40,12 +43,54 @@ fn take_calls() -> Vec<&'static str> {
     CALLS.with(|calls| core::mem::take(&mut *calls.borrow_mut()))
 }
 
+fn sync_dispatch<'a>(
+    context: &'a mut ExecutionContext,
+    input: &'a Invocation,
+    globals: Option<&'a GlobalFlags>,
+    services: Option<&'a FrozenServices>,
+    hooks: Option<&'a HookSet>,
+    sync_adapter: Option<SyncAdapter>,
+    mode_rejection: Option<String>,
+) -> SyncDispatch<'a> {
+    SyncDispatch {
+        context,
+        input,
+        globals,
+        services,
+        hooks,
+        sync_adapter,
+        mode_rejection,
+        output_mode: crate::output::OutputMode::Text,
+    }
+}
+
+fn async_dispatch<'a>(
+    context: &'a mut ExecutionContext,
+    input: &'a Invocation,
+    globals: Option<&'a GlobalFlags>,
+    services: Option<&'a FrozenServices>,
+    hooks: Option<&'a HookSet>,
+    sync_adapter: Option<SyncAdapter>,
+    async_adapter: Option<AsyncAdapter>,
+) -> AsyncDispatch<'a> {
+    AsyncDispatch {
+        context,
+        input,
+        globals,
+        services,
+        hooks,
+        sync_adapter,
+        async_adapter,
+        output_mode: crate::output::OutputMode::Text,
+    }
+}
+
 fn ok_sync(
     _input: &Invocation,
     _bound: Option<Box<dyn Any>>,
     _services: Option<&FrozenServices>,
     _cancellation: CancellationToken,
-    _output_mode: crate::text_output::OutputMode,
+    _output_mode: crate::output::OutputMode,
 ) -> Result<Box<dyn Any>, CommandError> {
     Ok(Box::new("ok"))
 }
@@ -167,10 +212,10 @@ fn entry_commands() -> crate::commands::CommandSet {
 fn application_entry_points_dispatch_after_hooks_in_reverse_order() {
     let commands = entry_commands();
 
-    // The CommandApplication::run path (execute_application_full)
+    // The CommandApplication::run path (TreeExec::application)
     // dispatches the registered after hook once the handler outcome
     // exists.
-    let outcome = execute_application_full(
+    let outcome = TreeExec::application(
         "tool",
         &commands,
         None,
@@ -178,8 +223,9 @@ fn application_entry_points_dispatch_after_hooks_in_reverse_order() {
         Some(&sync_after_set()),
         None,
         None,
-        ["tool", "entry-leaf"],
+        None,
     )
+    .exec_sync(["tool", "entry-leaf"])
     .0
     .unwrap();
     assert!(matches!(outcome, SyncOutcome::Returned(_)));
@@ -204,16 +250,19 @@ fn application_entry_points_dispatch_after_hooks_in_reverse_order() {
         ));
     })
     .unwrap();
-    let outcome = complete(execute_application_async_full(
-        "tool",
-        &commands,
-        None,
-        None,
-        Some(&hooks),
-        None,
-        None,
-        ["tool", "entry-leaf"],
-    ))
+    let outcome = complete(
+        TreeExec::application(
+            "tool",
+            &commands,
+            None,
+            None,
+            Some(&hooks),
+            None,
+            None,
+            None,
+        )
+        .exec_async(["tool", "entry-leaf"]),
+    )
     .0
     .unwrap();
     assert!(matches!(outcome, SyncOutcome::Returned(_)));
@@ -255,16 +304,15 @@ fn globals_binding_failure_runs_no_after_hooks_but_finalizes() {
     })
     .unwrap();
     let mut context = generated_invocation_context("tool", &input, ExecutionMode::Sync);
-    let error = invoke(SyncDispatch {
-        context: &mut context,
-        input: &input,
-        globals: Some(&flags),
-        services: None,
-        hooks: Some(&hooks),
-        sync_adapter: Some(ok_sync),
-        mode_rejection: None,
-        output_mode: crate::text_output::OutputMode::Text,
-    })
+    let error = invoke(sync_dispatch(
+        &mut context,
+        &input,
+        Some(&flags),
+        None,
+        Some(&hooks),
+        Some(ok_sync),
+        None,
+    ))
     .0
     .unwrap_err();
     assert_eq!(error.message(), "bind failed");
@@ -274,7 +322,7 @@ fn globals_binding_failure_runs_no_after_hooks_but_finalizes() {
 
 #[test]
 fn globals_binding_failure_runs_no_after_hooks_but_finalizes_async() {
-    // Async counterpart of the synchronous pin above (#312):
+    // Async counterpart of the synchronous pin above:
     // `invoke_async` binds globals before resolving or running the
     // handler, so the binding failure is primary, no before or
     // after hook and no handler runs, yet dispatch still advances
@@ -306,16 +354,15 @@ fn globals_binding_failure_runs_no_after_hooks_but_finalizes_async() {
     })
     .unwrap();
     let mut context = generated_invocation_context("tool", &input, ExecutionMode::Async);
-    let (primary, secondary) = complete(invoke_async(AsyncDispatch {
-        context: &mut context,
-        input: &input,
-        globals: Some(&flags),
-        services: None,
-        hooks: Some(&hooks),
-        sync_adapter: None,
-        async_adapter: Some(record_async_handler),
-        output_mode: crate::text_output::OutputMode::Text,
-    }));
+    let (primary, secondary) = complete(invoke_async(async_dispatch(
+        &mut context,
+        &input,
+        Some(&flags),
+        None,
+        Some(&hooks),
+        None,
+        Some(record_async_handler),
+    )));
     let error = primary.unwrap_err();
     assert_eq!(error.message(), "bind failed");
     assert!(secondary.is_empty());
@@ -326,22 +373,21 @@ fn globals_binding_failure_runs_no_after_hooks_but_finalizes_async() {
 #[test]
 fn globals_binding_failure_precedes_missing_sync_adapter() {
     // Synchronous dispatch binds globals before the mode check,
-    // exactly like the asynchronous path (#215): the binding
+    // exactly like the asynchronous path: the binding
     // failure stays primary even with no synchronous adapter.
     let input = Invocation::default();
     let flags = generated_globals(&[], bind_fails);
     let hooks = sync_finally_set();
     let mut context = generated_invocation_context("tool", &input, ExecutionMode::Sync);
-    let error = invoke(SyncDispatch {
-        context: &mut context,
-        input: &input,
-        globals: Some(&flags),
-        services: None,
-        hooks: Some(&hooks),
-        sync_adapter: None,
-        mode_rejection: None,
-        output_mode: crate::text_output::OutputMode::Text,
-    })
+    let error = invoke(sync_dispatch(
+        &mut context,
+        &input,
+        Some(&flags),
+        None,
+        Some(&hooks),
+        None,
+        None,
+    ))
     .0
     .unwrap_err();
     assert_eq!(error.message(), "bind failed");
@@ -354,16 +400,15 @@ fn missing_sync_adapter_finalizes() {
     let input = Invocation::default();
     let hooks = sync_finally_set();
     let mut context = generated_invocation_context("tool", &input, ExecutionMode::Sync);
-    let error = invoke(SyncDispatch {
-        context: &mut context,
-        input: &input,
-        globals: None,
-        services: None,
-        hooks: Some(&hooks),
-        sync_adapter: None,
-        mode_rejection: None,
-        output_mode: crate::text_output::OutputMode::Text,
-    })
+    let error = invoke(sync_dispatch(
+        &mut context,
+        &input,
+        None,
+        None,
+        Some(&hooks),
+        None,
+        None,
+    ))
     .0
     .unwrap_err();
     assert!(
@@ -404,7 +449,13 @@ fn finally_runners_collect_multiple_failures() {
         ));
     })
     .unwrap();
-    let failures = run_finally_hooks_sync(Some(&hooks), None, &CancellationToken::new());
+    let failures = run_secondary_hooks_sync(
+        Some(&hooks),
+        None,
+        &CancellationToken::new(),
+        HookKind::Finally,
+        LifecyclePhase::Finally,
+    );
     assert_eq!(failures.len(), 2);
     assert!(
         failures
@@ -444,10 +495,12 @@ fn finally_runners_collect_multiple_failures() {
         ));
     })
     .unwrap();
-    let failures = complete(run_finally_hooks_async(
+    let failures = complete(run_secondary_hooks_async(
         Some(&hooks),
         None,
         &CancellationToken::new(),
+        HookKind::Finally,
+        LifecyclePhase::Finally,
     ));
     assert_eq!(failures.len(), 2);
     assert_eq!(failures[0].error().message(), "async finally failed");
@@ -490,7 +543,7 @@ fn application_entry_points_finalize_after_globals_failure() {
 
     // CommandApplication::run path: the binding failure stays primary
     // and every finally hook runs in reverse order.
-    let error = execute_application_full(
+    let error = TreeExec::application(
         "tool",
         &commands,
         Some(&flags),
@@ -498,24 +551,28 @@ fn application_entry_points_finalize_after_globals_failure() {
         Some(&hooks),
         None,
         None,
-        ["tool", "entry-leaf"],
+        None,
     )
+    .exec_sync(["tool", "entry-leaf"])
     .0
     .unwrap_err();
     assert_eq!(error.message(), "bind failed");
     assert_eq!(take_calls(), expected);
 
     // CommandApplication::run_async path: same boundary.
-    let error = complete(execute_application_async_full(
-        "tool",
-        &commands,
-        Some(&flags),
-        None,
-        Some(&hooks),
-        None,
-        None,
-        ["tool", "entry-leaf"],
-    ))
+    let error = complete(
+        TreeExec::application(
+            "tool",
+            &commands,
+            Some(&flags),
+            None,
+            Some(&hooks),
+            None,
+            None,
+            None,
+        )
+        .exec_async(["tool", "entry-leaf"]),
+    )
     .0
     .unwrap_err();
     assert_eq!(error.message(), "bind failed");
@@ -524,15 +581,18 @@ fn application_entry_points_finalize_after_globals_failure() {
     // CommandApplication::run_tokio path: same boundary.
     #[cfg(feature = "tokio")]
     {
-        let error = crate::execution::execute_application_tokio_full(
+        let error = TreeExec::application(
             "tool",
             &commands,
             Some(&flags),
             None,
             Some(&hooks),
             None,
-            crate::execution::TokioFlavor::CurrentThread,
             None,
+            None,
+        )
+        .exec_tokio(
+            crate::execution::TokioFlavor::CurrentThread,
             ["tool", "entry-leaf"],
         )
         .0
@@ -568,7 +628,7 @@ fn record_sync_handler(
     _bound: Option<Box<dyn Any>>,
     _services: Option<&FrozenServices>,
     _token: CancellationToken,
-    _output_mode: crate::text_output::OutputMode,
+    _output_mode: crate::output::OutputMode,
 ) -> Result<Box<dyn Any>, CommandError> {
     record_call("handler");
     Ok(Box::new("ok"))
@@ -582,7 +642,7 @@ fn cancelling_async_handler<'a>(
     _bound: Option<Box<dyn Any>>,
     _services: Option<&'a FrozenServices>,
     token: CancellationToken,
-    _output_mode: crate::text_output::OutputMode,
+    _output_mode: crate::output::OutputMode,
 ) -> HandlerFuture<'a> {
     Box::pin(async move {
         struct Guard;
@@ -624,16 +684,15 @@ fn pre_cancelled_invocation_skips_before_hooks_and_handler_but_finalizes() {
     context.cancellation_token().cancel();
     let hooks = before_and_finally_set(record_sync_before as SyncHookAdapter);
 
-    let (primary, secondary) = invoke(SyncDispatch {
-        context: &mut context,
-        input: &input,
-        globals: None,
-        services: None,
-        hooks: Some(&hooks),
-        sync_adapter: Some(record_sync_handler),
-        mode_rejection: None,
-        output_mode: crate::text_output::OutputMode::Text,
-    });
+    let (primary, secondary) = invoke(sync_dispatch(
+        &mut context,
+        &input,
+        None,
+        None,
+        Some(&hooks),
+        Some(record_sync_handler),
+        None,
+    ));
 
     let error = primary.unwrap_err();
     assert_eq!(error.message(), "invocation cancelled");
@@ -648,16 +707,15 @@ fn before_hook_cancellation_skips_handler_but_finalizes() {
     let mut context = generated_invocation_context("tool", &input, ExecutionMode::Sync);
     let hooks = before_and_finally_set(cancelling_sync_before as SyncHookAdapter);
 
-    let (primary, _secondary) = invoke(SyncDispatch {
-        context: &mut context,
-        input: &input,
-        globals: None,
-        services: None,
-        hooks: Some(&hooks),
-        sync_adapter: Some(record_sync_handler),
-        mode_rejection: None,
-        output_mode: crate::text_output::OutputMode::Text,
-    });
+    let (primary, _secondary) = invoke(sync_dispatch(
+        &mut context,
+        &input,
+        None,
+        None,
+        Some(&hooks),
+        Some(record_sync_handler),
+        None,
+    ));
 
     let error = primary.unwrap_err();
     assert_eq!(error.message(), "invocation cancelled");
@@ -671,16 +729,15 @@ fn async_handler_wakes_on_cancellation_during_await_and_drops_its_guard() {
     let mut context = generated_invocation_context("tool", &input, ExecutionMode::Async);
     let source = context.cancellation_token();
     let hooks = before_and_finally_set(record_sync_before as SyncHookAdapter);
-    let mut future = Box::pin(invoke_async(AsyncDispatch {
-        context: &mut context,
-        input: &input,
-        globals: None,
-        services: None,
-        hooks: Some(&hooks),
-        sync_adapter: None,
-        async_adapter: Some(cancelling_async_handler),
-        output_mode: crate::text_output::OutputMode::Text,
-    }));
+    let mut future = Box::pin(invoke_async(async_dispatch(
+        &mut context,
+        &input,
+        None,
+        None,
+        Some(&hooks),
+        None,
+        Some(cancelling_async_handler),
+    )));
 
     let mut waker_context = Context::from_waker(Waker::noop());
     assert!(matches!(
@@ -708,7 +765,7 @@ fn record_async_handler<'a>(
     _bound: Option<Box<dyn Any>>,
     _services: Option<&'a FrozenServices>,
     _token: CancellationToken,
-    _output_mode: crate::text_output::OutputMode,
+    _output_mode: crate::output::OutputMode,
 ) -> HandlerFuture<'a> {
     Box::pin(async move {
         record_call("handler");
@@ -723,16 +780,15 @@ fn pre_cancelled_async_invocation_skips_before_hooks_and_handler_but_finalizes()
     context.cancellation_token().cancel();
     let hooks = before_and_finally_set(record_sync_before as SyncHookAdapter);
 
-    let (primary, secondary) = complete(invoke_async(AsyncDispatch {
-        context: &mut context,
-        input: &input,
-        globals: None,
-        services: None,
-        hooks: Some(&hooks),
-        sync_adapter: None,
-        async_adapter: Some(record_async_handler),
-        output_mode: crate::text_output::OutputMode::Text,
-    }));
+    let (primary, secondary) = complete(invoke_async(async_dispatch(
+        &mut context,
+        &input,
+        None,
+        None,
+        Some(&hooks),
+        None,
+        Some(record_async_handler),
+    )));
 
     let error = primary.unwrap_err();
     assert_eq!(error.message(), "invocation cancelled");
@@ -774,22 +830,21 @@ fn failed_handler_phase_transition_is_primary_and_still_finalizes_sync() {
     // dispatch must return the typed failure as the primary outcome
     // instead of panicking, skip the handler and the after hooks (no
     // handler outcome exists), still run the finally hooks, and report
-    // the Finally phase (#305).
+    // the Finally phase.
     let input = Invocation::default();
     let mut context = generated_invocation_context("tool", &input, ExecutionMode::Sync);
     assert!(context.set_phase(LifecyclePhase::After));
     let hooks = before_after_finally_set();
 
-    let (primary, secondary) = invoke(SyncDispatch {
-        context: &mut context,
-        input: &input,
-        globals: None,
-        services: None,
-        hooks: Some(&hooks),
-        sync_adapter: Some(record_sync_handler),
-        mode_rejection: None,
-        output_mode: crate::text_output::OutputMode::Text,
-    });
+    let (primary, secondary) = invoke(sync_dispatch(
+        &mut context,
+        &input,
+        None,
+        None,
+        Some(&hooks),
+        Some(record_sync_handler),
+        None,
+    ));
 
     let error = primary.unwrap_err();
     assert_eq!(
@@ -803,22 +858,21 @@ fn failed_handler_phase_transition_is_primary_and_still_finalizes_sync() {
 
 #[test]
 fn failed_handler_phase_transition_is_primary_and_still_finalizes_async() {
-    // Same forced transition failure on the asynchronous path (#305).
+    // Same forced transition failure on the asynchronous path.
     let input = Invocation::default();
     let mut context = generated_invocation_context("tool", &input, ExecutionMode::Async);
     assert!(context.set_phase(LifecyclePhase::After));
     let hooks = before_after_finally_set();
 
-    let (primary, secondary) = complete(invoke_async(AsyncDispatch {
-        context: &mut context,
-        input: &input,
-        globals: None,
-        services: None,
-        hooks: Some(&hooks),
-        sync_adapter: None,
-        async_adapter: Some(record_async_handler),
-        output_mode: crate::text_output::OutputMode::Text,
-    }));
+    let (primary, secondary) = complete(invoke_async(async_dispatch(
+        &mut context,
+        &input,
+        None,
+        None,
+        Some(&hooks),
+        None,
+        Some(record_async_handler),
+    )));
 
     let error = primary.unwrap_err();
     assert_eq!(

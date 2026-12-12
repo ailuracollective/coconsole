@@ -6,23 +6,29 @@ Accepted. See [Accepted baseline](README.md#accepted-baseline).
 
 ## Context
 
-Commands need discoverable metadata while preserving callable business functions.
+Commands need discoverable metadata while preserving callable business
+functions.
 
 ## Decision
 
-Preserve original functions and generate descriptors; register explicitly in `console.rs`. No mandatory discovery. Separate Commands (registration) and Console (I/O).
+Preserve original functions and generate descriptors; register explicitly in
+`console.rs`. No mandatory discovery. Separate Commands (registration) and
+Console (I/O).
 
 ## Rationale
 
-Explicit composition makes the command tree reviewable; preserving the function allows direct calls and tests.
+Explicit composition makes the command tree reviewable; preserving the function
+allows direct calls and tests.
 
 ## Alternatives
 
-Automatic discovery as the default, replacing functions with descriptors, and requiring a separate registration macro were not selected.
+Automatic discovery as the default, replacing functions with descriptors, and
+requiring a separate registration macro were not selected.
 
 ## Consequences
 
-Registration and terminal I/O stay separate. Namespace/hygiene and descriptor representation still require validation.
+Registration and terminal I/O stay separate. Namespace/hygiene and descriptor
+representation still require validation.
 
 ## References
 
@@ -31,4 +37,5 @@ Registration and terminal I/O stay separate. Namespace/hygiene and descriptor re
 
 ## Evidence
 
-- Implementation evidence: pending; see [POC-01: descriptors and parser](../specifications/open-evidence.md#poc-01).
+- Implementation evidence: pending; see
+  [POC-01: descriptors and parser](../specifications/open-evidence.md#poc-01).

@@ -1,0 +1,156 @@
+//! Synchronous cached singleton resolution: one owner builds, waiters park.
+
+use std::sync::Arc;
+
+use crate::registry::ResolveError;
+use crate::registry::graph;
+use crate::registry::wait_edges::{AttemptScope, Coordinator, WaitError, current_attempt};
+
+use super::{SingletonLeaseHandoff, SingletonSlot, SingletonWaiter};
+
+/// Shared singleton coordination for typed and erased resolution.
+///
+/// One thread becomes the constructing owner (without holding the state
+/// lock during the constructor); waiters observe the instance or a later
+/// retry. Failures and panics are never cached. Ownership is a lease: a
+/// stale lease never clears a newer attempt's state, and a cancelled
+/// waiter deregisters only itself. Before parking, waiters register a
+/// wait-for edge so cross-task cycles report
+/// [`DependencyGraphError::Cycle`] instead of deadlocking; waits crossing
+/// frozen registries share no edge and are not covered.
+pub(crate) fn resolve_singleton_cached<T, E>(
+    coordinator: &Coordinator,
+    name: &'static str,
+    cache: &SingletonSlot,
+    build: impl FnOnce() -> Result<T, ResolveError<E>>,
+) -> Result<Arc<T>, ResolveError<E>>
+where
+    T: 'static + Send + Sync,
+{
+    // Fast path: a published instance needs no attempt scope — this
+    // call neither constructs nor waits. The state lock is released
+    // before entering the scope, so lock ordering is unchanged.
+    {
+        let guard = cache.lock_state();
+        if let Some(existing) = guard.value.as_ref() {
+            let arc = existing
+                .downcast_ref::<Arc<T>>()
+                .expect("singleton cache type matches descriptor");
+            return Ok(Arc::clone(arc));
+        }
+    }
+    let _attempt = AttemptScope::enter(coordinator);
+    let mut build = Some(build);
+    // Declared before the per-iteration state guard so that, on return, the
+    // guard is dropped (unlocking) before this waiter guard re-locks to
+    // deregister; explicit `drop(guard)` below keeps the same order obvious.
+    let mut waiter: Option<SingletonWaiter<'_>> = None;
+    loop {
+        let mut guard = cache.lock_state();
+        if let Some(existing) = guard.value.as_ref() {
+            let arc = existing
+                .downcast_ref::<Arc<T>>()
+                .expect("singleton cache type matches descriptor");
+            let arc = Arc::clone(arc);
+            drop(guard);
+            return Ok(arc);
+        }
+        // A cancelled waiter never becomes the owner, even if the attempt it
+        // was waiting on has since failed and the slot is idle again. (A
+        // value published before the cancellation landed is served above.)
+        if let Some(registered) = &waiter
+            && guard.cancelled_waiter_tokens.contains(&registered.token)
+        {
+            drop(guard);
+            return Err(ResolveError::Cancelled { name });
+        }
+        if guard.building {
+            // Avoid self-deadlock on a reentrant same-thread cycle.
+            if guard.owner == Some(std::thread::current().id()) {
+                let error = ResolveError::Graph {
+                    error: graph::DependencyGraphError::Cycle { path: vec![name] },
+                };
+                drop(guard);
+                return Err(error);
+            }
+            if waiter.is_none() {
+                waiter = Some(cache.register_waiter(&mut guard));
+            }
+            // Register the wait edge while the slot lock is still held: the
+            // owner needs that same lock to publish or release, so it cannot
+            // finish between this edge insertion and parking. A cycle closes
+            // here instead of leaving both attempts blocked forever.
+            let edge = match (current_attempt(), guard.owner_attempt.clone()) {
+                (Some(from), Some(owner)) => {
+                    match coordinator.wait_for(&from, &owner, name, cache.lease_key(&guard)) {
+                        Ok(edge) => Some(edge),
+                        Err(WaitError::Cycle { path }) => {
+                            drop(guard);
+                            drop(waiter.take());
+                            return Err(ResolveError::Graph {
+                                error: graph::DependencyGraphError::Cycle { path },
+                            });
+                        }
+                        Err(WaitError::Foreign) => None,
+                    }
+                }
+                _ => None,
+            };
+            // Same poison policy as `lock_state` in this module's
+            // parent: recover the guard instead of wedging waiters on
+            // a panicked holder; the guarded state stays consistent.
+            guard = cache
+                .condvar
+                .wait(guard)
+                .unwrap_or_else(|poison| poison.into_inner());
+            drop(edge);
+            continue;
+        }
+
+        // Become the constructing owner without holding the state lock during
+        // the user constructor. The lease guard releases this attempt on
+        // every exit path, including panic unwinding. Racing callers that
+        // lose the lease simply loop back and wait.
+        drop(guard);
+        // Handoff in one lock hold (see `try_begin_lease_for_waiter`): a
+        // cancellation landing after the loop-top check is observed there
+        // or becomes a no-op after ownership.
+        let mut lease = match waiter.as_ref() {
+            Some(registered) => match cache.try_begin_lease_for_waiter(registered.token) {
+                SingletonLeaseHandoff::Acquired(lease) => lease,
+                SingletonLeaseHandoff::Cancelled => {
+                    return Err(ResolveError::Cancelled { name });
+                }
+                SingletonLeaseHandoff::Busy => continue,
+            },
+            None => {
+                let Some(lease) = cache.try_begin_lease() else {
+                    continue;
+                };
+                lease
+            }
+        };
+        // The registration already ended at the handoff (or there never was
+        // one); dropping the guard now only removes an absent token, so it
+        // can never erase a cancellation recorded after the transition.
+        drop(waiter.take());
+        // On failure or cooperative cancellation the `?` returns through the
+        // lease guard, which releases only this attempt and wakes the
+        // waiters for a retry; a panic unwinds through it the same way.
+        let value = build.take().expect("singleton constructor runs once")()?;
+        let arc = Arc::new(value);
+        let mut guard = cache.lock_state();
+        // Invariant: the slot still carries this lease's token — only this
+        // lease can clear it, and it is cleared below — so no newer attempt
+        // can have published concurrently.
+        debug_assert!(guard.building && guard.owner_token == lease.token);
+        let wakers = cache.publish(
+            &mut guard,
+            Box::new(Arc::clone(&arc)) as Box<dyn core::any::Any + Send + Sync>,
+        );
+        lease.disarm();
+        drop(guard);
+        cache.wake_all(wakers);
+        return Ok(arc);
+    }
+}

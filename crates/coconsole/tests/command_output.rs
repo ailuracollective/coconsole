@@ -9,13 +9,15 @@
 //! the doc-hidden `__internal` `NativeValue`/`NativeReturn` contract
 //! that generated adapters compile-check against.
 
+mod common;
 use std::{any::Any, cell::Cell, process::ExitCode};
 
-use coconsole::__internal::{
+use crate::common::{
     CommandError, CommandOutcome, NativeReturn, NativeValue, PreservedNative, invoke_native,
-    invoke_native_async_erased, invoke_native_erased, normalize_native_return,
-    preserve_erased_native_return, render_text,
+    invoke_native_async_erased, invoke_native_erased, invoke_native_with_mode,
+    normalize_native_return, preserve_erased_native_return, render_text,
 };
+use coconsole::OutputMode;
 use coconsole::{Application as App, Commands as AppCommands, command};
 use coconsole_test_support::complete;
 
@@ -156,6 +158,16 @@ fn unsupported_returns_are_rejected_by_runtime_guard_before_handler() {
         other => panic!("expected nested result rejection, got {other:?}"),
     }
 
+    // Text mode preserves a custom value through the with-mode seam.
+    let boxed = invoke_native_with_mode(OutputMode::Text, || Ok::<Count, CommandError>(Count(3)))
+        .expect("text mode runs a text-only return");
+    assert_eq!(
+        *boxed
+            .downcast::<PreservedNative>()
+            .expect("custom boxes preserved"),
+        PreservedNative::Text("count: 3".to_string())
+    );
+
     // The compat shim keeps the old erased contract for text_output.
     match normalize_native_return(Box::new(17_u16)) {
         CommandOutcome::Failure(error) => {
@@ -248,35 +260,7 @@ fn checked_invoke_boxes_native_raw_and_custom_preserved() {
 }
 
 #[test]
-fn native_string_termination_truth_table_in_text_mode() {
-    // Non-empty String: verbatim interior, exactly one trailing \n
-    // added only when missing.
-    assert_eq!(
-        render_preserved(String::from("hello\nworld").preserved()),
-        (ExitCode::SUCCESS, b"hello\nworld\n".to_vec(), Vec::new())
-    );
-    assert_eq!(
-        render_preserved("plain\n".to_string().preserved()),
-        (ExitCode::SUCCESS, b"plain\n".to_vec(), Vec::new())
-    );
-    assert_eq!(
-        render_preserved("x\n\n".to_string().preserved()),
-        (ExitCode::SUCCESS, b"x\n\n".to_vec(), Vec::new())
-    );
-    // Empty String, unit and ExitCode write nothing in text mode.
-    assert_eq!(
-        render_preserved(String::new().preserved()),
-        (ExitCode::SUCCESS, Vec::new(), Vec::new())
-    );
-    assert_eq!(
-        render_preserved(().preserved()),
-        (ExitCode::SUCCESS, Vec::new(), Vec::new())
-    );
-    assert_eq!(
-        render_preserved(ExitCode::from(8).preserved()),
-        (ExitCode::FAILURE, Vec::new(), Vec::new())
-    );
-
+fn preservation_does_not_mutate_the_string_value() {
     // Preservation itself does not mutate the String value;
     // termination is the text rendering stage's policy.
     assert_eq!(

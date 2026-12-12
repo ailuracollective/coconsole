@@ -1,0 +1,202 @@
+"""Contract checks for the Semgrep, SonarQube, and Codecov integration."""
+
+import json
+import shutil
+import subprocess
+import tempfile
+import textwrap
+import unittest
+from pathlib import Path
+
+try:
+    import tomllib
+except ModuleNotFoundError:  # Python 3.10 fallback.
+    try:
+        import tomli as tomllib
+    except ModuleNotFoundError:
+        tomllib = None
+
+try:
+    import yaml
+except ImportError:
+    yaml = None
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class SemgrepTests(unittest.TestCase):
+    @unittest.skipUnless(yaml is not None, "PyYAML is not installed")
+    def test_rules_ignore_and_ci_job(self):
+        rules = {
+            r["id"]: r
+            for r in yaml.safe_load((ROOT / ".semgrep.yml").read_text())["rules"]
+        }
+        for rule_id in (
+            "coconsole.rust.no-unsafe-blocks",
+            "coconsole.rust.no-dbg-macro",
+            "coconsole.rust.no-todo-macros",
+        ):
+            self.assertEqual("ERROR", rules[rule_id]["severity"])
+        ignore = (ROOT / ".semgrepignore").read_text()
+        self.assertIn("target/", ignore)
+        self.assertIn("crates/coconsole-macros/tests/fixtures/", ignore)
+        ci = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+        job = ci["jobs"]["semgrep"]
+        self.assertEqual({"contents": "read"}, job["permissions"])
+        self.assertIn("timeout-minutes", job)
+        self.assertIn("sha256:", job["container"]["image"])
+        self.assertIn("semgrep", ci["jobs"]["gate"]["needs"])
+        self.assertIn("security", ci["jobs"]["changes"]["outputs"])
+
+    @unittest.skipUnless(shutil.which("semgrep"), "semgrep is not installed")
+    def test_local_rules_fire_on_high_risk_probe(self):
+        probe = textwrap.dedent("""
+            fn a() { let x = unsafe { std::ptr::read(1 as *const u32) }; x; }
+            fn b() { dbg!(1); }
+            fn c() { todo!() }
+        """)
+        with tempfile.NamedTemporaryFile("w", suffix=".rs") as handle:
+            handle.write(probe)
+            handle.flush()
+            out = subprocess.run(
+                [
+                    "semgrep",
+                    "scan",
+                    "--config",
+                    str(ROOT / ".semgrep.yml"),
+                    "--metrics=off",
+                    "--json",
+                    handle.name,
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        ids = {r["check_id"] for r in json.loads(out.stdout)["results"]}
+        self.assertEqual(
+            {
+                "coconsole.rust.no-unsafe-blocks",
+                "coconsole.rust.no-dbg-macro",
+                "coconsole.rust.no-todo-macros",
+            },
+            ids,
+        )
+
+
+class SonarTests(unittest.TestCase):
+    @unittest.skipUnless(tomllib is not None, "tomllib/tomli is not installed")
+    def test_metadata_holds_no_credentials(self):
+        sonar = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"][
+            "metadata"
+        ]["sonar"]
+        self.assertEqual("ailuracollective_coconsole", sonar["project-key"])
+        self.assertEqual(["crates"], sonar["sources"])
+        self.assertFalse([k for k in sonar if "host" in k or "token" in k])
+
+    def test_sonar_runs_locally_only(self):
+        # No CI workflow and no server instance yet: analysis is a
+        # local-only dry run (see docs/quality.md). The metadata
+        # table stays so an instance can be pointed at later.
+        self.assertFalse((ROOT / ".github/workflows/sonarqube.yml").exists())
+        makefile = (ROOT / "Makefile").read_text()
+        self.assertIn("sonar-dry-run:", makefile)
+        self.assertIn("cargo sonar-scanner --dry-run", makefile)
+
+
+class CodecovTests(unittest.TestCase):
+    @unittest.skipUnless(yaml is not None, "PyYAML is not installed")
+    def test_coverage_job_uploads_lcov_to_codecov_pinned(self):
+        qa = yaml.safe_load((ROOT / ".github/workflows/qa.yml").read_text())
+        job = qa["jobs"]["coverage"]
+        self.assertIs(job.get("continue-on-error"), True)
+        self.assertNotIn("pull_request", job.get("if", ""))
+        uploads = [
+            step
+            for step in job["steps"]
+            if str(step.get("uses", "")).startswith("codecov/codecov-action@")
+        ]
+        self.assertEqual(1, len(uploads))
+        upload = uploads[0]
+        # SHA-pinned like the other third-party actions in this repo.
+        pin = upload["uses"].split("@", 1)[1]
+        self.assertEqual(40, len(pin))
+        self.assertTrue(all(c in "0123456789abcdef" for c in pin))
+        with_ = upload["with"]
+        self.assertEqual("${{ secrets.CODECOV_TOKEN }}", with_["token"])
+        self.assertEqual("./coverage.lcov", with_["files"])
+        self.assertIs(with_["fail_ci_if_error"], True)
+
+    @unittest.skipUnless(yaml is not None, "PyYAML is not installed")
+    def test_codecov_config_has_no_thresholds_yet(self):
+        config = yaml.safe_load((ROOT / "codecov.yml").read_text())
+        # Baseline first, thresholds later (references/qa-toolchain.md):
+        # the config must not grow status gates before several weekly
+        # cycles show variance.
+        self.assertNotIn("status", config.get("coverage", {}))
+
+
+class QaTierTests(unittest.TestCase):
+    @unittest.skipUnless(yaml is not None, "PyYAML is not installed")
+    def test_nextest_is_scheduled_only_not_pr_duplicate(self):
+        # The CI gate already runs `cargo test --workspace` (which
+        # includes doctests) on three OSes; running nextest on PRs
+        # duplicated that pass and dominated PR wall time. Nextest
+        # stays in the scheduled tier as the alternate-runner signal.
+        qa = yaml.safe_load((ROOT / ".github/workflows/qa.yml").read_text())
+        condition = qa["jobs"]["nextest"].get("if", "")
+        self.assertIn("github.event_name != 'pull_request'", condition)
+        ci = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+        build_steps = "\n".join(
+            step.get("run", "") for step in ci["jobs"]["build"]["steps"]
+        )
+        self.assertIn("cargo test --workspace --locked", build_steps)
+
+    @unittest.skipUnless(yaml is not None, "PyYAML is not installed")
+    def test_qa_tools_skip_reinstall_and_cache_keys_ignore_workflow(self):
+        # Recompiling the pinned QA tools on every PR run came from
+        # two causes: cache keys hashing qa.yml itself (any workflow
+        # edit busts the exact key), and install steps that reran
+        # `cargo install` on every exact miss even though the binary
+        # was restored by the prefix key. Version guards restore the
+        # fast path without letting a stale binary through: a pin
+        # bump mismatches the guard and reinstalls.
+        qa = yaml.safe_load((ROOT / ".github/workflows/qa.yml").read_text())
+        guarded = {
+            "feature-matrix": "cargo-hack 0.6.48",
+            "dependency-policy": "cargo-deny 0.22.3",
+            "nextest": "cargo-nextest 0.9.152",
+            "coverage": "cargo-llvm-cov 0.9.4",
+            "mutants": "cargo-mutants 27.1.0",
+        }
+        for job_name, version in guarded.items():
+            steps = qa["jobs"][job_name]["steps"]
+            installs = [
+                s for s in steps if "cargo install" in s.get("run", "")
+            ]
+            self.assertEqual(1, len(installs), job_name)
+            self.assertIn(f"grep -q '{version}'", installs[0]["run"])
+            self.assertNotIn("if", installs[0])
+            # Guard and install must pin the same version, or a
+            # half-done bump would silently keep the stale binary.
+            pin = version.split()[-1]
+            self.assertIn(
+                pin, installs[0]["run"].split("cargo install", 1)[1]
+            )
+        for job in qa["jobs"].values():
+            for step in job["steps"]:
+                key = (step.get("with") or {}).get("key", "")
+                self.assertNotIn(".github/workflows/qa.yml", key)
+        # cargo-strata prints no --version, so its pin rides in the
+        # cache key instead: a bump changes the key, misses, and the
+        # conditional install below it reinstalls the pinned tool.
+        strata = qa["jobs"]["strata"]
+        restore = [
+            s
+            for s in strata["steps"]
+            if "cache/restore@" in str(s.get("uses", ""))
+        ][0]
+        self.assertIn("cargo-qa-strata-0.5.2-", restore["with"]["key"])
+
+
+if __name__ == "__main__":
+    unittest.main()

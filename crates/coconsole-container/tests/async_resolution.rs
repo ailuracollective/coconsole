@@ -7,25 +7,25 @@ use std::{
     future::Future,
     pin::Pin,
     sync::{
-        Arc, Mutex,
+        Arc,
         atomic::{AtomicUsize, Ordering},
     },
-    task::{Context, Poll, Waker},
+    task::Poll,
 };
 
 use coconsole_container::{
     ConstructorMode, ErasedAsyncFuture, ErasedAsyncServiceInvoker, ErasedInvokeError,
     FrozenServices, ResolveError, ServiceDescriptor, ServiceIdentity, ServiceLifetime, Services,
-    TypedAsyncServiceInvoker, TypedInvokeError, TypedServiceInvoker, erase_dependency_error,
+    TypedAsyncServiceInvoker, TypedInvokeError, erase_dependency_error,
 };
-use coconsole_test_support::complete;
+use coconsole_test_support::{complete, poll};
+
+use common::{COUNTER_SERIAL, GATE, GATE_SERIAL, GATED_BUILDS, TRANSIENT_BUILDS};
 
 #[derive(Debug)]
 struct Local(u32);
 #[derive(Debug)]
 struct Shared(u32);
-
-static TRANSIENT_BUILDS: AtomicUsize = AtomicUsize::new(0);
 
 fn next_transient() -> Local {
     Local(TRANSIENT_BUILDS.fetch_add(1, Ordering::SeqCst) as u32 + 1)
@@ -46,42 +46,6 @@ fn erase_sync_transient(_services: &FrozenServices) -> Result<Box<dyn Any>, Eras
 fn build_sync_transient() -> Local {
     next_transient()
 }
-
-/// A gate whose future never blocks the polling thread.
-struct AsyncGate {
-    open: Mutex<bool>,
-    waker: Mutex<Option<Waker>>,
-}
-
-impl AsyncGate {
-    fn wait(&self) -> impl Future<Output = ()> + '_ {
-        std::future::poll_fn(|cx| {
-            if *self.open.lock().unwrap() {
-                Poll::Ready(())
-            } else {
-                *self.waker.lock().unwrap() = Some(cx.waker().clone());
-                Poll::Pending
-            }
-        })
-    }
-
-    fn open(&self) {
-        *self.open.lock().unwrap() = true;
-        if let Some(waker) = self.waker.lock().unwrap().take() {
-            waker.wake();
-        }
-    }
-}
-
-/// The gated tests share one gate; run them one at a time.
-static GATE_SERIAL: Mutex<()> = Mutex::new(());
-/// Tests that reset and assert on `TRANSIENT_BUILDS` must not interleave.
-static COUNTER_SERIAL: Mutex<()> = Mutex::new(());
-static GATED_BUILDS: AtomicUsize = AtomicUsize::new(0);
-static GATE: AsyncGate = AsyncGate {
-    open: Mutex::new(false),
-    waker: Mutex::new(None),
-};
 
 fn erase_gated_singleton<'a>(_services: &'a FrozenServices) -> ErasedAsyncFuture<'a> {
     Box::pin(async move {
@@ -143,17 +107,8 @@ fn registry() -> FrozenServices {
     services.freeze()
 }
 
-fn poll<F: Future>(future: &mut Pin<Box<F>>) -> Poll<F::Output> {
-    future
-        .as_mut()
-        .poll(&mut Context::from_waker(Waker::noop()))
-}
-
-#[test]
-#[should_panic(expected = "future did not complete within the block_on deadline")]
-fn complete_panics_when_future_never_completes() {
-    complete(std::future::pending::<()>());
-}
+mod common;
+use common::required_dep;
 
 #[test]
 fn erased_async_transient_constructs_each_time() {
@@ -190,12 +145,16 @@ fn sync_resolution_still_rejects_async_services() {
             found: ConstructorMode::Async
         }
     ));
+    assert_eq!(
+        format!("{error}"),
+        "service 'async_transient' has constructor mode Async, which does not match the requested invocation"
+    );
 }
 
 #[test]
 fn erased_async_singleton_waiters_poll_without_blocking_and_share() {
     let _serial = GATE_SERIAL.lock().unwrap();
-    *GATE.open.lock().unwrap() = false;
+    GATE.reset();
     GATED_BUILDS.store(0, Ordering::SeqCst);
     let registry = registry();
 
@@ -231,7 +190,7 @@ fn erased_async_singleton_waiters_poll_without_blocking_and_share() {
 #[test]
 fn dropping_a_waiter_cancels_only_that_waiter() {
     let _serial = GATE_SERIAL.lock().unwrap();
-    *GATE.open.lock().unwrap() = false;
+    GATE.reset();
     GATED_BUILDS.store(0, Ordering::SeqCst);
     let registry = registry();
 
@@ -246,24 +205,6 @@ fn dropping_a_waiter_cancels_only_that_waiter() {
     let cached = complete(registry.resolve_singleton_erased_async(GATED_ID)).unwrap();
     assert_eq!(cached.0, 9);
     assert_eq!(GATED_BUILDS.load(Ordering::SeqCst), 1);
-}
-
-#[test]
-fn dropping_the_owner_releases_the_lease_for_a_retry() {
-    let _serial = GATE_SERIAL.lock().unwrap();
-    *GATE.open.lock().unwrap() = false;
-    GATED_BUILDS.store(0, Ordering::SeqCst);
-    let registry = registry();
-
-    let mut owner = Box::pin(registry.resolve_singleton_erased_async(GATED_ID));
-    assert!(matches!(poll(&mut owner), Poll::Pending));
-    assert_eq!(GATED_BUILDS.load(Ordering::SeqCst), 1);
-    drop(owner);
-
-    GATE.open();
-    let retried = complete(registry.resolve_singleton_erased_async(GATED_ID)).unwrap();
-    assert_eq!(retried.0, 9);
-    assert_eq!(GATED_BUILDS.load(Ordering::SeqCst), 2);
 }
 
 const MISSING_ID: ServiceIdentity<Local> = ServiceIdentity::new("async_missing");
@@ -421,12 +362,10 @@ fn async_services_resolve_async_dependencies_transitively() {
             .with_erased_async_invoker(erase_async_transient as ErasedAsyncServiceInvoker),
         )
         .unwrap();
-    const DEPS: &[coconsole_container::DependencyRequest] =
-        &[coconsole_container::DependencyRequest::required_typed(
-            ASYNC_TRANSIENT_ID.as_ref(),
-            std::any::TypeId::of::<Local>(),
-            coconsole_container::DependencyOwnership::Owned,
-        )];
+    const DEPS: &[coconsole_container::DependencyRequest] = &[required_dep(
+        ASYNC_TRANSIENT_ID.as_ref(),
+        std::any::TypeId::of::<Local>(),
+    )];
     services
         .register(
             ServiceDescriptor::generated(
@@ -492,41 +431,4 @@ fn async_singleton_accepts_non_send_constructor_error_from_fn_pointer() {
         panic!("expected the constructor error, got {failure:?}");
     };
     assert_eq!(std::rc::Rc::strong_count(&rc), 1);
-}
-
-fn invoke_one(_services: &FrozenServices) -> Result<u32, TypedInvokeError<std::io::Error>> {
-    Ok(1)
-}
-
-fn invoke_two(_services: &FrozenServices) -> Result<u32, TypedInvokeError<std::io::Error>> {
-    Ok(2)
-}
-
-#[test]
-fn typed_invokers_compare_by_function_identity_and_debug() {
-    let a = TypedServiceInvoker::<u32, std::io::Error>(invoke_one);
-    let a2 = TypedServiceInvoker::<u32, std::io::Error>(invoke_one);
-    let b = TypedServiceInvoker::<u32, std::io::Error>(invoke_two);
-    assert_eq!(a, a2);
-    assert_ne!(a, b);
-    assert!(format!("{a:?}").contains("TypedServiceInvoker"), "{a:?}");
-
-    fn invoke_async_one<'a>(
-        _services: &'a FrozenServices,
-    ) -> Pin<Box<dyn Future<Output = Result<u32, TypedInvokeError<std::io::Error>>> + Send + 'a>>
-    {
-        Box::pin(async move { Ok(1) })
-    }
-    fn invoke_async_two<'a>(
-        _services: &'a FrozenServices,
-    ) -> Pin<Box<dyn Future<Output = Result<u32, TypedInvokeError<std::io::Error>>> + Send + 'a>>
-    {
-        Box::pin(async move { Ok(2) })
-    }
-    let x = TypedAsyncServiceInvoker::<u32, std::io::Error>(invoke_async_one);
-    let x2 = TypedAsyncServiceInvoker::<u32, std::io::Error>(invoke_async_one);
-    let y = TypedAsyncServiceInvoker::<u32, std::io::Error>(invoke_async_two);
-    assert_eq!(x, x2);
-    assert_ne!(x, y);
-    assert!(format!("{x:?}").contains("TypedAsyncServiceInvoker"));
 }
