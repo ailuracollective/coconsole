@@ -1219,11 +1219,10 @@ to compile instead of silently degrading to text. The type supplies its own
 `serde::Serialize` implementation (typically a serde derive beside this one);
 which fields serialize and how they are named or skipped stay serde's grammar,
 and the derive declares no field attributes. Beside the rendering
-implementation, the derive also generates the internal preservation
-implementation (`NativeValue`) delegating to
-`normalize_command_output_preserved_for`, so a derived type is a valid handler
-return in plain, `Result`, sync and async shapes with no hand-written glue
-(#63); a hand-written preservation implementation beside the derive is a
+implementation, the derive also generates the preservation implementation the
+handler-return contract requires, so a derived type is a valid handler return in
+plain, `Result`, sync and async shapes with no hand-written glue (#63); a
+hand-written preservation implementation beside the derive is a
 duplicate-implementation compile error, and hand-written `CommandOutput`
 implementations keep their manual preservation implementation unchanged. `json`
 accepts the bare spelling or a boolean value (`json = false` is the explicit
