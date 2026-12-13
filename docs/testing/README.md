@@ -96,7 +96,7 @@ python3 scripts/check_test_organization.py --current-substage 00.08
 | Sync execution | `sync_execution`, `standalone_root`, execution units | Integration | — | Full |
 | Async/Tokio execution | `async_execution`, `tokio_runtime*`, `hook_dispatch_tokio` | Integration | tokio, tokio-multithread | Full (loom model-checking deferred, ADR-30) |
 | Cancellation & signals | `cooperative_cancellation`, `graceful_shutdown`, `signal_cancellation` (subprocess) | Integration | signals | Partial — no model-checked concurrency (loom deferred) |
-| Lifecycle hooks | `before/after/finally_hook_dispatch`, `lifecycle_hooks`, `lifecycle_integration`, `commit_ordering` (subprocess probe, machine traces, noninteractive pin) | Integration | tokio (async hooks) | Full |
+| Lifecycle hooks | `before/after/finally_hook_dispatch`, `lifecycle_hooks`, `lifecycle_integration`, `commit_ordering` (subprocess probe, machine traces, noninteractive pin) | Integration | tokio (async hooks), json (ordering-probe machine traces) | Full |
 | DI resolution, singletons, retry | Container `singleton_*`, `async_resolution`, `transient_resolution`, `erased_resolution` | Integration/concurrency | tokio (async) | Full |
 | Graph validation & cycles | `dependency_graph`, `dependency_cycles`, `graph_properties` | Integration+property | — | Full |
 | Registry freeze & replacement | `service_registry`, `service_replacement`, freeze compile-fail doctest | Integration+contract | — | Full |
