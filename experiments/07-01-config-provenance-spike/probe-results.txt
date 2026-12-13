@@ -87,3 +87,11 @@
   server.host <- Some("../../../../../../../../tmp/coconsole-spike-07-01/user.toml")
   kind server.host = String("file.example")
 == J layers: ["defaults", "user", "project", "environment", "overrides"]
+
+# K extension-trait shadowing probe (temporary tests/shadow_probe.rs, removed after capture)
+# Expectation: inherent Config::get wins over trait get; annotating MineError fails to compile.
+error[E0308]: mismatched types
+   |                ----------------------   ^^^^^^^^^^^^^^^ expected `Result<i64, MineError>`, found `Result<_, ConfigError>`
+   |                expected due to this
+   = note: expected enum `Result<i64, MineError>`
+              found enum `Result<_, ConfigError>`

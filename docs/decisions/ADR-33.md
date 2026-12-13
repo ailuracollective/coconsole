@@ -98,10 +98,12 @@ crate. The wrapper, not the engine's convenience APIs, owns:
 
 Merge precedence, recursive table merge, array replacement
 (including arrays of tables), and type replacement all passed the
-SPEC-19 fixtures over real files (33,425-byte defaults layer plus
-four partial layers), as did merged-effective validation semantics:
-a mistyped lower-layer value overridden validly above does not
-abort the load.
+SPEC-19 conformance fixtures, which use small inline documents by
+design; the 33,425-byte defaults layer plus four partial layers
+is benchmark-only (see the benchmark evidence below).
+Merged-effective validation semantics also passed: a mistyped
+lower-layer value overridden validly above does not abort the
+load.
 
 ## Rationale
 
@@ -110,7 +112,7 @@ criteria, weighted in this order:
 
 | Criterion | Weight | Evidence |
 | --- | --- | --- |
-| SPEC-19 correctness (gate) | Must pass | `config` passes every fixture behavior; deviations are exactly the wrapper duties C2–C6 above, each fixture-pinned |
+| SPEC-19 correctness (gate) | Must pass | `config` passes every fixture behavior; the fixtures pin the engine deviations behind duties 2, 3, 5, and 6, while duty 4 (key canonicalization) is wrapper-side behavior with no verifying fixture yet; duties 7 and 8 are pinned by the retrieval and reload tests |
 | Provenance capability (gate) | Must pass | Leaf origins exact under the stamped wrapper; unattainable through built-in conveniences |
 | Maintenance burden | High | Engine owns merge/deserialize correctness; wrapper is the stamped source plus diagnostic rebuilding, both already planned crate responsibilities (07.04, 07.12) |
 | Size / startup / memory | Measured, no budget yet | One noisy run: stamped config 811,696 B stripped (+24.6% vs lightweight), loop 855.7 ms/500 loads vs builtin 769.5 ms and lightweight 531.8 ms; peak RSS 4,980 KiB vs 4,220 KiB. Numeric budgets belong to ADR-25 substages in Stage 11 |
@@ -141,10 +143,14 @@ fails `config` behind the wrapper.
   ADR-18 superseded in its loader-determination part only; unblock
   the ADR-18-gated substages (07.04, 07.11, 07.13). Dependencies
   still land with the implementing substage (07.04), never ahead.
-- The wrapper duties C1–C6 become acceptance criteria for 07.04
-  (stamping, canonical keys), 07.12 (diagnostics), and 07.13
-  (leaf-level provenance), with the phase-2 fixtures as the seed
-  conformance suite.
+- Duty 1 (stamping), duty 4 (canonical keys), duty 5
+  (environment injection), and duty 6 (datetime handling) become
+  acceptance criteria for 07.04; duty 3 (diagnostics, with the
+  retrieval errors of duty 7) for 07.12; duty 2 (leaf-level
+  provenance) for 07.13; and duties 7 and 8 (uniform retrieval,
+  builder and singleton handle) for 07.04/07.22. The phase-2
+  fixtures seed the conformance suite, except duty 4, which has
+  no verifying wrapper fixture yet.
 - If a later larger-shape fixture or an ADR-25 numeric budget
   fails, the lightweight fallback decision reopens under the same
   change process.
@@ -163,15 +169,19 @@ fails `config` behind the wrapper.
 ## Evidence
 
 - [07-01 README](../../experiments/07-01-config-provenance-spike/README.md):
-  phase-1 provenance probe (findings 1–11) and phase-2 SPEC-19
+  phase-1 provenance probe (findings 1–12) and phase-2 SPEC-19
   fixture results over real files, including the two intentional
   leak controls; raw outputs in `probe-results.txt`.
 - Consumer review (phase 3 in the same README): `ucache` at
   `7bea95a`, a real coconsole consumer with a hand-rolled loader,
-  independently validates the wrapper duties — per-field merge
-  policy (including one append case), presence-separate overrides,
-  opt-in strict unknown-field rejection, and document-level
-  access for selection and version gating.
+  surfaces consumer needs the duties must still answer: per-field
+  merge policy, presence-separate overrides, opt-in strict
+  unknown-field rejection, and document-level access for
+  selection and version gating. Its `exclude` append case openly
+  conflicts with SPEC-19 array replacement and is not resolved by
+  duties 1–8. The review validates the loader-isolation seam (one
+  TOML-knowing loader feeding a resolved struct), not the
+  individual duties.
 - [07-01 benchmark](../../experiments/07-01-config-provenance-spike/benchmark-results.txt):
   one noisy median run on Linux x86_64 (Rust 1.100.1), 33,425-byte
   defaults layer, values in the Rationale table. One run supports

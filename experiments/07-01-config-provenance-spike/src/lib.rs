@@ -740,6 +740,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(unsafe_code)] // unique-prefix env vars, see SAFETY note inside
     fn environment_source_origin_is_the_environment() {
         // SAFETY: the prefix is unique to this test, so no parallel test in
         // this binary reads or writes these variables.

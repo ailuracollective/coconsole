@@ -27,6 +27,7 @@ fn show(title: &str, config: &Config) {
     }
 }
 
+#[allow(unsafe_code)] // probe binary sets its own env vars
 fn main() {
     let env = BTreeMap::from([
         ("COCO_HOST".to_owned(), "env.example".to_owned()),

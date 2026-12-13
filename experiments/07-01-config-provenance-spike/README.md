@@ -135,10 +135,19 @@ public `Config.cache` tree and `Value::origin()` per node.
     names; file origins are paths; environment origin is a constant.
     That makes origin strings safe to show, but 07.13 `explain`
     must still never print the value beside them.
+12. **An extension trait cannot own `get`.** A temporary compile
+    probe defined a trait `get` returning a private error type
+    for `config::Config`; the call resolved to the inherent
+    engine `get` and failed with E0308 (expected
+    `Result<i64, MineError>`, found `Result<_, ConfigError>`),
+    captured in `probe-results.txt` section K. Method resolution
+    therefore forces the snapshot type to own `get` (ADR-33 duty
+    7); `spec19_engine_inherent_get_resolution_pin` pins the
+    inherent signature.
 
 ## Phase 2: SPEC-19 fixtures over real files
 
-`tests/spec19_fixtures.rs` (11 tests) verifies the SPEC-19
+`tests/spec19_fixtures.rs` (13 tests) verifies the SPEC-19
 behaviors over real files on disk: precedence across the five
 layers, recursive table merge, array and array-of-tables
 replacement, provenance through both the stamped wrapper and
@@ -239,7 +248,7 @@ reachable through the public surface, at leaf level only, and only
 behind a wrapper that stamps each layer through a custom source.
 Phase 2 verifies the merge semantics over real files and prices
 the wrapper. The selection proposed from this evidence —
-`config` 0.15.27 behind duties C1–C6, lightweight merger retained
+`config` 0.15.27 behind duties 1–8, lightweight merger retained
 as fallback — is recorded in
 [ADR-33](../../docs/decisions/ADR-33.md) (Proposed). No engine is
 selected by this experiment: ADR-33 changes nothing until the

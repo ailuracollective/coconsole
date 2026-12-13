@@ -225,6 +225,7 @@ fn spec19_syntax_error_quotes_the_offending_line_control() {
 }
 
 #[test]
+#[allow(unsafe_code)] // unique-prefix env vars, see SAFETY note inside
 fn spec19_environment_mapping_coercion_precedence_and_empty() {
     // SAFETY: the prefix is unique to this test, so no parallel test in
     // this binary reads or writes these variables.
@@ -394,6 +395,20 @@ fn spec19_reload_swaps_snapshot_and_keeps_previous_on_failure() {
     assert!(!text.contains("sentinel-secret-token"), "leak: {text}");
     assert!(text.contains("overrides"), "layer context: {text}");
     assert_eq!(config.get_at::<u16>("server.port").unwrap(), 1234);
+}
+
+#[test]
+fn spec19_engine_inherent_get_resolution_pin() {
+    // Pins README finding 12: `Config::get` is inherent and returns
+    // `ConfigError`, so an extension trait cannot own our uniform
+    // `get::<T>` on the engine type (see probe-results.txt section K).
+    let config = Config::builder()
+        .set_override("n", 42_i64)
+        .unwrap()
+        .build()
+        .unwrap();
+    let value: Result<i64, config::ConfigError> = config.get("n");
+    assert_eq!(value.unwrap(), 42);
 }
 
 #[test]
