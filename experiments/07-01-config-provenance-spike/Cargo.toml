@@ -1,0 +1,17 @@
+[package]
+name = "coconsole-poc-config-provenance"
+default-run = "coconsole-poc-config-provenance"
+edition = "2024"
+version = "0.0.0"
+publish = false
+
+[workspace]
+
+[features]
+bench-lightweight = []
+bench-config = []
+
+[dependencies]
+config = { version = "=0.15.27", default-features = false, features = ["toml"] }
+serde = { version = "1", features = ["derive"] }
+toml = "1.2.3"
