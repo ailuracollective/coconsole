@@ -182,7 +182,13 @@ while `directories`' `ProjectDirs` imposes
 qualifier/organization application conventions (and their
 platform divergences) that this resolver must not inherit. The
 choice is confined to `src/paths.rs`; no XDG or platform variable
-beyond what `dirs` exposes is read anywhere else.
+beyond what `dirs` exposes is read anywhere else. License note:
+`dirs-sys` depends on `option-ext` 0.2.0 (MPL-2.0, a tiny
+home-directory helper), which the workspace license policy does
+not allow by default; `deny.toml` carries a scoped exception for
+that one crate (reviewed policy change, 07.14 follow-up after CI
+caught it), and `directories` shares the same transitive
+dependency, so switching candidates would not avoid it.
 
 ## Planned responsibilities
 

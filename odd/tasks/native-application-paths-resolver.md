@@ -174,3 +174,15 @@ directory.
   paragraph is dense. Implementation is complete locally (commits
   `d5edbd4`, `5a36448`, `03fda42`, `7ccb08e`, plus this log entry); PR
   opening waits on `status:ready` on #102.
+- L6: Post-approval CI failures on the merged-with-main head, diagnosed
+  from job logs and fixed: (1) Windows unit tests failed on rooted paths
+  (`/elsewhere/...`) because the Kody fix stripped `RootDir` as well as
+  the drive prefix; `absolutize` now special-cases only drive-relative
+  prefixes and rooted paths keep standard `join` semantics on the
+  captured cwd's drive (windows test expectations updated; Linux suites
+  and windows-gnu `--all-targets` check green). (2) `cargo deny` rejected
+  `option-ext` 0.2.0 (MPL-2.0, transitive via `dirs-sys`):
+  `directories` shares the same transitive dependency, so `deny.toml`
+  gained a scoped license exception for that one crate (reviewed policy
+  change, recorded in the crate README decision record); `cargo deny
+  check` (0.22.3, the CI pin) passes locally.
