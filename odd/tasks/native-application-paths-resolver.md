@@ -154,3 +154,23 @@ directory.
   slices follows. PR opening is blocked on the maintainer applying
   `status:ready` to #102 (currently `status:needs-review`); push/PR remain
   the user's decision.
+- L5: Native review over `bb67397..7ccb08e` (assess: high, escalated on
+  Risk item 5; consent granted for this candidate): the four lenses
+  (risk, resilience, readability, reliability) were captured, the final
+  state is approved, and the exact acknowledgement burned the authority
+  (lineage `review-8b4638380084a5a9`, `gentle-ai.review-acknowledged/v1`);
+  no correction opened. Advisory findings (14, all informational, recorded
+  as later work, never blockers): the verbatim slug caveat belongs in the
+  public `user_location` contract and slug validation is owed by
+  07.06/07.07 before opening (also flagged by the verifier); the `"."`
+  cwd fallback in `new` is invisible to callers; an empty declared path
+  counts as declared and a relative injected root stays relative, neither
+  stated in the constructor contract; Windows drive-relative prefixes are
+  not handled by `absolutize`; the live-roots probe re-derives `dirs`
+  rules from ambient env and can flake outside Linux norms;
+  `ResolvedLocation::into_path` has no consumer yet; the duplicate
+  `coconsole-core` dev-declaration adds nothing over the normal edge; the
+  in-module tests restate the integration contract; the README paths
+  paragraph is dense. Implementation is complete locally (commits
+  `d5edbd4`, `5a36448`, `03fda42`, `7ccb08e`, plus this log entry); PR
+  opening waits on `status:ready` on #102.
