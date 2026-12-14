@@ -129,3 +129,19 @@ toolchain, not as a new experiment directory.
   Commits: implementation slice, then this docs slice. Next: independent
   verifier (Risk items 2 and 5) and native review assessment over the committed
   slice; push/PR remain the user's decision.
+- L4: Independent verifier (Risk items 2 and 5): every S# met, no blockers,
+  MSRV 1.91 check green, downstream-copy of the kit validated against its own
+  adapter; its durable probes landed as `tests/verification_100.rs` (commit
+  `6b11bb7`). Native review over base `9f3de73..HEAD` (assess: high,
+  escalated on item 2; consent granted for this candidate): four lenses
+  captured, final state approved, acknowledgement burned the authority
+  (`gentle-ai.review-acknowledged/v1`); no correction opened. Advisory
+  findings recorded as later work, never blockers: a dotfile named exactly
+  `.env` has no `Path::extension()` and is decided by the parser (doc example
+  to be reworded in follow-up); the kit scratch-dir name is predictable; the
+  Cargo lint restatement can drift from the workspace table; duplicated
+  sentinel in `verification_100.rs`; `as_array` returns `&Vec<Value>` instead
+  of a slice; parser position on later lines and `into_root`/`as_array`/
+  `as_table` success branches lack direct tests. Feature implementation is
+  complete locally (commits `f52e6c8`, `466421a`, `6b11bb7`); push/PR remain
+  the user's decision under `ask-on-risk`.
