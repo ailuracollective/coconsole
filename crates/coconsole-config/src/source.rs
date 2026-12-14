@@ -219,9 +219,11 @@ pub trait ConfigSource: Send + Sync {
     /// case or a leading dot (for example `&["toml"]`).
     ///
     /// The default declares no extensions: a source with no file
-    /// syntax (an in-memory snapshot, for instance) accepts no path
-    /// at the gate and is only ever loaded directly. File-based
-    /// adapters override this.
+    /// syntax (an in-memory snapshot, for instance) rejects every
+    /// path that carries an extension at the gate, while an
+    /// extensionless path still passes (the parser alone decides
+    /// there), so such a source is normally loaded directly rather
+    /// than through a path. File-based adapters override this.
     fn supported_extensions(&self) -> &[&str] {
         &[]
     }
