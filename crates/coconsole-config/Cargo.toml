@@ -30,10 +30,5 @@ coconsole-validation = { path = "../coconsole-validation", optional = true }
 dirs = "7.0.0"
 toml = "1.2.3"
 
-[dev-dependencies]
-# Integration tests name core contracts (ApplicationIdentity)
-# directly; the allowed dev edge is declared in crate-boundaries.md.
-coconsole-core = { path = "../coconsole-core" }
-
 [lints]
 workspace = true
