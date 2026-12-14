@@ -31,7 +31,7 @@
 //! touch the developer's real config directory or working directory.
 //! This module is the only place in the crate that names `dirs`.
 
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use coconsole_core::ApplicationIdentity;
 
@@ -209,24 +209,28 @@ impl PathResolver {
     /// directory, verbatim: an absolute path is used as written and
     /// a relative path gets the cwd prepended with no normalization
     /// of `.`/`..` segments. A Windows drive-relative path
-    /// (`C:config\app.toml`) or rooted path (`\config\app.toml`) is
-    /// not absolute, yet `Path::push` would discard the captured cwd
-    /// for it (a prefix replaces the buffer; a root replaces all but
-    /// the drive), so only its remaining components are appended.
+    /// (`C:config\app.toml`) is not absolute, yet `Path::push` would
+    /// discard the captured cwd for it (a prefix replaces the
+    /// buffer), so only its remaining components are appended. A
+    /// rooted path without a prefix (`\config\app.toml`) keeps the
+    /// standard `join` behavior: it resolves on the captured cwd's
+    /// drive.
     fn absolutize(&self, path: &Path) -> PathBuf {
         if path.is_absolute() {
             return path.to_path_buf();
         }
-        let mut resolved = self.cwd.clone();
-        for component in path.components() {
-            match component {
-                Component::RootDir => {}
-                #[cfg(windows)]
-                Component::Prefix(_) => {}
-                other => resolved.push(other.as_os_str()),
+        #[cfg(windows)]
+        {
+            let mut components = path.components();
+            if matches!(components.next(), Some(std::path::Component::Prefix(_))) {
+                let mut resolved = self.cwd.clone();
+                for component in components {
+                    resolved.push(component.as_os_str());
+                }
+                return resolved;
             }
         }
-        resolved
+        self.cwd.join(path)
     }
 }
 
@@ -372,10 +376,10 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn rooted_declared_path_should_resolve_against_captured_cwd() {
-        // `\conf\app.toml` has a root but no prefix: appended
-        // relative to the captured cwd like any other non-absolute
-        // path, instead of replacing all but the drive.
+    fn rooted_declared_path_should_resolve_on_captured_cwd_drive() {
+        // `\conf\app.toml` has a root but no prefix: standard `join`
+        // keeps the root and takes the drive from the captured cwd,
+        // so the result is absolute and deterministic.
         let resolver = PathResolver::with_roots(
             ApplicationIdentity::new("my-app"),
             Some(PathBuf::from(r"D:\config")),
@@ -383,7 +387,7 @@ mod tests {
         );
         let resolved = resolver.user_location(Some(Path::new(r"\conf\app.toml")), None);
         let resolved = resolved.expect("user layer");
-        assert_eq!(resolved.path(), Path::new(r"D:\work\project\conf\app.toml"));
+        assert_eq!(resolved.path(), Path::new(r"D:\conf\app.toml"));
         assert_eq!(resolved.origin(), LocationOrigin::Declared);
     }
 }
