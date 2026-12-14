@@ -135,3 +135,22 @@ directory.
   documents are tracked). Next: independent verifier (Risk item 5) and native
   review assessment over the committed slices; push/PR remain the user's
   decision.
+- L4: Independent verifier (Risk item 5) over baseline `bb67397..5a36448`:
+  every S# met, no blockers, RED reproduced at baseline from the HEAD tests
+  and GREEN at HEAD, both `dirs` 7.0.0 and `directories` 6.0.0 rechecked on
+  the real Rust 1.91.1 toolchain in scratch. Its durable probes landed as
+  `tests/paths_probes.rs` (commit `03fda42`, 12 tests, with two environment
+  guards added by the writer: the XDG equality assert only for absolute
+  values, and the real-root exclusivity assert skipped when the temp dir
+  lives under that root). Advisories recorded, never blockers: the slug is
+  verbatim, so path-like identity names are unsanitized components (`..`,
+  `a/b`, and an absolute name replacing the root via `join`) — exactly the
+  recorded design, with validation owed by 07.06/07.07 before opening; an
+  empty declared path counts as declared; a relative injected config root
+  stays relative. Live unavailability of `config_dir()` is not producible
+  on this Linux host (`dirs` falls back to the passwd home), so the `None`
+  outcome is verified through injection. Verifier scratch removed by the
+  parent. RDD is on (global): native review assessment over the committed
+  slices follows. PR opening is blocked on the maintainer applying
+  `status:ready` to #102 (currently `status:needs-review`); push/PR remain
+  the user's decision.
