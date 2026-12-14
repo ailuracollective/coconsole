@@ -9,8 +9,9 @@ configuration, environment and path resolution, and TOML load/store,
 kept separate from CLI parsing and from the composition contracts in
 `coconsole-core`. The declaration contract (07.03), the 07.04
 source adapter contract with its default TOML file adapter, and
-the 07.14 path resolver are implemented; typed loading, merging,
-and the store are not yet —
+the 07.14 path resolver and the 07.08 injectable environment
+snapshot interface are implemented; typed loading, merging, and
+the store are not yet —
 see the status below before depending on this crate beyond
 declaring and loading a source document.
 
@@ -37,11 +38,21 @@ implemented (07.14, #102): `PathResolver` computes conventional,
 developer-declared, and explicit locations for the user and
 project layers from the core `ApplicationIdentity` slug, with
 test-time root injection; the user/project sources that consume
-it (07.06/07.07) and the loader, merging, environment mapping,
-provenance, and store behavior remain planned Stage 07 substages
-(07.08 onward, 07.11+) and are not implemented yet. The
-responsibility split below is the planned boundary beyond those
-implemented surfaces.
+it (07.06/07.07) are planned substages. Environment snapshot
+interface implemented (07.08, #101) behind the off-by-default
+`environment` feature — not every application configures from
+the environment, so it is opt-in, never implicit: injectable
+`Environment` sources snapshot `std::env` (or a test fake) once
+per load/reload, consulted non-UTF-8 values surface as redacted
+`ConfigError`s, and `EnvironmentSource` produces a
+`SourceDocument` through the same `ConfigSource` contract as
+the file adapters, from explicit variable-to-key mappings
+(generated mappings and coercion land with 07.09). The loader,
+merging, environment mapping (07.09), provenance, and store
+behavior remain planned Stage 07 substages (07.09 onward,
+07.11+) and are not implemented yet. The responsibility split
+below is the planned boundary beyond those implemented
+surfaces.
 
 ## Declaration surface (07.03)
 
@@ -177,10 +188,10 @@ beyond what `dirs` exposes is read anywhere else.
 
 | Area | Planned responsibility |
 | --- | --- |
-| Source adapters | Implement `ConfigSource`; the shipped default reads one TOML file into the neutral tree; environment and override adapters are planned (07.08/07.10) |
+| Source adapters | Implement `ConfigSource`; the shipped default reads one TOML file into the neutral tree; the environment snapshot adapter is implemented beside it (07.08) with generated mappings/coercion planned (07.09); the override adapter is planned (07.10); other file formats stay external work against the same contract |
 | Loader | Read and decode configuration sources (TOML is the official persistent format); typed loading/merging is planned (07.11) |
 | Store | Write back preserving comments, format, and unknown fields; invalid input never mutates |
-| Environment | Injectable environment access with layered precedence (explicit overrides > environment > project > user > defaults) |
+| Environment | Injectable snapshot over `std::env`, one per load/reload (07.08, implemented; behind the off-by-default `environment` feature), consumed with layered precedence (explicit overrides > environment > project > user > defaults); prefix naming and coercion land with the environment mapping substage (07.09) |
 | Paths | Implemented (07.14): native platform directories, declared local paths, explicit replacement, and test-time root injection; the user/project sources consuming it are planned (07.06/07.07) |
 
 ## Boundaries
