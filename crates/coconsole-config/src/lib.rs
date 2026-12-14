@@ -25,12 +25,16 @@
 //! one real TOML file, rejects unsupported extensions before
 //! parsing (a path without an extension is decided by the TOML
 //! parser alone), and converts the document to the neutral tree
-//! with keys and tables as written. Later substages build the
-//! loader, merging, merged-configuration validation (07.12), and
-//! provenance (07.11–07.13) on the declaration metadata and the
-//! neutral tree; environment and override adapters (07.08–07.10),
-//! path resolution (07.14), and the TOML store (07.16+) are not
-//! implemented yet. The conformance kit under `tests/`
+//! with keys and tables as written. Path resolution (07.14) is
+//! also implemented: [`PathResolver`] computes conventional,
+//! developer-declared, and explicit user/project locations (with
+//! test-time root injection) for the layer sources built later on
+//! it. Later substages build the loader, merging,
+//! merged-configuration validation (07.12), and provenance
+//! (07.11–07.13) on the declaration metadata and the neutral tree;
+//! environment and override adapters (07.08–07.10) and the TOML
+//! store (07.16+) are not implemented yet. The conformance kit
+//! under `tests/`
 //! (`tests/conformance.rs` with helpers in `tests/common/mod.rs`)
 //! shows external adapter authors how to validate an adapter
 //! against the source contract.
@@ -48,6 +52,7 @@
 pub mod adapters;
 pub mod declaration;
 mod error;
+pub mod paths;
 mod source;
 
 /// Per-type validation entry points and the canonical
@@ -68,4 +73,5 @@ pub use declaration::ValidationError;
 pub use adapters::toml::TomlFileSource;
 pub use declaration::{Config, FieldMetadata};
 pub use error::ConfigError;
+pub use paths::{LocationOrigin, PathResolver, ResolvedLocation};
 pub use source::{ConfigSource, SourceDocument, SourceOrigin, Value};
