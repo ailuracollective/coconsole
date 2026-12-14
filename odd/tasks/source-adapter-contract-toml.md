@@ -145,3 +145,24 @@ toolchain, not as a new experiment directory.
   `as_table` success branches lack direct tests. Feature implementation is
   complete locally (commits `f52e6c8`, `466421a`, `6b11bb7`); push/PR remain
   the user's decision under `ask-on-risk`.
+- L5: User asked to bring in `main` and reuse the new code where possible.
+  `main` had advanced one commit (`fe3db43`, #106: 07.03 `#[derive(Config)]`
+  declaration surface plus the new `coconsole-validation` crate). Merged as
+  `6436a9e` with semantic resolution of the six overlapping files
+  (`Cargo.lock`, config `Cargo.toml`/README/`lib.rs`, crate boundaries, plan
+  traceability): both substages now coexist in `coconsole-config` with no
+  name collisions (`Config`/`FieldMetadata` vs `ConfigSource`/`Value`), the
+  crate keeps main's `[lints] workspace = true` (dropping the 07.04
+  restatement), and docs present declaration (07.03) beside the source
+  contract (07.04). No direct code reuse was applicable: declaration
+  canonical paths are macro-built strings consumed by 07.11+, and validation
+  errors are declaration-level, distinct from load-level `ConfigError`.
+  Verified after merge: config tests green with and without the `validation`
+  feature (12 unit + 10 conformance + 5 probes + doctest), clippy both ways,
+  `coconsole-macros` suite green (Config derive fixtures), architecture and
+  test-organization guards pass, workspace check pass. Feature files are
+  byte-identical to the reviewed tree (`git diff 174a2ff HEAD` over them is
+  empty); reassessment over `fe3db43..HEAD` reads high only via the
+  `process_boundary` signal on the already-reviewed `tests/common/mod.rs`, so
+  no second review lifecycle was started over identical content. Push/PR
+  remain the user's decision.
