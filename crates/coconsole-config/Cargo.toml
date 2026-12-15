@@ -38,10 +38,12 @@ coconsole-validation = { path = "../coconsole-validation", optional = true }
 serde_core = "1"
 dirs = "7.0.0"
 toml = "1.2.3"
-# The ADR-33 selected loading engine, pinned exactly as decided
-# (adopted for typed extraction ahead of the 07.11 merge core by
-# maintainer direction, 2026-12-14): `default-features = false`
-# with the `toml` feature only, per ADR-33.
+# The ADR-33 selected loading/merging engine, pinned exactly as
+# decided (adopted for typed extraction ahead of the 07.11 merge
+# core by maintainer direction, 2026-12-14): `default-features =
+# false` with the `toml` feature only, per ADR-33. Merge (07.11)
+# stays behind this crate's stamped-source wrapper (src/merge.rs);
+# no engine type appears in the neutral contract.
 config = { version = "=0.15.27", default-features = false, features = ["toml"] }
 
 [dev-dependencies]

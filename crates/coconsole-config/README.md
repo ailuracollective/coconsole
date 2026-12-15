@@ -10,11 +10,13 @@ kept separate from CLI parsing and from the composition contracts in
 `coconsole-core`. The declaration contract (07.03), the 07.04
 source adapter contract with its default TOML file adapter, the
 07.02 typed extraction over the neutral tree, the 07.14 path
-resolver, and the 07.08 injectable environment snapshot
-interface are implemented; layered loading, merging, and the
-store are not yet — see the status below before depending on
-this crate beyond declaring, loading a source document, and
-extracting a typed struct from it.
+resolver, the 07.08 injectable environment snapshot interface,
+and SPEC-19 merging on the ADR-33 engine (07.11) are
+implemented; layered loading assembly, validation, the
+provenance query surface, and the store are not yet — see the
+status below before depending on this crate beyond declaring,
+loading, merging, and extracting a typed struct from a source
+document.
 
 ## Status
 
@@ -34,7 +36,13 @@ redacted by construction — plus the default `TomlFileSource`
 adapter over real TOML files and a conformance test kit under
 `tests/` (`tests/conformance.rs` with generic checks in
 `tests/common/mod.rs`) that external adapter authors can point
-at their own adapter from their crate's tests. Typed extraction
+at their own adapter from their crate's tests. Merging implemented
+(07.11, #104): `merge_layers` and the `LayerStack` precedence helper
+run the ADR-33-selected `config` 0.15.27 engine behind a
+stamped-source wrapper owned here, consuming only neutral
+`SourceDocument`s and returning the merged neutral tree, exact
+stamped leaf origins, and per-layer cumulative snapshot diffs (the
+provenance input for 07.13) — see `Merging (07.11)` below. Typed extraction
 (07.02, #103) bridges plain serde consumer structs to and from
 the neutral tree on the ADR-33 approved engine construction:
 `from_document` / `from_value` / `to_value` over `config`
@@ -54,10 +62,10 @@ per load/reload, consulted non-UTF-8 values surface as redacted
 `ConfigError`s, and `EnvironmentSource` produces a
 `SourceDocument` through the same `ConfigSource` contract as
 the file adapters, from explicit variable-to-key mappings
-(generated mappings and coercion land with 07.09). The loader,
-merging, environment mapping (07.09), provenance, and store
-behavior remain planned Stage 07 substages (07.09 onward,
-07.11+) and are not implemented yet. The responsibility split
+(generated mappings and coercion land with 07.09). The loader
+assembly, environment mapping (07.09), validation, provenance
+query surface, and store behavior remain planned Stage 07
+substages and are not implemented yet. The responsibility split
 below is the planned boundary beyond those implemented
 surfaces.
 
@@ -128,8 +136,8 @@ file, rejects unsupported extensions before parsing (a path
 without an extension is decided by the TOML parser alone), and
 converts keys and tables as written; TOML datetimes extract as
 their textual string form (ADR-33 duty 6: no datetime kind).
-Merge, validation, and provenance (07.11+) will consume only
-the neutral tree, using the declaration metadata's canonical
+Merge (07.11) consumes only the neutral tree; validation and
+provenance will too, using the declaration metadata's canonical
 paths (`FieldMetadata::path`) against it.
 
 ### Locked `toml` retest record (07.04)
@@ -150,6 +158,82 @@ error redaction (a secret sentinel on the offending line
 appears in neither the display nor the debug form of the
 error).
 
+## Merging (07.11)
+
+`merge_layers(&[SourceDocument])` merges layers lowest precedence
+first — explicit overrides > environment > project > user >
+defaults (SPEC-19) — on the ADR-33 engine, and returns a
+`MergedConfiguration`: the merged neutral tree, `leaf_origins`
+(exact stamped winning `SourceOrigin` per leaf path; table nodes
+claim no single layer, ADR-33 duty 2), and `layer_diffs` (per-layer
+cumulative snapshot diffs: leaves set and removed by each layer,
+07.13's provenance input). `LayerStack` encodes the named
+precedence slots and the `--config` sole-source rule at loader
+level: with a sole source set, user, project, and environment
+layers are ignored, while defaults still fill absent keys and
+explicit overrides still merge above the sole file. Merge failures
+are `MergeError::Rejected`, carrying layer origins only — upstream
+engine text is never forwarded. Merge is not validation: a mistyped
+lower-layer leaf replaced above merges cleanly (07.12 validates
+the effective value).
+
+Pinned semantics and recorded divergences (executable record:
+`tests/merge.rs`, against the locked engine):
+
+| Behavior | Outcome |
+| --- | --- |
+| Recursive tables, array replacement (incl. arrays of tables) | Engine passes; empty arrays/tables replace/forward as values |
+| Type conflicts both directions | Higher layer replaces; stale leaves drop and diffs record the removals |
+| Dotted keys | The wrapper canonicalizes at every level: a quoted `"a.b"` segment splits on `.` into the canonical nested path at merge time (the neutral document keeps it as one segment); unquoted TOML dotted keys already nest |
+| Index-shaped and other literal keys | Bounded corrector: segments are hex-encoded into setter-safe tokens before the engine sees them and decoded after, so `"a[0]"`, spaced, non-ASCII, and empty segments stay literal keys at every level — the engine setter never parses key text as an index/path expression (no fabricated arrays, no padding Nulls, no stale origins) |
+| Written case | Preserved as written; lookup is case-sensitive, so `Server.Host`/`server.host` are parallel branches — canonical-case enforcement waits for declared paths (07.02/07.22) |
+| TOML datetimes | Extract as their TOML textual string on both the stamped path and the engine's built-in path (duty 6; no datetime kind) |
+| Equal-value override | A pure snapshot value-diff is blind here (07.01 finding 10); corrected: a leaf counts as set by a layer when its value *or* its stamped winning layer changed |
+| Scalar round-trip | `Null`, float specials (incl. `NaN`, compared by bits in diffs), empty containers survive through the engine |
+
+The engine's built-in conveniences (`set_default`,
+`File::from_str`, `set_override`, built-in `File`) stamp no usable
+origin and are never used for layers here (ADR-33 duty 1); the
+wrapper stamps every node by layer position so full
+`SourceOrigin`s (label + path) restore even when labels repeat,
+and hex-encodes each canonical key segment so the engine's
+top-level path parser only ever sees single identifier tokens.
+
+### Merge benchmark record (07.11)
+
+Method: the repeated-run median of experiment 01-11, run through
+`examples/merge_benchmark.rs` (`cargo run --release -p
+coconsole-config --example merge_benchmark`): five real files
+(32,101 bytes total; 1,551 merged leaves; ~33 KiB defaults), 3
+warmups discarded, median of 31 samples, on the pinned toolchain
+(Rust 1.100.1, Linux x86_64), 2026-12-15. Two runs:
+
+| Variant | Run 1 | Run 2 |
+| --- | --- | --- |
+| Built-in single build (no provenance) | 1.471 ms | 1.449 ms |
+| Stamped single-layer build (merged tree as one layer) | 3.554 ms | 3.639 ms |
+| Production merge (cumulative diffs) | 17.639 ms | 17.921 ms |
+| Production load + merge | 19.252 ms | 18.404 ms |
+
+Cumulative-history cost (production merge vs the stamped
+single-layer build) is measured, not assumed: roughly
++390–400% (≈12× the built-in build) at this shape, dominated by
+the five cumulative snapshot builds the diffs require, at
+~18 ms absolute for a 32 KiB stack; the stamped pre-pass
+(canonicalize/encode once per layer) cut an earlier ~22–24 ms
+by roughly a fifth. The single-layer baseline still constructs
+its one whole-tree diff, so the comparison bounds cumulative
+rebuild plus per-layer history — it does not isolate diff
+construction alone. Single-build medians vary run to run; the
+production merge is the stable figure.
+There is no numeric budget yet (ADR-25 owns budgets in Stage
+11); if 07.13 needs cheaper provenance, final stamped origins
+alone cannot recover historical diffs — layers `x=1` then
+`x=2` and `x=9` then `x=2` share the final tree and winning
+origins but differ in the first layer's diff — so a cheaper
+implementation must retain per-layer leaf history (each
+layer's leaves and removals), not only the final winners.
+
 ## Typed extraction (07.02)
 
 Consumer structs derive serde (`Serialize`/`Deserialize`) as usual
@@ -166,7 +250,8 @@ containers, both violating the neutral-tree contract. The
 `config` dependency is the ADR pin
 (0.15.27, `default-features = false`, `toml` feature only),
 adopted here ahead of the 07.11 merge core by maintainer
-direction. Required fields must be present; container
+direction; the merge core shares the same pin. Required fields
+must be present; container
 `#[serde(default)]` fills missing fields from the struct's
 `Default` impl (the one the 07.03 derive generates from
 `#[config(default = ...)]`), and `Option` fields are absent as
@@ -232,7 +317,7 @@ dependency, so switching candidates would not avoid it.
 | Area | Planned responsibility |
 | --- | --- |
 | Source adapters | Implement `ConfigSource`; the shipped default reads one TOML file into the neutral tree; the environment snapshot adapter is implemented beside it (07.08) with generated mappings/coercion planned (07.09); the override adapter is planned (07.10); other file formats stay external work against the same contract |
-| Loader | Read and decode configuration sources (TOML is the official persistent format); typed loading/merging is planned (07.11) |
+| Loader | Read and decode configuration sources (TOML is the official persistent format); SPEC-19 merging on the selected engine implemented (07.11); typed extraction implemented (07.02); layered loading assembly is planned (07.05+) |
 | Store | Write back preserving comments, format, and unknown fields; invalid input never mutates |
 | Environment | Injectable snapshot over `std::env`, one per load/reload (07.08, implemented; behind the off-by-default `environment` feature), consumed with layered precedence (explicit overrides > environment > project > user > defaults); prefix naming and coercion land with the environment mapping substage (07.09) |
 | Paths | Implemented (07.14): native platform directories, declared local paths, explicit replacement, and test-time root injection; the user/project sources consuming it are planned (07.06/07.07) |
@@ -249,10 +334,13 @@ dependency, so switching candidates would not avoid it.
   `coconsole-validation` is optional behind the `validation`
   feature (07.03), `serde_core` landed with 07.02 for the typed
   surface's trait bounds (consumers bring their own serde derive
-  as usual), and the ADR-33 engine `config` 0.15.27 landed with
-  07.02 typed extraction ahead of the 07.11 merge core by
-  maintainer direction (2026-12-14); `dirs` landed with 07.14
-  (see the decision record above).
+  as usual), and the ADR-33 engine `config` 0.15.27 (exact-pinned,
+  default features off, `toml` feature only) landed with 07.02
+  typed extraction ahead of the 07.11 merge core by maintainer
+  direction (2026-12-14) and now also backs the 07.11 merge
+  behind the stamped-source wrapper — its types never appear in
+  the neutral contract; `dirs` landed with 07.14 (see the
+  decision record above).
 - **No format types in the contract**: merge, validation, and
   provenance consume only the neutral `Value` tree. The `toml`
   crate's types stay inside the TOML adapter module.

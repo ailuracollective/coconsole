@@ -11,7 +11,8 @@
 //! without the core ever seeing that format's types. Failures
 //! are [`ConfigError`]s redacted by construction: they may name
 //! the source, a file, an extension, or a line/column, but never
-//! a configuration value.
+//! a configuration value. Merging those documents per SPEC-19 is
+//! [`merge_layers`] (07.11).
 //!
 //! ```rust
 //! use coconsole_config::{ConfigSource, TomlFileSource};
@@ -37,6 +38,12 @@
 //! loading for the store substages; failures are rebuilt
 //! [`DeserializeError`]s naming the retrieval root and expected
 //! type (engine error text, which quotes values, is discarded).
+//! Merging is implemented (07.11, #104): [`merge_layers`] and the
+//! [`LayerStack`] precedence helper run SPEC-19 layer merging on
+//! the same ADR-33-selected `config` engine behind a
+//! stamped-source wrapper owned by this crate, over neutral
+//! documents only, returning the merged tree, stamped leaf
+//! origins, and per-layer snapshot diffs.
 //! Path resolution (07.14) is also implemented: [`PathResolver`]
 //! computes conventional, developer-declared, and explicit
 //! user/project locations (with test-time root injection) for
@@ -48,10 +55,10 @@
 //! and `ProcessEnvironment`, plus the `EnvironmentSource`
 //! adapter that produces a [`SourceDocument`] through the same
 //! [`ConfigSource`] contract as the file adapters. Later
-//! substages build the loader, merging, merged-configuration
-//! validation (07.12), and provenance (07.11–07.13) on the
-//! declaration metadata and the neutral tree; generating the
-//! environment mapping from declarations and coercing values
+//! substages build the loader assembly, merged-configuration
+//! validation (07.12), and the provenance query surface (07.13)
+//! on the declaration metadata and the neutral tree; generating
+//! the environment mapping from declarations and coercing values
 //! (07.09), the explicit-override adapter (07.10), and the TOML
 //! store (07.16+) are not implemented yet. The conformance kit
 //! under `tests/`
@@ -74,6 +81,7 @@ pub mod declaration;
 #[cfg(feature = "environment")]
 pub mod environment;
 mod error;
+mod merge;
 pub mod paths;
 mod source;
 pub mod typed;
@@ -100,6 +108,7 @@ pub use declaration::{Config, FieldMetadata};
 #[cfg(feature = "environment")]
 pub use environment::{Environment, EnvironmentSnapshot, ProcessEnvironment};
 pub use error::ConfigError;
+pub use merge::{LayerDiff, LayerStack, MergeError, MergedConfiguration, merge_layers};
 pub use paths::{LocationOrigin, PathResolver, ResolvedLocation};
 pub use source::{ConfigSource, SourceDocument, SourceOrigin, Value};
 pub use typed::{DeserializeError, from_document, from_value, to_value};
