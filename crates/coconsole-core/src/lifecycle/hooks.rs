@@ -45,8 +45,8 @@ impl HookKind {
 ///
 /// The declared name is the Rust function name; registration order is not
 /// stored here because the registry preserves the order in which descriptors
-/// are registered. The execution mode is carried by [`SyncHook`] /
-/// [`AsyncHook`], mirroring the command contract.
+/// are registered. The execution mode is carried by [`Hook`]'s
+/// invoker, mirroring the command contract.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub struct HookMetadata<'a> {
     /// The Rust name of the annotated hook function.
@@ -94,18 +94,53 @@ impl<M> HookDeclaration<M> {
     }
 }
 
-/// A synchronous hook contract: static declaration plus typed invoker.
+/// A typed hook invoker: synchronous or asynchronous.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct SyncHook<M, H> {
-    /// The hook declaration (metadata).
-    declaration: HookDeclaration<M>,
-    /// The synchronous invoker for the hook.
-    invoker: SyncInvoker<H>,
+pub enum HookInvoker<H> {
+    /// The synchronous hook function.
+    Sync(SyncInvoker<H>),
+    /// The asynchronous hook function.
+    Async(AsyncInvoker<H>),
 }
 
-impl<M, H> SyncHook<M, H> {
-    /// Creates a synchronous hook from declaration metadata and a typed invoker.
-    pub const fn new(declaration: HookDeclaration<M>, invoker: SyncInvoker<H>) -> Self {
+impl<H> HookInvoker<H> {
+    /// The execution mode represented by this invoker.
+    pub const fn execution_mode(&self) -> ExecutionMode {
+        match self {
+            Self::Sync(_) => ExecutionMode::Sync,
+            Self::Async(_) => ExecutionMode::Async,
+        }
+    }
+
+    /// The synchronous invoker, when this invoker is synchronous.
+    pub const fn sync_invoker(&self) -> Option<&SyncInvoker<H>> {
+        match self {
+            Self::Sync(invoker) => Some(invoker),
+            Self::Async(_) => None,
+        }
+    }
+
+    /// The asynchronous invoker, when this invoker is asynchronous.
+    pub const fn async_invoker(&self) -> Option<&AsyncInvoker<H>> {
+        match self {
+            Self::Sync(_) => None,
+            Self::Async(invoker) => Some(invoker),
+        }
+    }
+}
+
+/// A hook contract: static declaration plus typed invoker.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Hook<M, H> {
+    /// The hook declaration (metadata).
+    declaration: HookDeclaration<M>,
+    /// The typed invoker for the hook.
+    invoker: HookInvoker<H>,
+}
+
+impl<M, H> Hook<M, H> {
+    /// Creates a hook from declaration metadata and a typed invoker.
+    pub const fn new(declaration: HookDeclaration<M>, invoker: HookInvoker<H>) -> Self {
         Self {
             declaration,
             invoker,
@@ -117,47 +152,13 @@ impl<M, H> SyncHook<M, H> {
         &self.declaration
     }
 
-    /// The typed synchronous invoker.
-    pub const fn invoker(&self) -> &SyncInvoker<H> {
+    /// The typed invoker.
+    pub const fn invoker(&self) -> &HookInvoker<H> {
         &self.invoker
     }
 
     /// The execution mode represented by this hook contract.
     pub const fn execution_mode(&self) -> ExecutionMode {
-        ExecutionMode::Sync
-    }
-}
-
-/// An asynchronous hook contract: static declaration plus typed invoker.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct AsyncHook<M, H> {
-    /// The hook declaration (metadata).
-    declaration: HookDeclaration<M>,
-    /// The asynchronous invoker for the hook.
-    invoker: AsyncInvoker<H>,
-}
-
-impl<M, H> AsyncHook<M, H> {
-    /// Creates an asynchronous hook from declaration metadata and a typed invoker.
-    pub const fn new(declaration: HookDeclaration<M>, invoker: AsyncInvoker<H>) -> Self {
-        Self {
-            declaration,
-            invoker,
-        }
-    }
-
-    /// The static declaration information.
-    pub const fn declaration(&self) -> &HookDeclaration<M> {
-        &self.declaration
-    }
-
-    /// The typed asynchronous invoker.
-    pub const fn invoker(&self) -> &AsyncInvoker<H> {
-        &self.invoker
-    }
-
-    /// The execution mode represented by this hook contract.
-    pub const fn execution_mode(&self) -> ExecutionMode {
-        ExecutionMode::Async
+        self.invoker.execution_mode()
     }
 }

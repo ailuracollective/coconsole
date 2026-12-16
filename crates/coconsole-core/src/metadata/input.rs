@@ -116,10 +116,10 @@ impl<'a> FlagRules<'a> {
 
 /// The primitive value shape a parser may validate before binding.
 ///
-/// Recognized primitive parameter types are projected onto Clap
-/// value parsers so invalid values fail with Clap's diagnostics
-/// (ADR-31 follow-up); [`Custom`](ValueKind::Custom) keeps string
-/// collection and lets the generated binder parse and report.
+/// Declaration data only: a runtime may project recognized shapes
+/// onto its own parser (the facade's Clap adapter does), while
+/// [`Custom`](ValueKind::Custom) keeps string collection and lets
+/// the generated binder parse and report.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub enum ValueKind {
     /// Binder-parsed type (every unrecognized or custom type).

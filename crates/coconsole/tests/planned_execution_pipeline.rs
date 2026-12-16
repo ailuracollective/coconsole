@@ -93,7 +93,7 @@ fn interactive_confirmer_declines_and_nothing_applies() {
     )
     .unwrap_err();
 
-    assert_eq!(error.exit_code(), 1);
+    assert_eq!(error.exit_code(), 130);
     assert_eq!(
         error.message(),
         "operation cancelled: confirmation declined"
@@ -123,7 +123,7 @@ fn interactive_without_confirmer_fails_closed() {
     )
     .unwrap_err();
 
-    assert_eq!(error.exit_code(), 1);
+    assert_eq!(error.exit_code(), 64);
     assert!(
         error.message().contains("no confirmer"),
         "message: {}",

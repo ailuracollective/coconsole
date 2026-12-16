@@ -1,9 +1,10 @@
-//! The dispatch-level phase contract, observed on the context the
-//! dispatcher owns: every successful before hook advances
+//! The dispatch-level phase contract, owned by the dispatcher (the
+//! context carries no phase): every successful before hook advances
 //! `Before -> Handler`, reaching an adapter then advances
 //! `Handler -> After` for success and handler failure alike, and
 //! every initiated path — no adapter, a failed global binding, or a
-//! failed before hook included — ends at `Finally`.
+//! failed before hook included — ends at `Finally`. Progression is
+//! observed through outcomes and hook/handler call order.
 
 use super::*;
 use std::any::Any;
@@ -13,14 +14,14 @@ use coconsole_container::FrozenServices;
 use crate::console::surface_dropped_diagnostics;
 use crate::core_contracts::command::ExecutionMode;
 use crate::core_contracts::error::CommandError;
-use crate::core_contracts::lifecycle::CancellationToken;
+use crate::core_contracts::lifecycle::CancellationSource;
 use crate::core_contracts::lifecycle::ExecutionContext;
-use crate::core_contracts::lifecycle::LifecyclePhase;
 use crate::dispatch::{AsyncDispatch, SyncDispatch, invoke, invoke_async};
 use crate::machine_error::MachineDiagnostic;
 use crate::output::OutputMode;
 use crate::parser::Invocation;
 use std::pin::Pin;
+use std::sync::Arc;
 
 use coconsole_test_support::complete;
 
@@ -28,7 +29,7 @@ fn ok_sync(
     _input: &Invocation,
     _bound: Option<Box<dyn Any>>,
     _services: Option<&FrozenServices>,
-    _cancellation: CancellationToken,
+    _cancellation: Arc<dyn CancellationSource>,
     _output_mode: OutputMode,
 ) -> Result<Box<dyn Any>, CommandError> {
     Ok(Box::new("ok"))
@@ -38,7 +39,7 @@ fn failing_sync(
     _input: &Invocation,
     _bound: Option<Box<dyn Any>>,
     _services: Option<&FrozenServices>,
-    _cancellation: CancellationToken,
+    _cancellation: Arc<dyn CancellationSource>,
     _output_mode: OutputMode,
 ) -> Result<Box<dyn Any>, CommandError> {
     Err(CommandError::general("handler failed"))
@@ -54,7 +55,7 @@ fn ok_async<'a>(
     _input: &'a Invocation,
     _bound: Option<Box<dyn Any>>,
     _services: Option<&'a FrozenServices>,
-    _cancellation: CancellationToken,
+    _cancellation: Arc<dyn CancellationSource>,
     _output_mode: OutputMode,
 ) -> OkFuture<'a> {
     Box::pin(async { Ok::<Box<dyn Any>, CommandError>(Box::new("ok")) })
@@ -104,19 +105,16 @@ fn sync_success_and_handler_failure_advance_and_finalize() {
     let input = Invocation::default();
 
     let mut context = invocation_context(&input, ExecutionMode::Sync);
-    assert_eq!(context.phase(), LifecyclePhase::Before);
     let outcome = invoke(sync_dispatch(&mut context, &input, Some(ok_sync)))
         .0
         .unwrap();
     assert!(matches!(outcome, SyncOutcome::Returned(_)));
-    assert_eq!(context.phase(), LifecyclePhase::Finally);
 
     let mut context = invocation_context(&input, ExecutionMode::Sync);
     let error = invoke(sync_dispatch(&mut context, &input, Some(failing_sync)))
         .0
         .unwrap_err();
     assert_eq!(error.message(), "handler failed");
-    assert_eq!(context.phase(), LifecyclePhase::Finally);
 }
 
 #[test]
@@ -131,7 +129,6 @@ fn sync_missing_adapter_or_failed_binding_finalizes() {
         error.message(),
         "command `tool` requires an async execution path beyond the minimal sync executor"
     );
-    assert_eq!(context.phase(), LifecyclePhase::Finally);
 
     let flags = generated_globals(&[], bind_fails);
     let mut context = invocation_context(&input, ExecutionMode::Sync);
@@ -139,7 +136,6 @@ fn sync_missing_adapter_or_failed_binding_finalizes() {
     failed.globals = Some(&flags);
     let error = invoke(failed).0.unwrap_err();
     assert_eq!(error.message(), "bind failed");
-    assert_eq!(context.phase(), LifecyclePhase::Finally);
 }
 
 #[test]
@@ -156,7 +152,6 @@ fn async_adapter_and_sync_fallback_advance_and_finalize() {
     .0
     .unwrap();
     assert!(matches!(outcome, SyncOutcome::Returned(_)));
-    assert_eq!(context.phase(), LifecyclePhase::Finally);
 
     let mut context = invocation_context(&input, ExecutionMode::Async);
     let outcome = complete(invoke_async(async_dispatch(
@@ -168,7 +163,6 @@ fn async_adapter_and_sync_fallback_advance_and_finalize() {
     .0
     .unwrap();
     assert!(matches!(outcome, SyncOutcome::Returned(_)));
-    assert_eq!(context.phase(), LifecyclePhase::Finally);
 }
 
 #[test]
@@ -188,7 +182,6 @@ fn async_without_adapter_finalizes() {
         error.message(),
         "command requires an execution path beyond the minimal async executor"
     );
-    assert_eq!(context.phase(), LifecyclePhase::Finally);
 }
 
 mod failing_hooks {
@@ -219,7 +212,6 @@ fn before_hook_failure_finalizes_and_skips_handler() {
     sync_case.hooks = Some(&set);
     let error = invoke(sync_case).0.unwrap_err();
     assert_eq!(error.message(), "sync before hook failed");
-    assert_eq!(context.phase(), LifecyclePhase::Finally);
 
     // Async: same boundary through the awaited hook runner.
     let set = Hooks::compose(|hooks| hooks.register(failing_hooks::boom_async::HOOK)).unwrap();
@@ -228,7 +220,6 @@ fn before_hook_failure_finalizes_and_skips_handler() {
     async_case.hooks = Some(&set);
     let error = complete(invoke_async(async_case)).0.unwrap_err();
     assert_eq!(error.message(), "async before hook failed");
-    assert_eq!(context.phase(), LifecyclePhase::Finally);
 }
 
 #[test]

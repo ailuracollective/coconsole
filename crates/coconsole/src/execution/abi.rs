@@ -4,11 +4,13 @@
 use std::any::Any;
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::Arc;
 
+use super::cancellation::CancellationToken;
 use crate::core_contracts::ApplicationIdentity;
 use crate::core_contracts::command::ExecutionMode;
 use crate::core_contracts::error::CommandError;
-use crate::core_contracts::lifecycle::{CancellationToken, ExecutionContext, LifecyclePhase};
+use crate::core_contracts::lifecycle::{CancellationSource, ExecutionContext};
 use crate::output::OutputMode;
 use crate::parser::Invocation;
 use coconsole_container::{FrozenServices, ResolveError};
@@ -45,7 +47,7 @@ pub type SyncAdapter = fn(
     &Invocation,
     Option<Box<dyn Any>>,
     Option<&FrozenServices>,
-    CancellationToken,
+    Arc<dyn CancellationSource>,
     OutputMode,
 ) -> Result<Box<dyn Any>, CommandError>;
 
@@ -61,7 +63,7 @@ pub type AsyncAdapter = for<'a> fn(
     &'a Invocation,
     Option<Box<dyn Any>>,
     Option<&'a FrozenServices>,
-    CancellationToken,
+    Arc<dyn CancellationSource>,
     OutputMode,
 ) -> Pin<
     Box<dyn Future<Output = Result<Box<dyn Any>, CommandError>> + Send + 'a>,
@@ -95,28 +97,28 @@ pub(crate) fn resolve_output_mode(
 /// never create one. The context owns the application identity, the
 /// selected command path, and the mode selected for this invocation; its
 /// capability snapshot marks asynchronous execution available exactly on
-/// the asynchronous path. The starting phase is `Before`: the dispatcher
-/// runs registered before hooks first and advances to `Handler` only once
-/// every before hook has succeeded, so a failed before hook leaves the
-/// context at `Before` and no handler runs. The value is released
-/// when the invocation returns and is never shared between invocations.
+/// the asynchronous path. The dispatcher owns phase state starting at
+/// `Before` and advances it independently of this context: before
+/// hooks run first, and only once every before hook has succeeded does
+/// dispatch advance to `Handler`; a failed before hook therefore
+/// prevents the handler from running. The value is released when the
+/// invocation returns and is never shared between invocations.
 #[doc(hidden)]
 pub fn generated_invocation_context(
     name: &str,
     input: &Invocation,
     mode: ExecutionMode,
 ) -> ExecutionContext {
-    let context = ExecutionContext::new(
-        ApplicationIdentity::new(name),
-        input.path().to_vec(),
-        mode,
-        LifecyclePhase::Before,
-    );
+    let token = CancellationToken::new();
+    let source: Arc<dyn CancellationSource> = Arc::new(token.clone());
+    let context =
+        ExecutionContext::new(ApplicationIdentity::new(name), input.path().to_vec(), mode)
+            .with_cancellation_source(source);
     // When the application opted into signal bridging, the
     // installed handler cancels this invocation's token; a signal that
     // arrived before registration pre-cancels it here. No-op otherwise.
     #[cfg(feature = "signals")]
-    crate::input::signals::register(&context.cancellation_token());
+    crate::input::signals::register(&token);
     context
 }
 

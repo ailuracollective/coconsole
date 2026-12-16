@@ -346,11 +346,8 @@ impl<D> RootApplication<D> {
                 let mut context =
                     generated_invocation_context(self.name(), input, ExecutionMode::Sync);
                 let descriptor = root_descriptor(self);
-                let output_mode = resolve_output_mode(
-                    per_call_mode,
-                    input,
-                    descriptor.metadata().machine_disabled(),
-                );
+                let output_mode =
+                    resolve_output_mode(per_call_mode, input, descriptor.machine_disabled());
                 // Handler diagnostic capture: entered for the
                 // whole synchronous dispatch when machine.
                 let capture = DiagnosticCapture::for_mode(output_mode);
@@ -404,7 +401,7 @@ impl<D> RootApplication<D> {
             self.parser_for(version)
                 .and_then(|mut parser| parse(&mut parser, args)),
             per_call_mode,
-            |_input| root_descriptor(self).metadata().machine_disabled(),
+            |_input| root_descriptor(self).machine_disabled(),
             |input| async move { self.dispatch_async(&input, per_call_mode).await },
         )
     }
@@ -416,11 +413,7 @@ impl<D> RootApplication<D> {
     ) -> ExecOutcome {
         let mut context = generated_invocation_context(self.name(), input, ExecutionMode::Async);
         let descriptor = root_descriptor(self);
-        let output_mode = resolve_output_mode(
-            per_call_mode,
-            input,
-            descriptor.metadata().machine_disabled(),
-        );
+        let output_mode = resolve_output_mode(per_call_mode, input, descriptor.machine_disabled());
         // Handler diagnostic capture: entered per poll
         // segment by the wrapper future when machine.
         let capture = DiagnosticCapture::for_mode(output_mode);

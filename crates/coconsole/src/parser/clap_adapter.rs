@@ -3,7 +3,7 @@
 use clap::{Arg, ArgAction, Command};
 
 #[cfg(feature = "json")]
-use crate::core_contracts::metadata::JSON_FLAG_INPUT;
+use super::JSON_FLAG_INPUT;
 use crate::core_contracts::metadata::{FlagMode, InputKind, PublicInput, ValueKind};
 
 /// Projects flattened inputs to clap arguments for one scope node.

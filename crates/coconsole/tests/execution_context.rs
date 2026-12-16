@@ -6,9 +6,8 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::common::{
-    Availability, ExecutionMode, Invocation, LifecyclePhase, ParseOutcome, Parser, SyncOutcome,
-    execute_nested, execute_nested_async, execute_root, execute_root_async,
-    generated_invocation_context,
+    Availability, ExecutionMode, Invocation, ParseOutcome, Parser, SyncOutcome, execute_nested,
+    execute_nested_async, execute_root, execute_root_async, generated_invocation_context,
 };
 use coconsole::{Application, Commands, command};
 use coconsole_test_support::complete;
@@ -28,20 +27,19 @@ fn generated_context_carries_dispatch_metadata_and_mode_availability() {
     assert_eq!(sync.identity().name(), "tool");
     assert!(sync.command_path().is_empty());
     assert_eq!(sync.mode(), ExecutionMode::Sync);
-    assert_eq!(sync.phase(), LifecyclePhase::Before);
     assert_eq!(sync.mode().async_availability(), Availability::Unavailable);
 
-    let mut async_context = generated_invocation_context("tool", &input, ExecutionMode::Async);
+    let async_context = generated_invocation_context("tool", &input, ExecutionMode::Async);
     assert_eq!(async_context.mode(), ExecutionMode::Async);
     assert_eq!(
         async_context.mode().async_availability(),
         Availability::Available
     );
 
-    // Mutating one context leaves the other untouched.
-    assert!(async_context.set_phase(LifecyclePhase::After));
-    assert_eq!(sync.phase(), LifecyclePhase::Before);
-    assert_eq!(async_context.phase(), LifecyclePhase::After);
+    // Cancelling one context's source leaves the other untouched.
+    async_context.cancellation_source().cancel();
+    assert!(async_context.cancellation_source().is_cancelled());
+    assert!(!sync.cancellation_source().is_cancelled());
 }
 
 #[test]

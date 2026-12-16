@@ -1,14 +1,15 @@
 //! Normalized command result contracts.
 //!
-//! These types distinguish successful values, classified failures, and explicit
-//! exit outcomes without binding to terminal output, JSON rendering, or stderr
-//! framing.
+//! These types distinguish successful values from classified failures
+//! without binding to terminal output, JSON rendering, process exit
+//! statuses, or stderr framing. A custom process status is carried by
+//! the classified failure itself (`CommandErrorKind::Custom`); turning
+//! it into a process `ExitCode` is the runtime's boundary, not core's.
 //!
-//! The native return shapes (`()`, `String`, `ExitCode`) and the compatible
+//! The native return shapes (`()`, `String`) and the compatible
 //! `Result<T, E>` shape are represented as cases. Rendering, output traits,
-//! and stderr/error-object framing are outside this module.
-
-use std::process::ExitCode;
+//! native-return normalization, and stderr/error-object framing are
+//! outside this module.
 
 use crate::error::CommandError;
 use crate::lifecycle::LifecyclePhase;
@@ -17,16 +18,15 @@ use crate::lifecycle::LifecyclePhase;
 ///
 /// This contract separates:
 /// - A successful value (`()`, `String`, or another value).
-/// - An explicit exit status (`ExitCode` or a custom process status).
-/// - A classified failure (invalid usage, general failure, or custom failure).
+/// - A classified failure (invalid usage, general failure, typed
+///   confirmation/protection failures, or a validated custom code).
 ///
-/// It does not render JSON, write to streams, or decide output/error framing.
+/// It does not render JSON, write to streams, decide output/error
+/// framing, or carry a process exit status of its own.
 #[derive(Debug)]
 pub enum CommandOutcome<V = ()> {
     /// The command completed successfully with a value.
     Success(V),
-    /// The command completed with an explicit process exit status.
-    ExplicitExit(ExitCode),
     /// The command failed with a classified error.
     Failure(CommandError),
 }
@@ -36,7 +36,7 @@ impl<V> CommandOutcome<V> {
     pub fn failure(&self) -> Option<&CommandError> {
         match self {
             Self::Failure(err) => Some(err),
-            Self::Success(_) | Self::ExplicitExit(_) => None,
+            Self::Success(_) => None,
         }
     }
 }
@@ -50,12 +50,6 @@ impl From<()> for CommandOutcome<()> {
 impl From<String> for CommandOutcome<String> {
     fn from(value: String) -> Self {
         Self::Success(value)
-    }
-}
-
-impl From<ExitCode> for CommandOutcome<()> {
-    fn from(code: ExitCode) -> Self {
-        Self::ExplicitExit(code)
     }
 }
 
@@ -104,20 +98,19 @@ mod tests {
 
     use super::CommandOutcome;
     use crate::error::{CommandError, CommandErrorKind};
-    use std::process::ExitCode;
 
     #[test]
-    fn distinguishes_success_invalid_usage_general_failure_and_explicit_exit() {
+    fn distinguishes_success_invalid_usage_general_failure_and_custom_failure() {
         let success = CommandOutcome::Success(());
         let invalid_usage: CommandOutcome<()> =
             CommandOutcome::Failure(CommandError::invalid_usage("missing required argument"));
         let general_failure: CommandOutcome<()> =
             CommandOutcome::Failure(CommandError::general("backend unavailable"));
-        let explicit_exit = CommandOutcome::<()>::ExplicitExit(ExitCode::from(7));
+        let custom_failure: CommandOutcome<()> =
+            CommandOutcome::Failure(CommandError::custom(7, "policy rejected").unwrap());
 
         assert!(matches!(success, CommandOutcome::Success(())));
         assert!(success.failure().is_none());
-        assert!(!matches!(success, CommandOutcome::ExplicitExit(_)));
 
         assert!(invalid_usage.failure().is_some());
         assert_eq!(
@@ -139,9 +132,16 @@ mod tests {
             Some(1)
         );
 
-        assert!(matches!(explicit_exit, CommandOutcome::ExplicitExit(_)));
-        assert!(!matches!(explicit_exit, CommandOutcome::Success(_)));
-        assert!(explicit_exit.failure().is_none());
+        assert!(matches!(custom_failure, CommandOutcome::Failure(_)));
+        assert!(!matches!(custom_failure, CommandOutcome::Success(_)));
+        assert_eq!(
+            custom_failure.failure().map(CommandError::kind),
+            Some(CommandErrorKind::Custom(7))
+        );
+        assert_eq!(
+            custom_failure.failure().map(CommandError::exit_code),
+            Some(7)
+        );
     }
 
     #[test]
@@ -166,18 +166,20 @@ mod tests {
     }
 
     #[test]
-    fn explicit_exit_codes_are_distinct_from_failures() {
-        let explicit_zero = CommandOutcome::<()>::ExplicitExit(ExitCode::from(0));
-        let explicit_custom = CommandOutcome::<()>::ExplicitExit(ExitCode::from(23));
+    fn custom_code_is_the_only_custom_status_path() {
+        let success = CommandOutcome::<()>::Success(());
         let custom_failure =
             CommandOutcome::<()>::Failure(CommandError::custom(23, "policy rejected").unwrap());
 
-        assert!(matches!(explicit_zero, CommandOutcome::ExplicitExit(_)));
-        assert!(matches!(explicit_custom, CommandOutcome::ExplicitExit(_)));
+        assert!(success.failure().is_none());
         assert!(custom_failure.failure().is_some());
         assert_eq!(
             custom_failure.failure().map(CommandError::kind),
             Some(CommandErrorKind::Custom(23))
+        );
+        assert_eq!(
+            custom_failure.failure().map(CommandError::exit_code),
+            Some(23)
         );
     }
 }

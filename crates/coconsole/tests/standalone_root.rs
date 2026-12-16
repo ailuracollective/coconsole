@@ -1,7 +1,7 @@
 //! Parser-neutral fixture: the executable has one handler and no console.rs.
 
 mod common;
-use crate::common::{CommandError, CommandMetadata, InputKind, root_descriptor};
+use crate::common::{CommandError, CommandMetadata, InputKind, Invoker, root_descriptor};
 use coconsole::{Application, command};
 
 #[command]
@@ -32,7 +32,10 @@ fn fixture(argv: &[&str]) -> Result<String, CommandError> {
     let (left, right) = descriptor
         .__parse_positionals(argv.iter().copied())
         .map_err(|error| CommandError::invalid_usage(format!("{error}\n{usage}")))?;
-    Ok((command.invoker().handler())(left, right).to_string())
+    let Invoker::Sync(invoker) = command.invoker() else {
+        return Err(CommandError::general("expected synchronous invoker"));
+    };
+    Ok((invoker.handler())(left, right).to_string())
 }
 
 #[test]

@@ -16,7 +16,7 @@
 mod cancellation;
 mod planned;
 
-pub use cancellation::CancellationToken;
+pub use cancellation::{CancellationSource, NoopCancellationSource};
 pub use planned::{
     Authorization, Plan, PlannedDecision, PlannedOutcome, confirmation_declined,
     confirmation_required, planned_decision,
@@ -26,4 +26,4 @@ mod context;
 mod hooks;
 
 pub use context::{ExecutionContext, LifecyclePhase};
-pub use hooks::{AsyncHook, HookDeclaration, HookKind, HookMetadata, SyncHook};
+pub use hooks::{Hook, HookDeclaration, HookInvoker, HookKind, HookMetadata};

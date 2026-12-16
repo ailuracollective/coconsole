@@ -124,11 +124,8 @@ impl<'a> TreeExec<'a> {
             let Some(command) = self.commands.at_indices(input.leaf_indices()) else {
                 return missing_descriptor();
             };
-            let output_mode = resolve_output_mode(
-                self.per_call_mode,
-                input,
-                command.metadata.machine_disabled(),
-            );
+            let output_mode =
+                resolve_output_mode(self.per_call_mode, input, command.machine_disabled);
             let mut context = generated_invocation_context(self.name, input, ExecutionMode::Sync);
             // Name the leaf (and async handler) in the sync rejection
             // instead of the generic message.
@@ -194,7 +191,7 @@ impl<'a> TreeExec<'a> {
             |input| {
                 self.commands
                     .at_indices(input.leaf_indices())
-                    .is_some_and(|command| command.metadata.machine_disabled())
+                    .is_some_and(|command| command.machine_disabled)
             },
             |input| async move {
                 invoke_tree_async(
@@ -224,8 +221,7 @@ async fn invoke_tree_async(
     let Some(command) = commands.at_indices(input.leaf_indices()) else {
         return missing_descriptor();
     };
-    let output_mode =
-        resolve_output_mode(per_call_mode, input, command.metadata.machine_disabled());
+    let output_mode = resolve_output_mode(per_call_mode, input, command.machine_disabled);
     let mut context = generated_invocation_context(name, input, ExecutionMode::Async);
     // Handler diagnostic capture: entered per poll segment by
     // the wrapper future when machine.

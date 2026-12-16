@@ -4,6 +4,7 @@
 //! `multi_thread` only through the declarative opt-in before running).
 
 mod abi;
+mod cancellation;
 mod fold;
 mod nested;
 mod tree;
@@ -15,6 +16,7 @@ pub use abi::{
     AsyncAdapter, SyncAdapter, SyncOutcome, generated_invocation_context, missing_service_registry,
     resolve_service_error, validate_sync_handler,
 };
+pub use cancellation::CancellationToken;
 pub(crate) use fold::{ExecOutcome, execute_full, execute_full_async, parse, plain_result};
 #[cfg(feature = "tokio")]
 pub use nested::execute_nested_tokio;

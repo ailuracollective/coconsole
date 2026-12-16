@@ -23,6 +23,7 @@ fn rejects_bad_root_metadata_before_binding() {
         },
         None,
         None,
+        false,
     );
     assert!(matches!(
         Application::new("sum").root(descriptor),
@@ -49,6 +50,7 @@ fn tokio_multithread_opt_in_records_multi_thread_flavor() {
             },
             None,
             None,
+            false,
         )
     }
 

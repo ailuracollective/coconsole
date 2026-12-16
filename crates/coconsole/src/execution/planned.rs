@@ -1,14 +1,25 @@
 //! Runtime-owned planned-command pipeline: prepare, authorize, then
 //! simulate or apply through the core gate.
 
-use crate::core_contracts::error::CommandError;
+use crate::core_contracts::error::{CommandError, CommandErrorKind};
 use crate::core_contracts::lifecycle::{
     Authorization, Plan, PlannedDecision, PlannedOutcome, confirmation_declined, planned_decision,
 };
+use crate::machine_error::{CONFIRMATION_DECLINED_TEXT, CONFIRMATION_REQUIRED_TEXT};
 
 /// Confirmation callback for [`run_planned`]: asked with the prepared
 /// plan, returns whether application may proceed.
 pub type Confirmer<'a, P> = dyn FnMut(&P) -> Result<bool, CommandError> + 'a;
+
+/// Supplies the facade-owned wording for typed gate failures that
+/// carry no text of their own; every other failure passes verbatim.
+fn with_facade_wording(error: CommandError) -> CommandError {
+    match error.kind() {
+        CommandErrorKind::ConfirmationRequired => error.with_message(CONFIRMATION_REQUIRED_TEXT),
+        CommandErrorKind::ConfirmationDeclined => error.with_message(CONFIRMATION_DECLINED_TEXT),
+        _ => error,
+    }
+}
 
 /// Runs one planned command through the runtime-owned pipeline: prepares an immutable plan,
 /// authorizes it, then simulates or applies.
@@ -42,16 +53,15 @@ where
 {
     // Runtime-owned planned pipeline.
     let plan = prepare()?;
-    match planned_decision(&plan, authorization)? {
+    match planned_decision(&plan, authorization).map_err(with_facade_wording)? {
         PlannedDecision::Simulate => Ok(PlannedOutcome::Simulated(simulate(&plan)?)),
         PlannedDecision::ConfirmationRequired => {
             let Some(confirmer) = confirm else {
-                return Err(CommandError::general(
-                    "confirmation required but no confirmer is available",
-                ));
+                return Err(CommandError::confirmation_required()
+                    .with_message("confirmation required but no confirmer is available"));
             };
             if !confirmer(&plan)? {
-                return Err(confirmation_declined());
+                return Err(confirmation_declined().with_message(CONFIRMATION_DECLINED_TEXT));
             }
             Ok(PlannedOutcome::Applied(apply(plan, authorization)?))
         }

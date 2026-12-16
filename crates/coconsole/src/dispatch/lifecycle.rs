@@ -3,7 +3,7 @@
 
 use crate::core_contracts::{
     error::CommandError,
-    lifecycle::{CancellationToken, ExecutionContext, LifecyclePhase},
+    lifecycle::{CancellationSource, LifecyclePhase},
     outcome::SecondaryFailure,
 };
 use crate::output::OutputMode;
@@ -25,32 +25,44 @@ pub(super) fn machine_feature_rejection(mode: OutputMode) -> Option<CommandError
     }
 }
 
-/// Advances the invocation context to `target`, as a typed failure.
+/// Advances the dispatcher-owned phase state to `target`, as a typed
+/// failure.
 ///
-/// `set_phase` returns `false` and leaves the phase unchanged when the
-/// advance would move backwards, so reading the phase after a failure
-/// still names the phase dispatch was stuck at. Callers decide the
-/// failure's precedence by where the advance sits: before the handler
-/// outcome exists it is primary, and once that outcome exists it is
-/// secondary and never replaces it.
+/// A backwards move leaves the phase unchanged and fails, so the
+/// phase after a failure still names the phase dispatch was stuck
+/// at. Callers decide the failure's precedence by where the advance
+/// sits: before the handler outcome exists it is primary, and once
+/// that outcome exists it is secondary and never replaces it.
 pub(super) fn advance_phase(
-    context: &mut ExecutionContext,
+    current: &mut LifecyclePhase,
     target: LifecyclePhase,
 ) -> Result<(), CommandError> {
     // Secondary-failure precedence (see module doc).
-    if context.set_phase(target) {
+    if phase_rank(target) >= phase_rank(*current) {
+        *current = target;
         Ok(())
     } else {
         Err(CommandError::general(format!(
-            "failed to advance dispatch phase from {:?} to {target:?}",
-            context.phase()
+            "failed to advance dispatch phase from {current:?} to {target:?}"
         )))
+    }
+}
+
+/// Ordering rank of a dispatch phase; later phases rank higher.
+fn phase_rank(phase: LifecyclePhase) -> u8 {
+    match phase {
+        LifecyclePhase::Before => 0,
+        LifecyclePhase::Handler => 1,
+        LifecyclePhase::After => 2,
+        LifecyclePhase::Finally => 3,
     }
 }
 
 /// Cooperative-cancellation gate: a cancelled invocation is the primary
 /// failure and no further participating work runs.
-pub(super) fn check_not_cancelled(cancellation: &CancellationToken) -> Result<(), CommandError> {
+pub(super) fn check_not_cancelled(
+    cancellation: &dyn CancellationSource,
+) -> Result<(), CommandError> {
     if cancellation.is_cancelled() {
         Err(CommandError::general("invocation cancelled"))
     } else {
@@ -61,11 +73,48 @@ pub(super) fn check_not_cancelled(cancellation: &CancellationToken) -> Result<()
 /// Advances the phase for a secondary boundary: a failed advance replaces
 /// nothing and is recorded first in execution order.
 pub(super) fn advance_secondary(
-    context: &mut ExecutionContext,
-    phase: LifecyclePhase,
+    current: &mut LifecyclePhase,
+    target: LifecyclePhase,
     failures: &mut Vec<SecondaryFailure>,
 ) {
-    if let Err(error) = advance_phase(context, phase) {
-        failures.push(SecondaryFailure::new(phase, error));
+    if let Err(error) = advance_phase(current, target) {
+        failures.push(SecondaryFailure::new(target, error));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn advance_phase_rejects_backwards_moves_and_keeps_the_phase() {
+        let mut phase = LifecyclePhase::After;
+        let error = advance_phase(&mut phase, LifecyclePhase::Handler).unwrap_err();
+        assert_eq!(
+            error.message(),
+            "failed to advance dispatch phase from After to Handler"
+        );
+        assert_eq!(phase, LifecyclePhase::After);
+
+        assert!(advance_phase(&mut phase, LifecyclePhase::Finally).is_ok());
+        assert_eq!(phase, LifecyclePhase::Finally);
+        // Repeating the current phase succeeds.
+        assert!(advance_phase(&mut phase, LifecyclePhase::Finally).is_ok());
+    }
+
+    #[test]
+    fn advance_secondary_records_failed_advances_first() {
+        let mut phase = LifecyclePhase::Finally;
+        let mut failures = Vec::new();
+        advance_secondary(&mut phase, LifecyclePhase::After, &mut failures);
+        assert_eq!(phase, LifecyclePhase::Finally);
+        assert_eq!(failures.len(), 1);
+        assert_eq!(failures[0].phase(), LifecyclePhase::After);
+        assert!(
+            failures[0]
+                .error()
+                .message()
+                .contains("failed to advance dispatch phase")
+        );
     }
 }

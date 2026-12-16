@@ -13,7 +13,8 @@ use crate::core_contracts::error::CommandError;
 use crate::core_contracts::lifecycle::LifecyclePhase;
 use crate::core_contracts::outcome::CommandOutcome;
 use crate::output::{
-    PipelineRendering, render_text, render_text_with_secondary, render_with_secondary_and_rendering,
+    PipelineRendering, RenderOutcome, render_text, render_text_with_secondary,
+    render_with_secondary_and_rendering,
 };
 
 use super::secondary;
@@ -158,8 +159,8 @@ fn machine_document_stderr_partial_write_keeps_status_without_retry() {
 }
 
 #[test]
-fn machine_explicit_exit_with_secondary_never_touches_stdout() {
-    // No stdout payload exists for ExplicitExit: even a broken
+fn machine_status_outcome_with_secondary_never_touches_stdout() {
+    // No stdout payload exists for a status outcome: even a broken
     // stdout sink is never written, and the first secondary fixes
     // the status through the document.
     let secondaries = [secondary(
@@ -169,7 +170,7 @@ fn machine_explicit_exit_with_secondary_never_touches_stdout() {
     let mut stdout = ScriptedWriter::new(vec![ScriptStep::Err(io::ErrorKind::BrokenPipe)], vec![]);
     let mut stderr: Vec<u8> = Vec::new();
     let status = render_with_secondary_and_rendering(
-        CommandOutcome::ExplicitExit(ExitCode::from(7)),
+        RenderOutcome::Status(ExitCode::from(7)),
         &secondaries,
         &[],
         PipelineRendering::Machine,

@@ -200,7 +200,9 @@ fn adapter_impl(
         .enumerate()
         .map(|(index, parameter)| match parameter.source {
             signature::Source::Globals => quote!(#globals_value),
-            signature::Source::Cancellation => quote!(#cancellation.clone()),
+            signature::Source::Cancellation => {
+                quote!(#facade::__internal::CancellationToken::from_source(#cancellation.clone()))
+            }
             signature::Source::Injected => {
                 let local = injected_locals[index]
                     .as_ref()
@@ -251,7 +253,7 @@ fn adapter_impl(
                 #input: &'a #facade::__internal::Invocation,
                 #globals: ::core::option::Option<::std::boxed::Box<dyn ::std::any::Any>>,
                 #services: ::core::option::Option<&'a #facade::__internal::FrozenServices>,
-                #cancellation: #facade::__internal::CancellationToken,
+                #cancellation: ::std::sync::Arc<dyn #facade::__internal::CancellationSource>,
                 #output_mode: #facade::__internal::OutputMode,
             ) -> ::core::pin::Pin<::std::boxed::Box<dyn ::core::future::Future<Output = ::core::result::Result<::std::boxed::Box<dyn ::core::any::Any>, #facade::__internal::CommandError>> + ::core::marker::Send + 'a>> {
                 let mut #globals_opt = #globals;
@@ -276,7 +278,7 @@ fn adapter_impl(
             #input: &#facade::__internal::Invocation,
             #globals: ::core::option::Option<::std::boxed::Box<dyn ::std::any::Any>>,
             #services: ::core::option::Option<&#facade::__internal::FrozenServices>,
-            #cancellation: #facade::__internal::CancellationToken,
+            #cancellation: ::std::sync::Arc<dyn #facade::__internal::CancellationSource>,
             #output_mode: #facade::__internal::OutputMode,
         ) -> ::core::result::Result<
             ::std::boxed::Box<dyn ::std::any::Any>,

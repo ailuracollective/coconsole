@@ -38,7 +38,9 @@ pub(super) fn adapter(
     ) in params.iter().enumerate()
     {
         if *is_cancellation {
-            locals.push(quote!(#cancellation.clone()));
+            locals.push(
+                quote!(#facade::__internal::CancellationToken::from_source(#cancellation.clone())),
+            );
             continue;
         }
         let local = inputs::fresh_local(&format!("injected_{index}"));
@@ -81,7 +83,7 @@ pub(super) fn adapter(
             #[doc(hidden)]
             pub fn __invoke_async<'a>(
                 #services: ::core::option::Option<&'a #facade::__internal::FrozenServices>,
-                #cancellation: #facade::__internal::CancellationToken,
+                #cancellation: ::std::sync::Arc<dyn #facade::__internal::CancellationSource>,
             ) -> ::core::pin::Pin<::std::boxed::Box<dyn ::core::future::Future<
                 Output = #result,
             > + ::core::marker::Send + 'a>> {
@@ -100,7 +102,7 @@ pub(super) fn adapter(
         #[doc(hidden)]
         pub fn __invoke_sync(
             #services: ::core::option::Option<&#facade::__internal::FrozenServices>,
-            #cancellation: #facade::__internal::CancellationToken,
+            #cancellation: ::std::sync::Arc<dyn #facade::__internal::CancellationSource>,
         ) -> #result {
             #(#assertions)*
             #sync_precheck

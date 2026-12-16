@@ -6,6 +6,7 @@ use std::process::ExitCode;
 use crate::commands::command_output::CommandOutput;
 use crate::core_contracts::error::CommandError;
 use crate::core_contracts::outcome::CommandOutcome;
+use crate::output::render::RenderOutcome;
 
 /// A typed handler value preserved to the output layer.
 ///
@@ -76,17 +77,17 @@ impl PreservedNative {
     /// `\n` added only when missing; silent values write nothing; a
     /// status writes nothing and becomes the binary exit status.
     #[doc(hidden)]
-    pub fn into_outcome(self) -> CommandOutcome<String> {
+    pub fn into_outcome(self) -> RenderOutcome {
         match self {
-            Self::Silent => CommandOutcome::Success(String::new()),
-            Self::Text(text) => CommandOutcome::Success(terminate_once(text)),
-            Self::Status(code) => CommandOutcome::ExplicitExit(binary_exit_code(code)),
-            Self::Failure(error) => {
-                CommandOutcome::Failure(crate::input::secret::replace_secret_failure(error))
-            }
+            Self::Silent => RenderOutcome::Core(CommandOutcome::Success(String::new())),
+            Self::Text(text) => RenderOutcome::Core(CommandOutcome::Success(terminate_once(text))),
+            Self::Status(code) => RenderOutcome::Status(binary_exit_code(code)),
+            Self::Failure(error) => RenderOutcome::Core(CommandOutcome::Failure(
+                crate::input::secret::replace_secret_failure(error),
+            )),
             Self::Custom { text, .. } => match text {
-                Some(text) => CommandOutcome::Success(terminate_once(text)),
-                None => CommandOutcome::Success(String::new()),
+                Some(text) => RenderOutcome::Core(CommandOutcome::Success(terminate_once(text))),
+                None => RenderOutcome::Core(CommandOutcome::Success(String::new())),
             },
         }
     }
@@ -102,18 +103,20 @@ impl PreservedNative {
     /// handler runs) fails as a general failure instead of leaking
     /// text into a machine stream.
     #[doc(hidden)]
-    pub fn into_machine_outcome(self) -> CommandOutcome<String> {
+    pub fn into_machine_outcome(self) -> RenderOutcome {
         match self {
-            Self::Silent => CommandOutcome::Success(String::new()),
-            Self::Text(text) => CommandOutcome::Success(terminate_once(text)),
-            Self::Status(code) => CommandOutcome::ExplicitExit(binary_exit_code(code)),
-            Self::Failure(error) => {
-                CommandOutcome::Failure(crate::input::secret::replace_secret_failure(error))
-            }
+            Self::Silent => RenderOutcome::Core(CommandOutcome::Success(String::new())),
+            Self::Text(text) => RenderOutcome::Core(CommandOutcome::Success(terminate_once(text))),
+            Self::Status(code) => RenderOutcome::Status(binary_exit_code(code)),
+            Self::Failure(error) => RenderOutcome::Core(CommandOutcome::Failure(
+                crate::input::secret::replace_secret_failure(error),
+            )),
             Self::Custom { text, json } => match json {
-                Some(json) => CommandOutcome::Success(terminate_once(json)),
-                None if text.is_none() => CommandOutcome::Success(String::new()),
-                None => CommandOutcome::Failure(text_only_output_rejection()),
+                Some(json) => RenderOutcome::Core(CommandOutcome::Success(terminate_once(json))),
+                None if text.is_none() => {
+                    RenderOutcome::Core(CommandOutcome::Success(String::new()))
+                }
+                None => RenderOutcome::Core(CommandOutcome::Failure(text_only_output_rejection())),
             },
         }
     }

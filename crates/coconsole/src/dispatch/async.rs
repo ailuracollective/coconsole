@@ -28,7 +28,9 @@ pub(crate) async fn invoke_async(dispatch: AsyncDispatch<'_>) -> DispatchOutcome
         async_adapter,
         output_mode,
     } = dispatch;
-    let cancellation = context.cancellation_token();
+    let cancellation = context.cancellation_source();
+    // Dispatcher-owned phase state: the context carries no phase.
+    let mut phase = LifecyclePhase::Before;
     // Same structure as the synchronous path: the primary outcome covers
     // every exit from dispatch entry, after hooks run only where a handler
     // outcome exists inside this computation (capturing their failures in
@@ -67,7 +69,7 @@ pub(crate) async fn invoke_async(dispatch: AsyncDispatch<'_>) -> DispatchOutcome
         };
         // Same cooperative cancellation boundary as the synchronous path:
         // an already-cancelled invocation runs no before hooks or handler.
-        if let Err(error) = check_not_cancelled(&cancellation) {
+        if let Err(error) = check_not_cancelled(&*cancellation) {
             return (Err(error), Vec::new());
         }
         // Same before-hook boundary as the synchronous path: registration
@@ -77,14 +79,14 @@ pub(crate) async fn invoke_async(dispatch: AsyncDispatch<'_>) -> DispatchOutcome
         }
         // A before hook may have requested cancellation while succeeding;
         // the handler is then skipped exactly like at dispatch entry.
-        if let Err(error) = check_not_cancelled(&cancellation) {
+        if let Err(error) = check_not_cancelled(&*cancellation) {
             return (Err(error), Vec::new());
         }
         // No handler outcome exists yet, so a failed advance stops
         // dispatch as the primary failure, exactly like a before-hook
         // failure above: the handler and the after hooks never run, and
         // the finally hooks below still close the invocation.
-        if let Err(error) = advance_phase(context, LifecyclePhase::Handler) {
+        if let Err(error) = advance_phase(&mut phase, LifecyclePhase::Handler) {
             return (Err(error), Vec::new());
         }
         let returned = match handler {
@@ -103,7 +105,7 @@ pub(crate) async fn invoke_async(dispatch: AsyncDispatch<'_>) -> DispatchOutcome
         // in execution order — and the handler outcome is preserved
         // verbatim.
         let mut after_failures = Vec::new();
-        advance_secondary(context, LifecyclePhase::After, &mut after_failures);
+        advance_secondary(&mut phase, LifecyclePhase::After, &mut after_failures);
         after_failures.extend(
             run_secondary_hooks_async(
                 hooks,
@@ -119,7 +121,7 @@ pub(crate) async fn invoke_async(dispatch: AsyncDispatch<'_>) -> DispatchOutcome
     .await;
     // A failed advance to `Finally` is recorded before the finally
     // hooks it precedes, and the finally hooks still run.
-    advance_secondary(context, LifecyclePhase::Finally, &mut secondary);
+    advance_secondary(&mut phase, LifecyclePhase::Finally, &mut secondary);
     secondary.extend(
         run_secondary_hooks_async(
             hooks,

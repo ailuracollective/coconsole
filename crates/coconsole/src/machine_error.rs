@@ -29,16 +29,25 @@ use crate::output::{phase_label, strip_ansi};
 
 /// Failure category spelled from the existing core values.
 ///
-/// No new taxonomy is introduced: the three spellings map one-to-one
-/// from core [`CommandErrorKind`] (`invalid_usage`, `general_failure`,
-/// `custom`). A custom code travels in the entry's `exit_code` field,
-/// exactly as core carries it.
+/// The spellings map one-to-one from core [`CommandErrorKind`]
+/// (`invalid_usage`, `general_failure`, `confirmation_required`,
+/// `confirmation_declined`, `protection_blocked`, `custom`). A custom
+/// code travels in the entry's `exit_code` field, exactly as core
+/// carries it.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum MachineErrorKind {
     /// Core invalid usage (exit code 2).
     InvalidUsage,
     /// Core general failure (exit code 1).
     GeneralFailure,
+    /// Core confirmation required (exit code 64); the facade owns the
+    /// rendered wording.
+    ConfirmationRequired,
+    /// Core confirmation declined (exit code 130); the facade owns the
+    /// rendered wording.
+    ConfirmationDeclined,
+    /// Core protection blocked (exit code 77).
+    ProtectionBlocked,
     /// Core custom exit code; the code itself is the entry's
     /// `exit_code`, not part of the kind spelling.
     Custom,
@@ -50,6 +59,9 @@ impl MachineErrorKind {
         match self {
             Self::InvalidUsage => "invalid_usage",
             Self::GeneralFailure => "general_failure",
+            Self::ConfirmationRequired => "confirmation_required",
+            Self::ConfirmationDeclined => "confirmation_declined",
+            Self::ProtectionBlocked => "protection_blocked",
             Self::Custom => "custom",
         }
     }
@@ -58,8 +70,36 @@ impl MachineErrorKind {
         match kind {
             CommandErrorKind::InvalidUsage => Self::InvalidUsage,
             CommandErrorKind::GeneralFailure => Self::GeneralFailure,
+            CommandErrorKind::ConfirmationRequired => Self::ConfirmationRequired,
+            CommandErrorKind::ConfirmationDeclined => Self::ConfirmationDeclined,
+            CommandErrorKind::ProtectionBlocked => Self::ProtectionBlocked,
             CommandErrorKind::Custom(_) => Self::Custom,
         }
+    }
+}
+
+/// Facade-owned wording for a typed confirmation-required failure
+/// carrying no text of its own.
+pub(crate) const CONFIRMATION_REQUIRED_TEXT: &str =
+    "confirmation required: re-run with --yes in non-interactive mode";
+
+/// Facade-owned wording for a typed confirmation-declined failure
+/// carrying no text of its own.
+pub(crate) const CONFIRMATION_DECLINED_TEXT: &str = "operation cancelled: confirmation declined";
+
+/// The message to present for one core failure.
+///
+/// Typed confirmation kinds carry no text in core, so the facade
+/// supplies its canonical wording when the carried message is empty;
+/// every other failure presents its own message verbatim.
+pub(crate) fn rendered_message(error: &CommandError) -> String {
+    if !error.message().is_empty() {
+        return error.message().to_string();
+    }
+    match error.kind() {
+        CommandErrorKind::ConfirmationRequired => CONFIRMATION_REQUIRED_TEXT.to_string(),
+        CommandErrorKind::ConfirmationDeclined => CONFIRMATION_DECLINED_TEXT.to_string(),
+        _ => String::new(),
     }
 }
 
@@ -76,7 +116,7 @@ impl MachineError {
     fn from_command_error(error: &CommandError) -> Self {
         Self {
             kind: MachineErrorKind::from_core(error.kind()),
-            message: error.message().to_string(),
+            message: rendered_message(error),
             exit_code: error.exit_code(),
             // The decision carries `source` when the error has one: the
             // immediate source's display text, omitted entirely when
@@ -123,7 +163,7 @@ impl MachineSecondaryFailure {
         Self {
             phase: failure.phase(),
             kind: MachineErrorKind::from_core(error.kind()),
-            message: error.message().to_string(),
+            message: rendered_message(error),
             exit_code: error.exit_code(),
         }
     }
@@ -306,8 +346,11 @@ impl MachineErrorDocument {
 /// owned entries first. When `sanitize` is set, secondary messages
 /// are stripped of ANSI styling through a borrowed
 /// [`Cow`] — no rebuilt failure list, and no copy at all when a
-/// message carries no styling. The primary message arrives already
-/// sanitized by normalization, so it is rendered as-is.
+/// message carries no styling. Message wording comes from
+/// [`rendered_message`] for primary and secondary failures alike, so
+/// typed kinds that carry no text in core render the facade wording
+/// here too; the primary message arrives already sanitized by
+/// normalization, so no ANSI stripping applies to it.
 pub(crate) fn render_error_document_borrowed(
     primary: Option<&CommandError>,
     secondary: &[SecondaryFailure],
@@ -333,10 +376,11 @@ pub(crate) fn render_error_document_borrowed(
         out.push_str(",\"kind\":");
         push_json_string(&mut out, MachineErrorKind::from_core(error.kind()).as_str());
         out.push_str(",\"message\":");
+        let rendered = rendered_message(error);
         let message: Cow<'_, str> = if sanitize {
-            strip_ansi(error.message())
+            strip_ansi(&rendered)
         } else {
-            Cow::Borrowed(error.message())
+            Cow::Borrowed(&rendered)
         };
         push_json_string(&mut out, &message);
         out.push_str(",\"exit_code\":");
@@ -362,7 +406,7 @@ fn push_borrowed_error(out: &mut String, error: &CommandError) {
     out.push_str("{\"kind\":");
     push_json_string(out, MachineErrorKind::from_core(error.kind()).as_str());
     out.push_str(",\"message\":");
-    push_json_string(out, error.message());
+    push_json_string(out, &rendered_message(error));
     out.push_str(",\"exit_code\":");
     out.push_str(&error.exit_code().to_string());
     if let Some(source) = error.source() {
@@ -417,4 +461,40 @@ fn push_json_string(out: &mut String, text: &str) {
         }
     }
     out.push('"');
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn borrowed_machine_document_uses_facade_wording_for_typed_kinds() {
+        let required = CommandError::confirmation_required();
+        let declined = CommandError::confirmation_declined();
+        let blocked = CommandError::protection_blocked("target is protected");
+
+        let rendered = render_error_document_borrowed(Some(&required), &[], &[], false);
+        assert!(rendered.contains(CONFIRMATION_REQUIRED_TEXT), "{rendered}");
+        assert!(
+            rendered.contains("\"kind\":\"confirmation_required\""),
+            "{rendered}"
+        );
+        assert!(rendered.contains("\"exit_code\":64"), "{rendered}");
+
+        let rendered = render_error_document_borrowed(Some(&declined), &[], &[], false);
+        assert!(rendered.contains(CONFIRMATION_DECLINED_TEXT), "{rendered}");
+        assert!(
+            rendered.contains("\"kind\":\"confirmation_declined\""),
+            "{rendered}"
+        );
+        assert!(rendered.contains("\"exit_code\":130"), "{rendered}");
+
+        let rendered = render_error_document_borrowed(Some(&blocked), &[], &[], false);
+        assert!(
+            rendered.contains("\"kind\":\"protection_blocked\""),
+            "{rendered}"
+        );
+        assert!(rendered.contains("\"exit_code\":77"), "{rendered}");
+        assert!(rendered.contains("target is protected"), "{rendered}");
+    }
 }

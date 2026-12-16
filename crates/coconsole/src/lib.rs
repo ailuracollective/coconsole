@@ -43,10 +43,11 @@ pub use coconsole_macros::singleton;
 pub use commands::{CommandSet, Commands, RegistrationError};
 pub use hooks::{HookEntry, HookRegistrationError, HookSet, Hooks};
 
+pub use crate::execution::CancellationToken;
 pub use coconsole_core::capability::{Availability, Capability, CapabilityBoundary};
 pub use coconsole_core::error::{CommandError, InvalidCustomCode};
 pub use coconsole_core::lifecycle::{
-    Authorization, CancellationToken, ExecutionContext, HookKind, LifecyclePhase, Plan,
+    Authorization, CancellationSource, ExecutionContext, HookKind, LifecyclePhase, Plan,
     PlannedDecision, PlannedOutcome, planned_decision,
 };
 pub use coconsole_core::outcome::SecondaryFailure;
@@ -151,7 +152,7 @@ pub mod __internal {
     };
     pub use crate::parser::{Invocation, ParseOutcome, Parser};
     pub use coconsole_core::command::{
-        AsyncCommand, AsyncInvoker, CommandDeclaration, ExecutionMode, SyncCommand, SyncInvoker,
+        AsyncInvoker, Command, CommandDeclaration, ExecutionMode, Invoker, SyncInvoker,
     };
     pub use coconsole_core::error::{CommandError, InvalidCustomCode};
     pub use coconsole_core::metadata::{
@@ -162,12 +163,14 @@ pub mod __internal {
 
     #[cfg(feature = "json")]
     pub use crate::commands::command_output::serialize_json;
+    pub use crate::execution::CancellationToken;
     pub use crate::output::{
-        MachineCapable, NativeReturn, NativeValue, OutputMode, PreservedNative, invoke_native,
-        invoke_native_async, invoke_native_async_erased, invoke_native_async_with_mode,
-        invoke_native_erased, invoke_native_with_mode, normalize_command_output,
-        normalize_command_output_preserved, normalize_command_output_preserved_for,
-        normalize_native_return, preserve_erased_native_return, render_text,
+        MachineCapable, NativeReturn, NativeValue, OutputMode, PreservedNative, RenderOutcome,
+        invoke_native, invoke_native_async, invoke_native_async_erased,
+        invoke_native_async_with_mode, invoke_native_erased, invoke_native_with_mode,
+        normalize_command_output, normalize_command_output_preserved,
+        normalize_command_output_preserved_for, normalize_native_return,
+        preserve_erased_native_return, render_text,
     };
     pub use coconsole_container::{
         CaptureConstructorFailure, ConstructorFailureValue, ConstructorMode, DependencyKind,
@@ -180,8 +183,8 @@ pub mod __internal {
     };
     pub use coconsole_core::capability::{Availability, Capability, CapabilityBoundary};
     pub use coconsole_core::lifecycle::{
-        AsyncHook, CancellationToken, ExecutionContext, HookDeclaration, HookKind, HookMetadata,
-        LifecyclePhase, SyncHook,
+        CancellationSource, ExecutionContext, Hook, HookDeclaration, HookInvoker, HookKind,
+        HookMetadata, LifecyclePhase,
     };
     pub use coconsole_core::outcome::{CommandOutcome, SecondaryFailure};
 

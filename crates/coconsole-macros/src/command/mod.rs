@@ -101,7 +101,7 @@ pub(crate) fn expand(args: TokenStream, mut function: ItemFn) -> Result<TokenStr
             CommandIdentity::new(CommandName::new(#declared), CommandName::new(#effective), &[]),
             SchemaVersion::new(1),
             INPUTS,
-        ).with_machine_disabled(#machine_disabled)
+        )
         .resolve_names(#annotation, ::core::option::Option::None, ::core::option::Option::Some(ALIASES))
     });
 
@@ -143,6 +143,7 @@ pub(crate) fn expand(args: TokenStream, mut function: ItemFn) -> Result<TokenStr
                 |declaration| *declaration.__typed().declaration().meta(),
                 #install_adapter,
                 #install_async_adapter,
+                #machine_disabled,
             );
     };
     let body = quote! {

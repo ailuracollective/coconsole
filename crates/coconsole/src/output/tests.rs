@@ -77,7 +77,7 @@ fn normalize_strips_display_styles_unless_the_stream_is_styled() {
         PipelineRendering::Text,
         styled,
     );
-    let CommandOutcome::Success(text) = shown else {
+    let RenderOutcome::Core(CommandOutcome::Success(text)) = shown else {
         panic!("expected success outcome");
     };
     assert_eq!(text, "\u{1b}[1mhi\u{1b}[0m");
@@ -87,7 +87,7 @@ fn normalize_strips_display_styles_unless_the_stream_is_styled() {
         PipelineRendering::Text,
         StyledStreams::default(),
     );
-    let CommandOutcome::Success(text) = plain else {
+    let RenderOutcome::Core(CommandOutcome::Success(text)) = plain else {
         panic!("expected success outcome");
     };
     assert_eq!(text, "hi");
@@ -99,7 +99,7 @@ fn normalize_strips_display_styles_unless_the_stream_is_styled() {
         PipelineRendering::Text,
         StyledStreams::default(),
     );
-    let CommandOutcome::Success(text) = returned else {
+    let RenderOutcome::Core(CommandOutcome::Success(text)) = returned else {
         panic!("expected success outcome");
     };
     assert!(text.contains("\u{1b}[31mkeep"), "handler payload: {text:?}");
@@ -116,7 +116,7 @@ fn normalize_strips_error_styles_unless_stderr_is_styled() {
         PipelineRendering::Text,
         StyledStreams::default(),
     );
-    let CommandOutcome::Failure(failure) = plain else {
+    let RenderOutcome::Core(CommandOutcome::Failure(failure)) = plain else {
         panic!("expected failure");
     };
     assert_eq!(failure.message(), "boom");
@@ -129,7 +129,7 @@ fn normalize_strips_error_styles_unless_stderr_is_styled() {
             stderr: true,
         },
     );
-    let CommandOutcome::Failure(failure) = styled else {
+    let RenderOutcome::Core(CommandOutcome::Failure(failure)) = styled else {
         panic!("expected failure");
     };
     assert_eq!(failure.message(), "\u{1b}[31mboom\u{1b}[0m");
@@ -170,7 +170,7 @@ fn secondary(phase: LifecyclePhase, error: CommandError) -> SecondaryFailure {
 
 /// Renders one outcome with secondaries into fresh stdout/stderr strings.
 fn render(
-    outcome: CommandOutcome<String>,
+    outcome: impl Into<RenderOutcome>,
     secondaries: &[SecondaryFailure],
 ) -> (ExitCode, String, String) {
     let (mut out, mut err) = (Vec::new(), Vec::new());
@@ -238,10 +238,7 @@ fn explicit_exit_with_secondary_uses_first_secondary_code() {
         LifecyclePhase::Finally,
         CommandError::general("finally boom"),
     )];
-    let (code, _stdout, stderr) = render(
-        CommandOutcome::ExplicitExit(ExitCode::from(7)),
-        &secondaries,
-    );
+    let (code, _stdout, stderr) = render(RenderOutcome::Status(ExitCode::from(7)), &secondaries);
     assert_eq!(code, ExitCode::FAILURE);
     assert_eq!(stderr, "finally hook failure: finally boom\n");
 }
@@ -409,7 +406,7 @@ fn styled_empty_messages_emit_no_escape_codes() {
 
 #[test]
 fn no_secondary_keeps_the_existing_rendering() {
-    let (code, _stdout, stderr) = render(CommandOutcome::ExplicitExit(ExitCode::from(7)), &[]);
+    let (code, _stdout, stderr) = render(RenderOutcome::Status(ExitCode::from(7)), &[]);
     // An explicit native ExitCode(7) reduces to FAILURE at the status
     // mapping; it is not a classified custom failure.
     assert_eq!(code, ExitCode::FAILURE);
@@ -473,7 +470,7 @@ fn machine_pipeline_truth_table_through_the_one_path() {
         json: Some("{\"count\":3}".to_string()),
     };
     match custom.into_machine_outcome() {
-        CommandOutcome::Success(text) => assert_eq!(text, "{\"count\":3}\n"),
+        RenderOutcome::Core(CommandOutcome::Success(text)) => assert_eq!(text, "{\"count\":3}\n"),
         other => panic!("expected JSON success, got {other:?}"),
     }
     let slipped = PreservedNative::Custom {
@@ -481,7 +478,7 @@ fn machine_pipeline_truth_table_through_the_one_path() {
         json: None,
     };
     match slipped.into_machine_outcome() {
-        CommandOutcome::Failure(error) => {
+        RenderOutcome::Core(CommandOutcome::Failure(error)) => {
             assert!(error.message().contains("no JSON capability"));
             assert_eq!(error.exit_code(), 1);
         }
@@ -612,7 +609,9 @@ fn text_mode_preservation_skips_json_rendering() {
         0,
         "text mode must not render the JSON payload"
     );
-    assert!(matches!(outcome, CommandOutcome::Success(text) if text == "words\n"));
+    assert!(
+        matches!(outcome, RenderOutcome::Core(CommandOutcome::Success(text)) if text == "words\n")
+    );
 
     let boxed =
         invoke_native_with_mode(OutputMode::Machine, || Ok::<Counted, CommandError>(Counted))
@@ -623,7 +622,9 @@ fn text_mode_preservation_skips_json_rendering() {
         1,
         "machine mode renders the JSON payload once"
     );
-    assert!(matches!(outcome, CommandOutcome::Success(text) if text == "{}\n"));
+    assert!(
+        matches!(outcome, RenderOutcome::Core(CommandOutcome::Success(text)) if text == "{}\n")
+    );
 }
 
 #[test]

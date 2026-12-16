@@ -77,12 +77,12 @@ fn main() {
     let (target, group) = grouped::COMMAND
         .__parse_inputs(["dist", "src"], value)
         .unwrap();
-    let actual = (grouped_descriptor.invoker().handler())(target, group, Service(3));
+    let actual = (grouped_descriptor.invoker().sync_invoker().unwrap().handler())(target, group, Service(3));
     let (target, origin) = direct::COMMAND
         .__parse_positionals(["dist", "src"])
         .unwrap();
     let (jobs,) = direct::COMMAND.__parse_flags(value).unwrap();
-    let expected = (direct_descriptor.invoker().handler())(target, origin, jobs, Service(3));
+    let expected = (direct_descriptor.invoker().sync_invoker().unwrap().handler())(target, origin, jobs, Service(3));
     assert_eq!(actual, expected);
     assert_eq!(actual, "dist:src:8:3");
     // A missing group positional keeps the same usage code and field name as a direct input.

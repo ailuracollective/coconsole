@@ -29,7 +29,9 @@ pub(crate) fn invoke(dispatch: SyncDispatch<'_>) -> DispatchOutcome {
     // close all of them. After hooks run only where a handler outcome
     // exists, inside this computation, and their failures are captured
     // here in execution order.
-    let cancellation = context.cancellation_token();
+    let cancellation = context.cancellation_source();
+    // Dispatcher-owned phase state: the context carries no phase.
+    let mut phase = LifecyclePhase::Before;
     let mut after_failures = Vec::new();
     let primary = (|| {
         // Machine mode without the json feature fails before any
@@ -59,19 +61,19 @@ pub(crate) fn invoke(dispatch: SyncDispatch<'_>) -> DispatchOutcome {
         // Cooperative cancellation is observed before any participating
         // work runs: an already-cancelled invocation runs no before hooks
         // or handler, and the cancellation is the primary failure.
-        check_not_cancelled(&cancellation)?;
+        check_not_cancelled(&*cancellation)?;
         // Before hooks run after parsing and global binding, before the
         // handler; any failure is the primary failure and the handler
         // never runs.
         run_before_hooks_sync(hooks, services, &cancellation)?;
         // A before hook may have requested cancellation while succeeding;
         // the handler is then skipped exactly like at dispatch entry.
-        check_not_cancelled(&cancellation)?;
+        check_not_cancelled(&*cancellation)?;
         // No handler outcome exists yet, so a failed advance stops
         // dispatch as the primary failure, exactly like a before-hook
         // failure above: the handler and the after hooks never run, and
         // the finally hooks below still close the invocation.
-        advance_phase(context, LifecyclePhase::Handler)?;
+        advance_phase(&mut phase, LifecyclePhase::Handler)?;
         let returned = adapter(input, bound, services, cancellation.clone(), output_mode);
         // The handler outcome now exists, which is the `After` boundary:
         // after hooks observe it in reverse registration order here. The
@@ -80,7 +82,7 @@ pub(crate) fn invoke(dispatch: SyncDispatch<'_>) -> DispatchOutcome {
         // likewise secondary — recorded first, in execution order — and
         // the handler outcome is preserved verbatim.
         let mut failures = Vec::new();
-        advance_secondary(context, LifecyclePhase::After, &mut failures);
+        advance_secondary(&mut phase, LifecyclePhase::After, &mut failures);
         failures.extend(run_secondary_hooks_sync(
             hooks,
             services,
@@ -97,7 +99,7 @@ pub(crate) fn invoke(dispatch: SyncDispatch<'_>) -> DispatchOutcome {
     // recorded before the finally hooks it precedes, and the finally
     // hooks still run.
     let mut secondary = after_failures;
-    advance_secondary(context, LifecyclePhase::Finally, &mut secondary);
+    advance_secondary(&mut phase, LifecyclePhase::Finally, &mut secondary);
     secondary.extend(run_secondary_hooks_sync(
         hooks,
         services,

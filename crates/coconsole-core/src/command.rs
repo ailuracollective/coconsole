@@ -106,18 +106,56 @@ impl<H> AsyncInvoker<H> {
     }
 }
 
-/// A synchronous command contract: static declaration plus typed invoker.
+/// A typed command invoker: synchronous or asynchronous.
+///
+/// The variant carries the mode; this contract does not select a
+/// runner or poll asynchronous handlers.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct SyncCommand<M, H> {
-    /// The command declaration (metadata).
-    declaration: CommandDeclaration<M>,
-    /// The synchronous invoker for the handler.
-    invoker: SyncInvoker<H>,
+pub enum Invoker<H> {
+    /// The synchronous handler function.
+    Sync(SyncInvoker<H>),
+    /// The asynchronous handler function.
+    Async(AsyncInvoker<H>),
 }
 
-impl<M, H> SyncCommand<M, H> {
-    /// Creates a synchronous command from declaration metadata and a typed invoker.
-    pub const fn new(declaration: CommandDeclaration<M>, invoker: SyncInvoker<H>) -> Self {
+impl<H> Invoker<H> {
+    /// The execution mode represented by this invoker.
+    pub const fn execution_mode(&self) -> ExecutionMode {
+        match self {
+            Self::Sync(_) => ExecutionMode::Sync,
+            Self::Async(_) => ExecutionMode::Async,
+        }
+    }
+
+    /// The synchronous invoker, when this invoker is synchronous.
+    pub const fn sync_invoker(&self) -> Option<&SyncInvoker<H>> {
+        match self {
+            Self::Sync(invoker) => Some(invoker),
+            Self::Async(_) => None,
+        }
+    }
+
+    /// The asynchronous invoker, when this invoker is asynchronous.
+    pub const fn async_invoker(&self) -> Option<&AsyncInvoker<H>> {
+        match self {
+            Self::Sync(_) => None,
+            Self::Async(invoker) => Some(invoker),
+        }
+    }
+}
+
+/// A command contract: static declaration plus typed invoker.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Command<M, H> {
+    /// The command declaration (metadata).
+    declaration: CommandDeclaration<M>,
+    /// The typed invoker for the handler.
+    invoker: Invoker<H>,
+}
+
+impl<M, H> Command<M, H> {
+    /// Creates a command from declaration metadata and a typed invoker.
+    pub const fn new(declaration: CommandDeclaration<M>, invoker: Invoker<H>) -> Self {
         Self {
             declaration,
             invoker,
@@ -129,54 +167,20 @@ impl<M, H> SyncCommand<M, H> {
         &self.declaration
     }
 
-    /// The typed synchronous invoker.
-    pub const fn invoker(&self) -> &SyncInvoker<H> {
+    /// The typed invoker.
+    pub const fn invoker(&self) -> &Invoker<H> {
         &self.invoker
     }
 
     /// The execution mode represented by this command contract.
     pub const fn execution_mode(&self) -> ExecutionMode {
-        ExecutionMode::Sync
-    }
-}
-
-/// An asynchronous command contract: static declaration plus typed invoker.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct AsyncCommand<M, H> {
-    /// The command declaration (metadata).
-    declaration: CommandDeclaration<M>,
-    /// The asynchronous invoker for the handler.
-    invoker: AsyncInvoker<H>,
-}
-
-impl<M, H> AsyncCommand<M, H> {
-    /// Creates an asynchronous command from declaration metadata and a typed invoker.
-    pub const fn new(declaration: CommandDeclaration<M>, invoker: AsyncInvoker<H>) -> Self {
-        Self {
-            declaration,
-            invoker,
-        }
-    }
-
-    /// The static declaration information.
-    pub const fn declaration(&self) -> &CommandDeclaration<M> {
-        &self.declaration
-    }
-
-    /// The typed asynchronous invoker.
-    pub const fn invoker(&self) -> &AsyncInvoker<H> {
-        &self.invoker
-    }
-
-    /// The execution mode represented by this command contract.
-    pub const fn execution_mode(&self) -> ExecutionMode {
-        ExecutionMode::Async
+        self.invoker.execution_mode()
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{AsyncCommand, AsyncInvoker, CommandDeclaration, SyncCommand, SyncInvoker};
+    use super::{AsyncInvoker, Command, CommandDeclaration, ExecutionMode, Invoker, SyncInvoker};
     use core::future::{Future, Ready, ready};
 
     #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -196,23 +200,30 @@ mod tests {
     fn sync_command_constructs_statically_and_preserves_declaration() {
         static DECLARATION: CommandDeclaration<Meta> =
             CommandDeclaration::new(Meta { name: "greet" });
-        static COMMAND: SyncCommand<Meta, fn(&str) -> String> =
-            SyncCommand::new(DECLARATION, SyncInvoker::new(greet));
+        static COMMAND: Command<Meta, fn(&str) -> String> =
+            Command::new(DECLARATION, Invoker::Sync(SyncInvoker::new(greet)));
 
         assert_eq!(COMMAND.declaration().meta().name, "greet");
-        assert_eq!((COMMAND.invoker().handler())("World"), "Hello, World!");
+        assert_eq!(COMMAND.execution_mode(), ExecutionMode::Sync);
+        let Invoker::Sync(invoker) = COMMAND.invoker() else {
+            panic!("expected synchronous invoker");
+        };
+        assert_eq!((invoker.handler())("World"), "Hello, World!");
     }
 
     #[test]
     fn async_command_constructs_statically_and_keeps_future_unpolled() {
         static DECLARATION: CommandDeclaration<Meta> =
             CommandDeclaration::new(Meta { name: "greet" });
-        static COMMAND: AsyncCommand<Meta, fn(&str) -> Ready<String>> =
-            AsyncCommand::new(DECLARATION, AsyncInvoker::new(greet_async));
+        static COMMAND: Command<Meta, fn(&str) -> Ready<String>> =
+            Command::new(DECLARATION, Invoker::Async(AsyncInvoker::new(greet_async)));
 
         assert_eq!(COMMAND.declaration().meta().name, "greet");
-
-        let future = (COMMAND.invoker().handler())("World");
+        assert_eq!(COMMAND.execution_mode(), ExecutionMode::Async);
+        let Invoker::Async(invoker) = COMMAND.invoker() else {
+            panic!("expected asynchronous invoker");
+        };
+        let future = (invoker.handler())("World");
         fn assert_future<F: Future<Output = String>>(_: &F) {}
         assert_future(&future);
         drop(future);

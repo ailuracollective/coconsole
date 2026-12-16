@@ -1,5 +1,6 @@
 use renamed_facade::__internal::ExecutionMode;
 use renamed_facade::{CancellationToken, HookKind, Hooks, Services};
+use std::sync::Arc;
 
 mod local {
     use std::sync::Mutex;
@@ -72,16 +73,16 @@ fn main() {
     let finally = set.for_kind(HookKind::Finally).next().unwrap();
     assert!(finally.sync_adapter().is_some());
 
-    let missing = before.sync_adapter().unwrap()(None, CancellationToken::new()).unwrap_err();
+    let missing = before.sync_adapter().unwrap()(None, Arc::new(CancellationToken::new())).unwrap_err();
     assert!(missing.to_string().contains("no frozen service registry"));
 
-    before.sync_adapter().unwrap()(Some(&registry), CancellationToken::new()).unwrap();
+    before.sync_adapter().unwrap()(Some(&registry), Arc::new(CancellationToken::new())).unwrap();
     complete(after.async_adapter().unwrap()(
         Some(&registry),
-        CancellationToken::new(),
+        Arc::new(CancellationToken::new()),
     ))
     .unwrap();
-    finally.sync_adapter().unwrap()(None, CancellationToken::new()).unwrap();
+    finally.sync_adapter().unwrap()(None, Arc::new(CancellationToken::new())).unwrap();
 
     // Typed descriptors carry mode, kind, and declared name.
     let sync_typed = local::pub_before::HOOK.__typed();

@@ -175,6 +175,7 @@ mod tests {
             },
             None,
             None,
+            false,
         ));
     }
 
@@ -248,6 +249,7 @@ mod tests {
                 .entries
                 .push(Entry::Command(RegisteredCommand {
                     metadata: BAD,
+                    machine_disabled: false,
                     adapter: None,
                     async_adapter: None,
                 }))

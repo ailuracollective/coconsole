@@ -6,8 +6,6 @@ use std::sync::{Mutex, OnceLock};
 use clap::{Arg, ArgAction, Command, builder::Str, error::ErrorKind};
 
 use crate::core_contracts::error::{CommandError, CommandErrorKind};
-#[cfg(feature = "json")]
-use crate::core_contracts::metadata::JSON_FLAG_INPUT;
 use crate::core_contracts::metadata::{CommandName, FlagMode, InputKind, PublicInput};
 use crate::input::flag_rules::validate_flag_definitions;
 use crate::{
@@ -18,6 +16,26 @@ use crate::{
 
 use clap_adapter::{clap_args, clap_command};
 pub use collect::Invocation;
+
+/// Descriptor of the framework-reserved machine-output flag (`--json`).
+///
+/// Plain facade-owned data: this parser projects the built-in switch
+/// onto every scope when the `json` feature is enabled, collects its
+/// presence on the normalized invocation, and reserves the spelling
+/// against application inputs. It binds to no handler parameter and
+/// never enters the bindable options map.
+#[cfg(feature = "json")]
+pub(crate) const JSON_FLAG_INPUT: PublicInput<'static> = PublicInput::new(
+    CommandName::new("json"),
+    InputKind::Flag {
+        mode: FlagMode::Switch,
+        short: None,
+        aliases: &[],
+        required: false,
+        repeatable: false,
+    },
+    crate::core_contracts::metadata::Validation::None,
+);
 
 /// Internal parser built from a declared root or a frozen command tree.
 #[doc(hidden)]

@@ -6,19 +6,20 @@
 //! Split by responsibility: `name` (command naming and spelling
 //! validation), `input` (public input declarations), and `collision`
 //! (input-collision detection). This module root keeps the schema
-//! version, the built-in JSON flag input, and the `CommandMetadata`
-//! aggregate.
+//! version and the `CommandMetadata` aggregate.
 
 mod collision;
 mod input;
 mod name;
 
 pub use collision::{
-    InputCollision, InputCollisionKind, first_inherited_input_collision, first_input_collision,
-    input_conflicts_with_previous,
+    InputCollision, InputCollisionKind, all_inherited_input_collisions, all_input_collisions,
+    first_inherited_input_collision, first_input_collision, input_conflicts_with_previous,
 };
 pub use input::{FlagMode, FlagRules, InputKind, PublicInput, ShortFlag, Validation, ValueKind};
 pub use name::{CommandIdentity, CommandName, CommandSpellingCollision};
+
+use std::collections::HashMap;
 
 /// Independent version for machine-readable metadata/schema contracts.
 ///
@@ -37,26 +38,6 @@ impl SchemaVersion {
         self.0
     }
 }
-
-/// Descriptor of the framework-reserved machine-output flag (`--json`).
-///
-/// Plain parser-neutral data: the facade parser projects
-/// this built-in switch input onto every scope when the facade `json`
-/// feature is enabled, collects its presence on the normalized
-/// invocation, and reserves the spelling against application inputs.
-/// It binds to no handler parameter and never enters the bindable
-/// options map.
-pub const JSON_FLAG_INPUT: PublicInput<'static> = PublicInput::new(
-    CommandName::new("json"),
-    InputKind::Flag {
-        mode: FlagMode::Switch,
-        short: None,
-        aliases: &[],
-        required: false,
-        repeatable: false,
-    },
-    Validation::None,
-);
 
 /// Validates canonical names and aliases before a parser uses an effective scope.
 ///
@@ -111,6 +92,47 @@ where
     Ok(())
 }
 
+/// Returns every spelling collision among identities that share a scope,
+/// in declaration order.
+///
+/// Runtime counterpart of [`validate_command_identities`]: the
+/// first-collision form stays for contexts that need one error, while
+/// composition-time callers collect each conflicting occurrence once
+/// (hash-indexed by spelling) instead of stopping at the first.
+pub fn validate_command_identities_all<'a, 'm>(
+    identities: impl Iterator<Item = &'m CommandIdentity<'a>>,
+) -> Vec<CommandSpellingCollision<'a>>
+where
+    'a: 'm,
+{
+    let mut seen: HashMap<&'a str, CommandName<'a>> = HashMap::new();
+    let mut collisions = Vec::new();
+    for identity in identities {
+        for spelling in identity.spellings() {
+            let key = spelling.as_str();
+            match seen.get(key) {
+                Some(first) => collisions.push(CommandSpellingCollision {
+                    spelling,
+                    first: *first,
+                    second: identity.declared_name(),
+                }),
+                None => {
+                    seen.insert(key, identity.declared_name());
+                }
+            }
+        }
+    }
+    collisions
+}
+
+/// Returns every spelling collision among commands that share a scope;
+/// see [`validate_command_identities_all`].
+pub fn validate_command_spellings_all<'a>(
+    commands: &[CommandMetadata<'a>],
+) -> Vec<CommandSpellingCollision<'a>> {
+    validate_command_identities_all(commands.iter().map(CommandMetadata::identity))
+}
+
 /// Canonical metadata shared by parser, help, completion, and introspection.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct CommandMetadata<'a> {
@@ -120,8 +142,6 @@ pub struct CommandMetadata<'a> {
     schema_version: SchemaVersion,
     /// Ordered public inputs, excluding injected parameters.
     inputs: &'a [PublicInput<'a>],
-    /// Whether this leaf refuses machine output mode.
-    machine_disabled: bool,
 }
 
 impl<'a> CommandMetadata<'a> {
@@ -135,22 +155,7 @@ impl<'a> CommandMetadata<'a> {
             identity,
             schema_version,
             inputs,
-            machine_disabled: false,
         }
-    }
-
-    /// Declares whether this leaf refuses machine output mode
-    /// (`#[command(machine = false)]`): when set, the resolved
-    /// mode is text whatever the per-call and global layers select.
-    /// Defaults to `false` for every declaration that does not opt out.
-    pub const fn with_machine_disabled(mut self, disabled: bool) -> Self {
-        self.machine_disabled = disabled;
-        self
-    }
-
-    /// Whether this leaf declared `machine = false`.
-    pub const fn machine_disabled(&self) -> bool {
-        self.machine_disabled
     }
 
     /// Applies naming choices to declaration metadata with its inferred name.
@@ -199,7 +204,9 @@ mod tests {
         CommandIdentity, CommandMetadata, CommandName, FlagMode, InputKind, PublicInput, ShortFlag,
         Validation,
     };
-    use super::{validate_command_identities, validate_command_spellings};
+    use super::{
+        validate_command_identities, validate_command_identities_all, validate_command_spellings,
+    };
     use crate::command::CommandDeclaration;
     use crate::test_support::SCHEMA_V1;
 
@@ -244,28 +251,6 @@ mod tests {
             DECLARATION.meta().inputs()[0].validation(),
             Validation::CustomUnrepresentable
         );
-    }
-
-    #[test]
-    fn machine_disabled_defaults_false_and_the_json_descriptor_is_a_plain_switch() {
-        let name = CommandName::new("render");
-        let metadata = CommandMetadata::new(CommandIdentity::new(name, name, &[]), SCHEMA_V1, &[]);
-        assert!(!metadata.machine_disabled());
-        assert!(metadata.with_machine_disabled(true).machine_disabled());
-        assert!(!metadata.with_machine_disabled(false).machine_disabled());
-
-        let flag = super::JSON_FLAG_INPUT;
-        assert_eq!(flag.name().as_str(), "json");
-        assert!(matches!(
-            flag.kind(),
-            InputKind::Flag {
-                mode: FlagMode::Switch,
-                short: None,
-                required: false,
-                repeatable: false,
-                ..
-            }
-        ));
     }
 
     #[test]
@@ -321,5 +306,45 @@ mod tests {
         let a = meta("build", "build");
         let b = meta("test", "test");
         assert!(validate_command_spellings(&[a, b]).is_ok());
+    }
+
+    #[test]
+    fn validate_all_collects_self_and_cross_identity_collisions() {
+        let dup_aliases = [CommandName::new("ship"), CommandName::new("ship")];
+        let self_dup = CommandIdentity::new(
+            CommandName::new("deploy-src"),
+            CommandName::new("deploy"),
+            &dup_aliases,
+        );
+        let second =
+            CommandIdentity::new(CommandName::new("ship-src"), CommandName::new("ship"), &[]);
+        let third = CommandIdentity::new(
+            CommandName::new("deploy-2-src"),
+            CommandName::new("deploy"),
+            &[],
+        );
+        let collisions =
+            validate_command_identities_all([&self_dup, &second, &third].iter().copied());
+        let found: Vec<_> = collisions
+            .iter()
+            .map(|collision| {
+                (
+                    collision.spelling.as_str(),
+                    collision.first.as_str(),
+                    collision.second.as_str(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("ship", "deploy-src", "deploy-src"),
+                ("ship", "deploy-src", "ship-src"),
+                ("deploy", "deploy-src", "deploy-2-src"),
+            ]
+        );
+
+        let clean = CommandIdentity::new(CommandName::new("build"), CommandName::new("build"), &[]);
+        assert!(validate_command_identities_all([&clean].iter().copied()).is_empty());
     }
 }

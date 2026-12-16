@@ -39,15 +39,12 @@ Composing an application is a pure value transformation — nothing
 runs until a host (the facade) executes it:
 
 ```rust
-use coconsole_core::{Application, ApplicationComposition};
+use coconsole_core::Application;
 
 let application = Application::new("greet").root("greet-command");
 
 assert_eq!(application.identity().name(), "greet");
-assert_eq!(
-    application.composition(),
-    &ApplicationComposition::Root("greet-command")
-);
+assert_eq!(*application.command(), "greet-command");
 ```
 
 ## Boundaries
@@ -55,7 +52,7 @@ assert_eq!(
 - **No parsing**: metadata here is declaration only; the facade
   projects it onto its parser.
 - **No runtime**: no executors, async runtimes, or I/O. Async is
-  described by the `AsyncInvoker`/`AsyncHook` contracts and driven
+  described by the `Invoker`/`HookInvoker` contracts and driven
   by the caller's executor.
 - **No resolution**: injected services are named by parameter, not
   resolved here; `coconsole-container` owns the registry.

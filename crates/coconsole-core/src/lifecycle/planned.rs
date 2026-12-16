@@ -122,14 +122,20 @@ pub enum PlannedDecision {
 
 /// Failure for a confirmation-requiring plan invoked without
 /// confirmation in non-interactive mode: nothing was applied.
+///
+/// Typed and text-free; the runtime layer that presents the failure
+/// owns the user-facing wording.
 pub fn confirmation_required() -> CommandError {
-    CommandError::general("confirmation required: re-run with --yes in non-interactive mode")
+    CommandError::confirmation_required()
 }
 
 /// Failure for a plan whose confirmation prompt was declined:
 /// nothing was applied.
+///
+/// Typed and text-free; the runtime layer that presents the failure
+/// owns the user-facing wording.
 pub fn confirmation_declined() -> CommandError {
-    CommandError::general("operation cancelled: confirmation declined")
+    CommandError::confirmation_declined()
 }
 
 /// Decides what may happen to `plan` under `authorization`.
@@ -228,7 +234,7 @@ mod tests {
 
         fn protection_error(&self) -> Option<CommandError> {
             self.protected
-                .then(|| CommandError::general("target is protected"))
+                .then(|| CommandError::protection_blocked("target is protected"))
         }
     }
 
@@ -257,7 +263,8 @@ mod tests {
 
         let error = planned_decision(&plan, authorization).unwrap_err();
         assert_eq!(error.message(), "target is protected");
-        assert_eq!(error.exit_code(), 1);
+        assert_eq!(error.kind(), CommandErrorKind::ProtectionBlocked);
+        assert_eq!(error.exit_code(), 77);
     }
 
     #[test]
@@ -286,12 +293,9 @@ mod tests {
         let authorization = Authorization::new(false, false, true, false);
 
         let error = planned_decision(&plan, authorization).unwrap_err();
-        assert_eq!(
-            error.message(),
-            "confirmation required: re-run with --yes in non-interactive mode"
-        );
-        assert_eq!(error.kind(), CommandErrorKind::GeneralFailure);
-        assert_eq!(error.exit_code(), 1);
+        assert_eq!(error.message(), "");
+        assert_eq!(error.kind(), CommandErrorKind::ConfirmationRequired);
+        assert_eq!(error.exit_code(), 64);
     }
 
     #[test]
@@ -308,20 +312,16 @@ mod tests {
     }
 
     #[test]
-    fn planned_gate_errors_are_general_failures() {
+    fn planned_gate_errors_are_typed_and_text_free() {
         let required = confirmation_required();
-        assert_eq!(required.kind(), CommandErrorKind::GeneralFailure);
-        assert_eq!(
-            required.message(),
-            "confirmation required: re-run with --yes in non-interactive mode"
-        );
+        assert_eq!(required.kind(), CommandErrorKind::ConfirmationRequired);
+        assert_eq!(required.message(), "");
+        assert_eq!(required.exit_code(), 64);
 
         let declined = confirmation_declined();
-        assert_eq!(declined.kind(), CommandErrorKind::GeneralFailure);
-        assert_eq!(
-            declined.message(),
-            "operation cancelled: confirmation declined"
-        );
+        assert_eq!(declined.kind(), CommandErrorKind::ConfirmationDeclined);
+        assert_eq!(declined.message(), "");
+        assert_eq!(declined.exit_code(), 130);
     }
 
     #[test]

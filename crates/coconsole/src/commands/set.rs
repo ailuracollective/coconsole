@@ -2,7 +2,7 @@
 //! and the validated `CommandSet` scope it publishes.
 
 use crate::core_contracts::metadata::{
-    CommandIdentity, CommandMetadata, CommandName, PublicInput, first_inherited_input_collision,
+    CommandIdentity, CommandMetadata, CommandName, PublicInput, all_inherited_input_collisions,
 };
 
 use super::RegistrationError;
@@ -131,6 +131,7 @@ impl Commands {
         let metadata = descriptor.metadata();
         self.scope.entries.push(Entry::Command(RegisteredCommand {
             metadata,
+            machine_disabled: descriptor.machine_disabled(),
             adapter: descriptor.sync_adapter(),
             async_adapter: descriptor.async_adapter(),
         }));
@@ -156,6 +157,8 @@ pub(crate) enum Entry {
 #[derive(Debug)]
 pub(crate) struct RegisteredCommand {
     pub(crate) metadata: CommandMetadata<'static>,
+    /// Facade-owned refusal of machine output mode for this leaf.
+    pub(crate) machine_disabled: bool,
     pub(crate) adapter: Option<SyncAdapter>,
     pub(crate) async_adapter: Option<AsyncAdapter>,
 }
@@ -288,33 +291,35 @@ impl CommandSet {
         // aliases (group aliases live on the entry, not the identity),
         // replicating `validate_command_identities` reporting: entries
         // in order, spellings in declaration order, a within-entry
-        // repeat reported before an earlier-entry match.
-        for (index, entry) in self.entries.iter().enumerate() {
+        // repeat reported before an earlier-entry match. The scan
+        // collects every collision hash-indexed by spelling and
+        // reports the first, preserving the single-error surface.
+        let mut seen: std::collections::HashMap<&str, CommandName<'static>> =
+            std::collections::HashMap::new();
+        let mut first_collision: Option<RegistrationError> = None;
+        for entry in &self.entries {
             let declared = entry.identity().declared_name();
             let spellings = core::iter::once(entry.identity().effective_name())
                 .chain(entry.aliases().iter().copied());
-            let mut seen: Vec<CommandName<'static>> = Vec::new();
             for spelling in spellings {
-                let earlier = if seen.contains(&spelling) {
-                    Some(declared)
-                } else {
-                    self.entries[..index]
-                        .iter()
-                        .find(|earlier| {
-                            earlier.identity().effective_name() == spelling
-                                || earlier.aliases().contains(&spelling)
-                        })
-                        .map(|earlier| earlier.identity().declared_name())
-                };
-                if let Some(first) = earlier {
-                    return Err(RegistrationError::DuplicateSpelling {
-                        spelling: spelling.as_str(),
-                        first: first.as_str(),
-                        second: declared.as_str(),
-                    });
+                match seen.get(spelling.as_str()) {
+                    Some(first) => {
+                        if first_collision.is_none() {
+                            first_collision = Some(RegistrationError::DuplicateSpelling {
+                                spelling: spelling.as_str(),
+                                first: first.as_str(),
+                                second: declared.as_str(),
+                            });
+                        }
+                    }
+                    None => {
+                        seen.insert(spelling.as_str(), declared);
+                    }
                 }
-                seen.push(spelling);
             }
+        }
+        if let Some(error) = first_collision {
+            return Err(error);
         }
         for entry in &self.entries {
             let name = entry.identity().effective_name().as_str();
@@ -356,7 +361,9 @@ impl CommandSet {
                 Entry::Command(command) => {
                     let metadata = &command.metadata;
                     if let Some(collision) =
-                        first_inherited_input_collision(metadata.inputs(), globals)
+                        all_inherited_input_collisions(metadata.inputs(), globals)
+                            .into_iter()
+                            .next()
                     {
                         return Err(RegistrationError::GlobalOptionCollision {
                             command: Some(metadata.identity().effective_name().as_str()),

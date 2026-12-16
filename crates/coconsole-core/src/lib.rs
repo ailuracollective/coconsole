@@ -16,4 +16,4 @@ pub mod identity;
 #[cfg(test)]
 pub(crate) mod test_support;
 
-pub use identity::{Application, ApplicationComposition, ApplicationIdentity, ComposedApplication};
+pub use identity::{Application, ApplicationIdentity, CommandApplication, RootApplication};

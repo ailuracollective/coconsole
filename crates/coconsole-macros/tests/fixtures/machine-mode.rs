@@ -16,10 +16,10 @@ fn guarded() -> String {
 struct PlainOff;
 
 fn main() {
-    // The handler's own metadata records its refusal; the reused
+    // The handler's own descriptor records its refusal; the reused
     // handler's declaration is unchanged.
-    assert!(guarded::COMMAND.__typed().declaration().meta().machine_disabled());
-    assert!(!plain::COMMAND.__typed().declaration().meta().machine_disabled());
+    assert!(guarded::COMMAND.machine_disabled());
+    assert!(!plain::COMMAND.machine_disabled());
 
     let commands = Commands::compose(|commands| {
         commands.register(plain::COMMAND);

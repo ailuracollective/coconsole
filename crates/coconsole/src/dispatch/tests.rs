@@ -11,12 +11,14 @@ use std::future::Future;
 use std::pin::Pin;
 use std::task::{Context, Poll, Waker};
 
+use crate::CancellationToken;
 use crate::core_contracts::command::ExecutionMode;
-use crate::core_contracts::lifecycle::{CancellationToken, HookMetadata, LifecyclePhase};
+use crate::core_contracts::lifecycle::{CancellationSource, HookMetadata, LifecyclePhase};
 use crate::core_contracts::metadata::{
     CommandIdentity, CommandMetadata, CommandName, SchemaVersion,
 };
 use coconsole_test_support::complete;
+use std::sync::Arc;
 
 use super::hooks::{run_secondary_hooks_async, run_secondary_hooks_sync};
 use super::*;
@@ -89,7 +91,7 @@ fn ok_sync(
     _input: &Invocation,
     _bound: Option<Box<dyn Any>>,
     _services: Option<&FrozenServices>,
-    _cancellation: CancellationToken,
+    _cancellation: Arc<dyn CancellationSource>,
     _output_mode: crate::output::OutputMode,
 ) -> Result<Box<dyn Any>, CommandError> {
     Ok(Box::new("ok"))
@@ -101,7 +103,7 @@ fn bind_fails(_input: &Invocation) -> Result<Box<dyn Any>, CommandError> {
 
 fn record_sync_after(
     _services: Option<&FrozenServices>,
-    _cancellation: CancellationToken,
+    _cancellation: Arc<dyn CancellationSource>,
 ) -> Result<(), CommandError> {
     record_call("sync_after");
     Ok(())
@@ -109,7 +111,7 @@ fn record_sync_after(
 
 fn record_async_after<'a>(
     _services: Option<&'a FrozenServices>,
-    _cancellation: CancellationToken,
+    _cancellation: Arc<dyn CancellationSource>,
 ) -> Pin<Box<dyn Future<Output = Result<(), CommandError>> + Send + 'a>> {
     Box::pin(async {
         record_call("async_after");
@@ -119,7 +121,7 @@ fn record_async_after<'a>(
 
 fn record_sync_finally(
     _services: Option<&FrozenServices>,
-    _cancellation: CancellationToken,
+    _cancellation: Arc<dyn CancellationSource>,
 ) -> Result<(), CommandError> {
     record_call("sync_finally");
     Ok(())
@@ -127,7 +129,7 @@ fn record_sync_finally(
 
 fn failing_sync_finally(
     _services: Option<&FrozenServices>,
-    _cancellation: CancellationToken,
+    _cancellation: Arc<dyn CancellationSource>,
 ) -> Result<(), CommandError> {
     record_call("failing_sync_finally");
     Err(CommandError::general("finally failed"))
@@ -135,7 +137,7 @@ fn failing_sync_finally(
 
 fn failing_async_finally<'a>(
     _services: Option<&'a FrozenServices>,
-    _cancellation: CancellationToken,
+    _cancellation: Arc<dyn CancellationSource>,
 ) -> Pin<Box<dyn Future<Output = Result<(), CommandError>> + Send + 'a>> {
     Box::pin(async {
         record_call("failing_async_finally");
@@ -145,7 +147,7 @@ fn failing_async_finally<'a>(
 
 fn record_sync_finally_b(
     _services: Option<&FrozenServices>,
-    _cancellation: CancellationToken,
+    _cancellation: Arc<dyn CancellationSource>,
 ) -> Result<(), CommandError> {
     record_call("sync_finally_b");
     Ok(())
@@ -203,7 +205,13 @@ fn sync_after_set() -> HookSet {
 
 fn entry_commands() -> crate::commands::CommandSet {
     Commands::compose(|commands| {
-        commands.register(generated_command((), read_command, Some(ok_sync), None));
+        commands.register(generated_command(
+            (),
+            read_command,
+            Some(ok_sync),
+            None,
+            false,
+        ));
     })
     .unwrap()
 }
@@ -316,7 +324,6 @@ fn globals_binding_failure_runs_no_after_hooks_but_finalizes() {
     .0
     .unwrap_err();
     assert_eq!(error.message(), "bind failed");
-    assert_eq!(context.phase(), LifecyclePhase::Finally);
     assert_eq!(take_calls(), ["sync_finally"]);
 }
 
@@ -366,7 +373,6 @@ fn globals_binding_failure_runs_no_after_hooks_but_finalizes_async() {
     let error = primary.unwrap_err();
     assert_eq!(error.message(), "bind failed");
     assert!(secondary.is_empty());
-    assert_eq!(context.phase(), LifecyclePhase::Finally);
     assert_eq!(take_calls(), ["sync_finally"]);
 }
 
@@ -391,7 +397,6 @@ fn globals_binding_failure_precedes_missing_sync_adapter() {
     .0
     .unwrap_err();
     assert_eq!(error.message(), "bind failed");
-    assert_eq!(context.phase(), LifecyclePhase::Finally);
     assert_eq!(take_calls(), ["sync_finally"]);
 }
 
@@ -416,7 +421,6 @@ fn missing_sync_adapter_finalizes() {
         "unexpected error: {}",
         error.message()
     );
-    assert_eq!(context.phase(), LifecyclePhase::Finally);
     assert_eq!(take_calls(), ["sync_finally"]);
 }
 
@@ -449,10 +453,11 @@ fn finally_runners_collect_multiple_failures() {
         ));
     })
     .unwrap();
+    let source: Arc<dyn CancellationSource> = Arc::new(CancellationToken::new());
     let failures = run_secondary_hooks_sync(
         Some(&hooks),
         None,
-        &CancellationToken::new(),
+        &source,
         HookKind::Finally,
         LifecyclePhase::Finally,
     );
@@ -495,10 +500,11 @@ fn finally_runners_collect_multiple_failures() {
         ));
     })
     .unwrap();
+    let source: Arc<dyn CancellationSource> = Arc::new(CancellationToken::new());
     let failures = complete(run_secondary_hooks_async(
         Some(&hooks),
         None,
-        &CancellationToken::new(),
+        &source,
         HookKind::Finally,
         LifecyclePhase::Finally,
     ));
@@ -608,7 +614,7 @@ fn read_sync_before(_: &()) -> HookMetadata<'static> {
 
 fn record_sync_before(
     _services: Option<&FrozenServices>,
-    _token: CancellationToken,
+    _token: Arc<dyn CancellationSource>,
 ) -> Result<(), CommandError> {
     record_call("before");
     Ok(())
@@ -616,7 +622,7 @@ fn record_sync_before(
 
 fn cancelling_sync_before(
     _services: Option<&FrozenServices>,
-    token: CancellationToken,
+    token: Arc<dyn CancellationSource>,
 ) -> Result<(), CommandError> {
     record_call("before");
     token.cancel();
@@ -627,7 +633,7 @@ fn record_sync_handler(
     _input: &Invocation,
     _bound: Option<Box<dyn Any>>,
     _services: Option<&FrozenServices>,
-    _token: CancellationToken,
+    _token: Arc<dyn CancellationSource>,
     _output_mode: crate::output::OutputMode,
 ) -> Result<Box<dyn Any>, CommandError> {
     record_call("handler");
@@ -641,7 +647,7 @@ fn cancelling_async_handler<'a>(
     _input: &'a Invocation,
     _bound: Option<Box<dyn Any>>,
     _services: Option<&'a FrozenServices>,
-    token: CancellationToken,
+    token: Arc<dyn CancellationSource>,
     _output_mode: crate::output::OutputMode,
 ) -> HandlerFuture<'a> {
     Box::pin(async move {
@@ -681,7 +687,7 @@ fn before_and_finally_set(before: SyncHookAdapter) -> HookSet {
 fn pre_cancelled_invocation_skips_before_hooks_and_handler_but_finalizes() {
     let input = Invocation::default();
     let mut context = generated_invocation_context("tool", &input, ExecutionMode::Sync);
-    context.cancellation_token().cancel();
+    context.cancellation_source().cancel();
     let hooks = before_and_finally_set(record_sync_before as SyncHookAdapter);
 
     let (primary, secondary) = invoke(sync_dispatch(
@@ -698,7 +704,6 @@ fn pre_cancelled_invocation_skips_before_hooks_and_handler_but_finalizes() {
     assert_eq!(error.message(), "invocation cancelled");
     assert!(secondary.is_empty());
     assert_eq!(take_calls(), ["sync_finally"]);
-    assert_eq!(context.phase(), LifecyclePhase::Finally);
 }
 
 #[test]
@@ -720,14 +725,13 @@ fn before_hook_cancellation_skips_handler_but_finalizes() {
     let error = primary.unwrap_err();
     assert_eq!(error.message(), "invocation cancelled");
     assert_eq!(take_calls(), ["before", "sync_finally"]);
-    assert_eq!(context.phase(), LifecyclePhase::Finally);
 }
 
 #[test]
 fn async_handler_wakes_on_cancellation_during_await_and_drops_its_guard() {
     let input = Invocation::default();
     let mut context = generated_invocation_context("tool", &input, ExecutionMode::Async);
-    let source = context.cancellation_token();
+    let source = context.cancellation_source();
     let hooks = before_and_finally_set(record_sync_before as SyncHookAdapter);
     let mut future = Box::pin(invoke_async(async_dispatch(
         &mut context,
@@ -757,14 +761,13 @@ fn async_handler_wakes_on_cancellation_during_await_and_drops_its_guard() {
     assert_eq!(error.message(), "cancelled");
     assert!(secondary.is_empty());
     assert_eq!(take_calls(), ["guard_dropped", "sync_finally"]);
-    assert_eq!(context.phase(), LifecyclePhase::Finally);
 }
 
 fn record_async_handler<'a>(
     _input: &'a Invocation,
     _bound: Option<Box<dyn Any>>,
     _services: Option<&'a FrozenServices>,
-    _token: CancellationToken,
+    _token: Arc<dyn CancellationSource>,
     _output_mode: crate::output::OutputMode,
 ) -> HandlerFuture<'a> {
     Box::pin(async move {
@@ -777,7 +780,7 @@ fn record_async_handler<'a>(
 fn pre_cancelled_async_invocation_skips_before_hooks_and_handler_but_finalizes() {
     let input = Invocation::default();
     let mut context = generated_invocation_context("tool", &input, ExecutionMode::Async);
-    context.cancellation_token().cancel();
+    context.cancellation_source().cancel();
     let hooks = before_and_finally_set(record_sync_before as SyncHookAdapter);
 
     let (primary, secondary) = complete(invoke_async(async_dispatch(
@@ -794,92 +797,4 @@ fn pre_cancelled_async_invocation_skips_before_hooks_and_handler_but_finalizes()
     assert_eq!(error.message(), "invocation cancelled");
     assert!(secondary.is_empty());
     assert_eq!(take_calls(), ["sync_finally"]);
-    assert_eq!(context.phase(), LifecyclePhase::Finally);
-}
-
-fn before_after_finally_set() -> HookSet {
-    Hooks::compose(|hooks| {
-        hooks.register(generated_hook(
-            (),
-            read_sync_before,
-            Some(record_sync_before as SyncHookAdapter),
-            None,
-            ExecutionMode::Sync,
-        ));
-        hooks.register(generated_hook(
-            (),
-            read_sync_after,
-            Some(record_sync_after as SyncHookAdapter),
-            None,
-            ExecutionMode::Sync,
-        ));
-        hooks.register(generated_hook(
-            (),
-            read_sync_finally,
-            Some(record_sync_finally as SyncHookAdapter),
-            None,
-            ExecutionMode::Sync,
-        ));
-    })
-    .unwrap()
-}
-
-#[test]
-fn failed_handler_phase_transition_is_primary_and_still_finalizes_sync() {
-    // A pre-advanced context makes the Before -> Handler advance fail:
-    // dispatch must return the typed failure as the primary outcome
-    // instead of panicking, skip the handler and the after hooks (no
-    // handler outcome exists), still run the finally hooks, and report
-    // the Finally phase.
-    let input = Invocation::default();
-    let mut context = generated_invocation_context("tool", &input, ExecutionMode::Sync);
-    assert!(context.set_phase(LifecyclePhase::After));
-    let hooks = before_after_finally_set();
-
-    let (primary, secondary) = invoke(sync_dispatch(
-        &mut context,
-        &input,
-        None,
-        None,
-        Some(&hooks),
-        Some(record_sync_handler),
-        None,
-    ));
-
-    let error = primary.unwrap_err();
-    assert_eq!(
-        error.message(),
-        "failed to advance dispatch phase from After to Handler"
-    );
-    assert!(secondary.is_empty());
-    assert_eq!(take_calls(), ["before", "sync_finally"]);
-    assert_eq!(context.phase(), LifecyclePhase::Finally);
-}
-
-#[test]
-fn failed_handler_phase_transition_is_primary_and_still_finalizes_async() {
-    // Same forced transition failure on the asynchronous path.
-    let input = Invocation::default();
-    let mut context = generated_invocation_context("tool", &input, ExecutionMode::Async);
-    assert!(context.set_phase(LifecyclePhase::After));
-    let hooks = before_after_finally_set();
-
-    let (primary, secondary) = complete(invoke_async(async_dispatch(
-        &mut context,
-        &input,
-        None,
-        None,
-        Some(&hooks),
-        None,
-        Some(record_async_handler),
-    )));
-
-    let error = primary.unwrap_err();
-    assert_eq!(
-        error.message(),
-        "failed to advance dispatch phase from After to Handler"
-    );
-    assert!(secondary.is_empty());
-    assert_eq!(take_calls(), ["before", "sync_finally"]);
-    assert_eq!(context.phase(), LifecyclePhase::Finally);
 }

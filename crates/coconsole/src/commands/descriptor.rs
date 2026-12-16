@@ -2,7 +2,7 @@
 //! validation against declared metadata.
 
 use crate::core_contracts::metadata::{
-    CommandMetadata, CommandName, first_input_collision, validate_command_identities,
+    CommandMetadata, CommandName, all_input_collisions, validate_command_identities_all,
 };
 
 use super::RegistrationError;
@@ -29,6 +29,9 @@ pub struct CommandDescriptor<D> {
     /// (`#[command(machine = false)]` on the registration struct);
     /// `None` keeps the reused handler's own declaration unchanged.
     registration_machine_disabled: Option<bool>,
+    /// The handler declaration's own machine-mode refusal
+    /// (`#[command(machine = false)]` on the handler function).
+    declaration_machine_disabled: bool,
 }
 
 impl<D> CommandDescriptor<D> {
@@ -41,15 +44,15 @@ impl<D> CommandDescriptor<D> {
     }
 
     pub(crate) fn metadata(&self) -> CommandMetadata<'static> {
-        let metadata = (self.read_metadata)(&self.declaration).resolve_names(
-            None,
-            self.registration_name,
-            None,
-        );
-        match self.registration_machine_disabled {
-            Some(disabled) => metadata.with_machine_disabled(disabled),
-            None => metadata,
-        }
+        (self.read_metadata)(&self.declaration).resolve_names(None, self.registration_name, None)
+    }
+
+    /// Whether this leaf refuses machine output mode: the
+    /// registration's own `machine` choice when declared, otherwise
+    /// the handler declaration's.
+    pub fn machine_disabled(&self) -> bool {
+        self.registration_machine_disabled
+            .unwrap_or(self.declaration_machine_disabled)
     }
 }
 
@@ -57,7 +60,7 @@ impl<D> CommandDescriptor<D> {
 pub(crate) fn validate_inputs(
     metadata: &CommandMetadata<'static>,
 ) -> Result<(), RegistrationError> {
-    if let Some(collision) = first_input_collision(metadata.inputs()) {
+    if let Some(collision) = all_input_collisions(metadata.inputs()).into_iter().next() {
         return Err(RegistrationError::DuplicateInput {
             command: metadata.identity().effective_name().as_str(),
             input: collision.name(),
@@ -96,13 +99,16 @@ pub(crate) fn validate_command(
 pub(crate) fn validate_single_command(
     metadata: &CommandMetadata<'static>,
 ) -> Result<(), RegistrationError> {
-    validate_command_identities(core::iter::once(metadata.identity())).map_err(|collision| {
-        RegistrationError::DuplicateSpelling {
+    if let Some(collision) = validate_command_identities_all(core::iter::once(metadata.identity()))
+        .into_iter()
+        .next()
+    {
+        return Err(RegistrationError::DuplicateSpelling {
             spelling: collision.spelling.as_str(),
             first: collision.first.as_str(),
             second: collision.second.as_str(),
-        }
-    })?;
+        });
+    }
     validate_command(metadata)
 }
 
@@ -121,6 +127,7 @@ pub const fn generated_command<D>(
     read_metadata: fn(&D) -> CommandMetadata<'static>,
     adapter: Option<SyncAdapter>,
     async_adapter: Option<AsyncAdapter>,
+    machine_disabled: bool,
 ) -> CommandDescriptor<D> {
     CommandDescriptor {
         declaration,
@@ -129,6 +136,7 @@ pub const fn generated_command<D>(
         async_adapter,
         registration_name: None,
         registration_machine_disabled: None,
+        declaration_machine_disabled: machine_disabled,
     }
 }
 

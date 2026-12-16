@@ -14,10 +14,11 @@
 
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::Arc;
 
 use crate::core_contracts::command::ExecutionMode;
 use crate::core_contracts::error::CommandError;
-use crate::core_contracts::lifecycle::{CancellationToken, HookKind, HookMetadata};
+use crate::core_contracts::lifecycle::{CancellationSource, HookKind, HookMetadata};
 use coconsole_container::FrozenServices;
 use thiserror::Error;
 
@@ -32,7 +33,7 @@ use thiserror::Error;
 /// `#[cancellation]`.
 #[doc(hidden)]
 pub type SyncHookAdapter =
-    fn(Option<&FrozenServices>, CancellationToken) -> Result<(), CommandError>;
+    fn(Option<&FrozenServices>, Arc<dyn CancellationSource>) -> Result<(), CommandError>;
 
 /// Generated callback for an asynchronous lifecycle hook.
 ///
@@ -43,7 +44,7 @@ pub type SyncHookAdapter =
 pub type AsyncHookAdapter =
     for<'a> fn(
         Option<&'a FrozenServices>,
-        CancellationToken,
+        Arc<dyn CancellationSource>,
     ) -> Pin<Box<dyn Future<Output = Result<(), CommandError>> + Send + 'a>>;
 
 /// Opaque companion emitted by a lifecycle hook attribute.

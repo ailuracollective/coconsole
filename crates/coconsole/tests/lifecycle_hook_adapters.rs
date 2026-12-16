@@ -11,6 +11,7 @@ use coconsole::{
     singleton,
 };
 use coconsole_test_support::complete_immediately;
+use std::sync::Arc;
 
 mod modes {
     use super::*;
@@ -165,13 +166,13 @@ fn adapter_resolution_contract() {
             ExecutionMode::Sync => {
                 assert!(entry.sync_adapter().is_some(), "{}", entry.declared_name());
                 assert!(entry.async_adapter().is_none(), "{}", entry.declared_name());
-                entry.sync_adapter().unwrap()(None, CancellationToken::new()).unwrap();
+                entry.sync_adapter().unwrap()(None, Arc::new(CancellationToken::new())).unwrap();
             }
             ExecutionMode::Async => {
                 assert!(entry.sync_adapter().is_none(), "{}", entry.declared_name());
                 assert!(entry.async_adapter().is_some(), "{}", entry.declared_name());
                 complete_immediately(
-                    entry.async_adapter().unwrap()(None, CancellationToken::new()),
+                    entry.async_adapter().unwrap()(None, Arc::new(CancellationToken::new())),
                     "probe future must complete immediately",
                 )
                 .unwrap();
@@ -201,17 +202,20 @@ fn adapter_resolution_contract() {
 
     let set = Hooks::compose(|hooks| hooks.register(deps::needs_config::HOOK)).unwrap();
     let adapter = set.entries()[0].sync_adapter().unwrap();
-    let error = adapter(None, CancellationToken::new()).unwrap_err();
+    let error = adapter(None, Arc::new(CancellationToken::new())).unwrap_err();
     assert!(
         error.to_string().contains("no frozen service registry"),
         "{error}"
     );
-    adapter(Some(&registry), CancellationToken::new()).unwrap();
+    adapter(Some(&registry), Arc::new(CancellationToken::new())).unwrap();
     assert_eq!(take_calls(), ["needs_config:ready"]);
 
     let set = Hooks::compose(|hooks| hooks.register(deps::needs_cfg::HOOK)).unwrap();
-    let error = set.entries()[0].sync_adapter().unwrap()(Some(&registry), CancellationToken::new())
-        .unwrap_err();
+    let error = set.entries()[0].sync_adapter().unwrap()(
+        Some(&registry),
+        Arc::new(CancellationToken::new()),
+    )
+    .unwrap_err();
     assert!(
         error
             .to_string()
@@ -220,8 +224,11 @@ fn adapter_resolution_contract() {
     );
 
     let set = Hooks::compose(|hooks| hooks.register(deps::mismatched::HOOK)).unwrap();
-    let error = set.entries()[0].sync_adapter().unwrap()(Some(&registry), CancellationToken::new())
-        .unwrap_err();
+    let error = set.entries()[0].sync_adapter().unwrap()(
+        Some(&registry),
+        Arc::new(CancellationToken::new()),
+    )
+    .unwrap_err();
     assert!(
         error
             .to_string()
@@ -232,10 +239,10 @@ fn adapter_resolution_contract() {
     // 3. Optional dependency: None without registry and without registration.
     let set = Hooks::compose(|hooks| hooks.register(deps::optional::HOOK)).unwrap();
     let adapter = set.entries()[0].sync_adapter().unwrap();
-    adapter(None, CancellationToken::new()).unwrap();
+    adapter(None, Arc::new(CancellationToken::new())).unwrap();
     let empty = Services::new().freeze();
-    adapter(Some(&empty), CancellationToken::new()).unwrap();
-    adapter(Some(&registry), CancellationToken::new()).unwrap();
+    adapter(Some(&empty), Arc::new(CancellationToken::new())).unwrap();
+    adapter(Some(&registry), Arc::new(CancellationToken::new())).unwrap();
     assert_eq!(
         take_calls(),
         ["optional:None", "optional:None", "optional:Some(\"ready\")"]
@@ -244,8 +251,11 @@ fn adapter_resolution_contract() {
     // 4. Sync hook with an async-only dependency: precheck rejects before
     // construction; without a registry the precheck is skipped.
     let set = Hooks::compose(|hooks| hooks.register(deps::needs_async_number::HOOK)).unwrap();
-    let error = set.entries()[0].sync_adapter().unwrap()(Some(&registry), CancellationToken::new())
-        .unwrap_err();
+    let error = set.entries()[0].sync_adapter().unwrap()(
+        Some(&registry),
+        Arc::new(CancellationToken::new()),
+    )
+    .unwrap_err();
     assert!(
         error
             .to_string()
@@ -258,8 +268,8 @@ fn adapter_resolution_contract() {
             .contains("needs_async_number -> async_number"),
         "{error}"
     );
-    let error =
-        set.entries()[0].sync_adapter().unwrap()(None, CancellationToken::new()).unwrap_err();
+    let error = set.entries()[0].sync_adapter().unwrap()(None, Arc::new(CancellationToken::new()))
+        .unwrap_err();
     assert!(
         error.to_string().contains("no frozen service registry"),
         "{error}"
@@ -268,7 +278,10 @@ fn adapter_resolution_contract() {
     // 5. Async hook may await the same async dependency.
     let set = Hooks::compose(|hooks| hooks.register(deps::awaits_async_number::HOOK)).unwrap();
     complete_immediately(
-        set.entries()[0].async_adapter().unwrap()(Some(&registry), CancellationToken::new()),
+        set.entries()[0].async_adapter().unwrap()(
+            Some(&registry),
+            Arc::new(CancellationToken::new()),
+        ),
         "probe future must complete immediately",
     )
     .unwrap();
@@ -278,12 +291,12 @@ fn adapter_resolution_contract() {
     // dependency resolved from the registry by parameter name.
     let set = Hooks::compose(|hooks| hooks.register(deps::context_param::HOOK)).unwrap();
     let adapter = set.entries()[0].sync_adapter().unwrap();
-    let error = adapter(None, CancellationToken::new()).unwrap_err();
+    let error = adapter(None, Arc::new(CancellationToken::new())).unwrap_err();
     assert!(
         error.to_string().contains("no frozen service registry"),
         "{error}"
     );
-    let error = adapter(Some(&empty), CancellationToken::new()).unwrap_err();
+    let error = adapter(Some(&empty), Arc::new(CancellationToken::new())).unwrap_err();
     assert!(
         error
             .to_string()
@@ -301,15 +314,21 @@ fn adapter_resolution_contract() {
         hooks.register(traits::greet_optional::HOOK);
     })
     .unwrap();
-    set.entries()[0].sync_adapter().unwrap()(Some(&registry), CancellationToken::new()).unwrap();
+    set.entries()[0].sync_adapter().unwrap()(Some(&registry), Arc::new(CancellationToken::new()))
+        .unwrap();
     complete_immediately(
-        set.entries()[1].async_adapter().unwrap()(Some(&registry), CancellationToken::new()),
+        set.entries()[1].async_adapter().unwrap()(
+            Some(&registry),
+            Arc::new(CancellationToken::new()),
+        ),
         "probe future must complete immediately",
     )
     .unwrap();
-    set.entries()[2].sync_adapter().unwrap()(Some(&registry), CancellationToken::new()).unwrap();
+    set.entries()[2].sync_adapter().unwrap()(Some(&registry), Arc::new(CancellationToken::new()))
+        .unwrap();
     let empty = Services::new().freeze();
-    set.entries()[2].sync_adapter().unwrap()(Some(&empty), CancellationToken::new()).unwrap();
+    set.entries()[2].sync_adapter().unwrap()(Some(&empty), Arc::new(CancellationToken::new()))
+        .unwrap();
     assert_eq!(
         take_calls(),
         [

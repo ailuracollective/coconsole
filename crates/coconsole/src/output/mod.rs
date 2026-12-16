@@ -43,6 +43,8 @@ pub(crate) use pipeline::{
     render_captured_with_rendering, run_pipeline_with_rendering,
     write_process_result_full_with_rendering,
 };
+#[doc(hidden)]
+pub use render::RenderOutcome;
 pub use render::render_text;
 #[allow(unused_imports)]
 pub(crate) use render::{render_text_with_secondary, render_with_secondary_and_rendering};

@@ -6,8 +6,8 @@ use std::future::Future;
 use std::process::ExitCode;
 
 use crate::core_contracts::error::CommandError;
-use crate::core_contracts::outcome::CommandOutcome;
 use crate::output::OutputMode;
+use crate::output::render::RenderOutcome;
 
 use super::preserved::{PreservedNative, text_only_output_rejection};
 use super::traits::{MachineCapable, NativeReturn};
@@ -37,7 +37,7 @@ pub fn preserve_erased_native_return(value: Box<dyn Any>) -> PreservedNative {
 /// existing text pipeline and generated-code callers; new typed
 /// preservation goes through the preserved seam above.
 #[doc(hidden)]
-pub fn normalize_native_return(value: Box<dyn Any>) -> CommandOutcome<String> {
+pub fn normalize_native_return(value: Box<dyn Any>) -> RenderOutcome {
     preserve_erased_native_return(value).into_outcome()
 }
 

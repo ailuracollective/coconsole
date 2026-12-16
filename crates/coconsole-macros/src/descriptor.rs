@@ -42,31 +42,40 @@ pub(crate) fn emit(
         output,
         invoker_arg,
     } = spec;
-    let (descriptor, invoker, callable, declaration) = match (*kind, asynchronous) {
+    let (descriptor, invoker, callable, declaration, invoker_variant) = match (*kind, asynchronous)
+    {
         (DescriptorKind::Command, false) => (
-            quote!(SyncCommand),
+            quote!(Command),
             quote!(SyncInvoker),
             quote!(::core::ops::Fn),
             quote!(CommandDeclaration),
+            quote!(Sync),
         ),
         (DescriptorKind::Command, true) => (
-            quote!(AsyncCommand),
+            quote!(Command),
             quote!(AsyncInvoker),
             quote!(::core::ops::AsyncFn),
             quote!(CommandDeclaration),
+            quote!(Async),
         ),
         (DescriptorKind::Hook, false) => (
-            quote!(SyncHook),
+            quote!(Hook),
             quote!(SyncInvoker),
             quote!(::core::ops::Fn),
             quote!(HookDeclaration),
+            quote!(Sync),
         ),
         (DescriptorKind::Hook, true) => (
-            quote!(AsyncHook),
+            quote!(Hook),
             quote!(AsyncInvoker),
             quote!(::core::ops::AsyncFn),
             quote!(HookDeclaration),
+            quote!(Async),
         ),
+    };
+    let invoker_type = match *kind {
+        DescriptorKind::Command => quote!(Invoker),
+        DescriptorKind::Hook => quote!(HookInvoker),
     };
 
     // The identifier's input span is preserved for the compiler's
@@ -83,7 +92,9 @@ pub(crate) fn emit(
         > {
             #facade::__internal::#descriptor::new(
                 #facade::__internal::#declaration::new(const { #metadata }),
-                #facade::__internal::#invoker::new(#invoker_arg),
+                #facade::__internal::#invoker_type::#invoker_variant(
+                    #facade::__internal::#invoker::new(#invoker_arg),
+                ),
             )
         }
     }

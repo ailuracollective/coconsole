@@ -102,7 +102,7 @@ fn unconfirmed_non_interactive_fails_closed_before_apply() {
     let _serial = crate::common::lock_serial();
     let outcome = app().try_run_with_args(["tool", "sync-project", "alpha"]);
 
-    assert_eq!(outcome.exit_code, std::process::ExitCode::from(1));
+    assert_eq!(outcome.exit_code, std::process::ExitCode::from(64));
     assert!(outcome.stdout.is_empty(), "stdout: {}", outcome.stdout);
     assert!(
         outcome.stderr.contains("confirmation required"),

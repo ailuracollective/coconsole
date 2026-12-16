@@ -44,7 +44,7 @@ fn run(args: &[&str]) -> Result<String, CommandError> {
         found.insert(name, raw);
     }
     let (jobs, release) = build::COMMAND.__parse_flags(|name| found.remove(name))?;
-    Ok((declaration.invoker().handler())(jobs, Service, release))
+    Ok((declaration.invoker().sync_invoker().unwrap().handler())(jobs, Service, release))
 }
 
 // Help lists only declared spellings and shows which option consumes a value.

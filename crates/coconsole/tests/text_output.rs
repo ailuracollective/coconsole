@@ -4,11 +4,11 @@ mod common;
 use std::io::{self, ErrorKind};
 use std::process::ExitCode;
 
-use crate::common::{CommandOutcome, normalize_native_return, render_text};
+use crate::common::{CommandOutcome, RenderOutcome, normalize_native_return, render_text};
 use coconsole::{CommandError, InvalidCustomCode};
 use coconsole_test_support::{ScriptStep, ScriptedWriter};
 
-fn render(outcome: CommandOutcome<String>) -> (ExitCode, Vec<u8>, Vec<u8>) {
+fn render(outcome: impl Into<RenderOutcome>) -> (ExitCode, Vec<u8>, Vec<u8>) {
     let (mut out, mut err) = (Vec::new(), Vec::new());
     let status = render_text(outcome, &mut out, &mut err);
     (status, out, err)

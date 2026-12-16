@@ -14,12 +14,45 @@ use std::process::ExitCode;
 use thiserror::Error;
 
 use crate::console::MessageLevel;
+use crate::core_contracts::error::CommandError;
 use crate::core_contracts::outcome::{CommandOutcome, SecondaryFailure};
-use crate::machine_error::{MachineDiagnostic, render_error_document_borrowed};
+use crate::machine_error::{MachineDiagnostic, render_error_document_borrowed, rendered_message};
 
 use super::message::{phase_label, write_terminated_message};
 use super::mode::{PipelineRendering, StyledStreams};
 use super::normalize::strip_ansi;
+
+/// The facade-owned rendering outcome: a core [`CommandOutcome`] or a
+/// silent native process status.
+///
+/// Core outcomes classify success/failure; a native `ExitCode` return
+/// reduces to a binary process status that renders nothing. That
+/// process boundary is the facade's, so the status variant lives here
+/// rather than in core.
+#[doc(hidden)]
+#[derive(Debug)]
+pub enum RenderOutcome {
+    /// A core outcome (success text or classified failure).
+    Core(CommandOutcome<String>),
+    /// A silent native process status, already binary-reduced.
+    Status(ExitCode),
+}
+
+impl From<CommandOutcome<String>> for RenderOutcome {
+    fn from(outcome: CommandOutcome<String>) -> Self {
+        Self::Core(outcome)
+    }
+}
+
+impl RenderOutcome {
+    /// The classified failure, when this outcome carries one.
+    pub(crate) fn failure(&self) -> Option<&CommandError> {
+        match self {
+            Self::Core(outcome) => outcome.failure(),
+            Self::Status(_) => None,
+        }
+    }
+}
 
 /// Writes a native outcome to the appropriate stream and chooses its process
 /// status. Write and flush failures are classified per stream and
@@ -37,7 +70,7 @@ use super::normalize::strip_ansi;
 /// it is not a parallel path.
 #[doc(hidden)]
 pub fn render_text(
-    result: CommandOutcome<String>,
+    result: impl Into<RenderOutcome>,
     stdout: &mut impl Write,
     stderr: &mut impl Write,
 ) -> ExitCode {
@@ -237,19 +270,19 @@ fn write_stderr_line(stderr: &mut impl Write, text: &str) -> Result<(), OutputFa
 /// `{phase} hook failure: {message}` line each, in the deterministic
 /// order dispatch produced them (after failures in reverse registration
 /// order, then finally failures in reverse registration order). When
-/// the primary outcome is not a failure (success or explicit exit) but
-/// secondaries exist, the first secondary fixes the process status. A
-/// native `ExitCode` explicit-exit status is reduced to binary
-/// success/failure here; classified codes (standard or
+/// the primary outcome is not a failure (success or a silent native
+/// status) but secondaries exist, the first secondary fixes the
+/// process status. A native `ExitCode` status outcome is reduced to
+/// binary success/failure here; classified codes (standard or
 /// validated custom) keep their value.
 pub(crate) fn render_text_with_secondary(
-    result: CommandOutcome<String>,
+    result: impl Into<RenderOutcome>,
     secondary: &[SecondaryFailure],
     stdout: &mut impl Write,
     stderr: &mut impl Write,
 ) -> ExitCode {
     render_with_secondary_and_rendering(
-        result,
+        result.into(),
         secondary,
         &[],
         PipelineRendering::Text,
@@ -274,7 +307,7 @@ pub(crate) fn render_text_with_secondary(
 /// status the document reports is the status the process returns:
 /// no post-document collapse and never a second stderr line.
 pub(crate) fn render_with_secondary_and_rendering(
-    result: CommandOutcome<String>,
+    result: impl Into<RenderOutcome>,
     secondary: &[SecondaryFailure],
     diagnostics: &[MachineDiagnostic],
     rendering: PipelineRendering,
@@ -282,7 +315,7 @@ pub(crate) fn render_with_secondary_and_rendering(
     stderr: &mut impl Write,
 ) -> ExitCode {
     render_with_secondary_and_styling(
-        result,
+        result.into(),
         secondary,
         diagnostics,
         rendering,
@@ -302,10 +335,11 @@ fn write_secondary_failure(
 ) -> io::Result<()> {
     stderr.write_all(phase_label(failure.phase()).as_bytes())?;
     stderr.write_all(b" hook failure: ")?;
+    let message = rendered_message(failure.error());
     if styled || !cfg!(feature = "color") {
-        write_terminated_message(stderr, failure.error().message())
+        write_terminated_message(stderr, &message)
     } else {
-        let message = strip_ansi(failure.error().message());
+        let message = strip_ansi(&message);
         write_terminated_message(stderr, &message)
     }
 }
@@ -331,7 +365,7 @@ fn write_secondary_lines(
 /// secondary fixes it, otherwise the outcome's own binary status.
 /// Output failures on stderr keep this status; stdout failures
 /// supersede it.
-fn intended_status(result: &CommandOutcome<String>, secondary: &[SecondaryFailure]) -> ExitCode {
+fn intended_status(result: &RenderOutcome, secondary: &[SecondaryFailure]) -> ExitCode {
     if let Some(error) = result.failure() {
         return validated_exit_code(error.exit_code());
     }
@@ -339,18 +373,18 @@ fn intended_status(result: &CommandOutcome<String>, secondary: &[SecondaryFailur
         return validated_exit_code(first.error().exit_code());
     }
     match result {
-        CommandOutcome::Success(_) => ExitCode::SUCCESS,
-        CommandOutcome::ExplicitExit(code) => super::native_return::binary_exit_code(*code),
+        RenderOutcome::Core(CommandOutcome::Success(_)) => ExitCode::SUCCESS,
+        RenderOutcome::Status(code) => super::native_return::binary_exit_code(*code),
         // Established by the primary-failure return above: a
         // Failure outcome never reaches this match.
-        CommandOutcome::Failure(_) => {
+        RenderOutcome::Core(CommandOutcome::Failure(_)) => {
             unreachable!("primary failures return through the failure check above")
         }
     }
 }
 
 pub(crate) fn render_with_secondary_and_styling(
-    result: CommandOutcome<String>,
+    result: impl Into<RenderOutcome>,
     secondary: &[SecondaryFailure],
     diagnostics: &[MachineDiagnostic],
     rendering: PipelineRendering,
@@ -358,13 +392,14 @@ pub(crate) fn render_with_secondary_and_styling(
     stdout: &mut impl Write,
     stderr: &mut impl Write,
 ) -> ExitCode {
+    let result = result.into();
     // Secondary-failure precedence (see module doc), decided
     // before any stream write so a stderr failure can keep it.
     let intended = intended_status(&result, secondary);
-    let primary_is_failure = matches!(result, CommandOutcome::Failure(_));
+    let primary_is_failure = result.failure().is_some();
     if rendering == PipelineRendering::Machine && (primary_is_failure || !secondary.is_empty()) {
         let stdout_failure = match &result {
-            CommandOutcome::Success(text) => {
+            RenderOutcome::Core(CommandOutcome::Success(text)) => {
                 write_all_classified(FailureStream::Stdout, stdout, text.as_bytes()).err()
             }
             _ => None,
@@ -395,7 +430,7 @@ pub(crate) fn render_with_secondary_and_styling(
         };
     }
     match &result {
-        CommandOutcome::Success(text) => {
+        RenderOutcome::Core(CommandOutcome::Success(text)) => {
             match write_all_classified(FailureStream::Stdout, stdout, text.as_bytes()) {
                 Ok(()) => {
                     let _ = write_secondary_lines(stderr, secondary, styled.stderr);
@@ -443,16 +478,16 @@ pub(crate) fn render_with_secondary_and_styling(
         // Native ExitCode returns reduce to binary success/failure
         // in both renderings; the conversion in the normalization
         // stage already reduced preserved returns, and reducing
-        // again here keeps directly constructed explicit exits on
+        // again here keeps directly constructed status outcomes on
         // the same rule.
-        CommandOutcome::ExplicitExit(_) => {
+        RenderOutcome::Status(_) => {
             let _ = write_secondary_lines(stderr, secondary, styled.stderr);
             intended
         }
-        CommandOutcome::Failure(error) => {
+        RenderOutcome::Core(CommandOutcome::Failure(error)) => {
             // Once stderr fails, no secondary line is attempted
             // and the primary code stands.
-            if write_stderr_line(stderr, error.message()).is_err() {
+            if write_stderr_line(stderr, &rendered_message(error)).is_err() {
                 return intended;
             }
             let _ = write_secondary_lines(stderr, secondary, styled.stderr);

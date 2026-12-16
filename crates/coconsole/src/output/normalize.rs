@@ -7,6 +7,7 @@ use crate::core_contracts::outcome::CommandOutcome;
 use crate::execution::SyncOutcome;
 
 use super::mode::{PipelineRendering, StyledStreams};
+use super::render::RenderOutcome;
 
 /// Normalization stage of the single output pipeline: maps
 /// the dispatch result to the core outcome. Display text is already
@@ -22,19 +23,21 @@ pub(super) fn normalize_sync_outcome(
     result: Result<SyncOutcome, CommandError>,
     rendering: PipelineRendering,
     styled: StyledStreams,
-) -> CommandOutcome<String> {
+) -> RenderOutcome {
     match result {
         // Display text (help/version) is the recorded exception: it
         // stays display text on stdout under every rendering
         // and never reaches machine normalization.
-        Ok(SyncOutcome::Display(text)) => CommandOutcome::Success(if styled.stdout {
-            text
-        } else {
-            match strip_ansi(&text) {
-                Cow::Borrowed(_) => text,
-                Cow::Owned(stripped) => stripped,
-            }
-        }),
+        Ok(SyncOutcome::Display(text)) => {
+            RenderOutcome::Core(CommandOutcome::Success(if styled.stdout {
+                text
+            } else {
+                match strip_ansi(&text) {
+                    Cow::Borrowed(_) => text,
+                    Cow::Owned(stripped) => stripped,
+                }
+            }))
+        }
         Ok(SyncOutcome::Returned(value)) => {
             let preserved = super::native_return::preserve_erased_native_return(value);
             match rendering {
@@ -49,11 +52,13 @@ pub(super) fn normalize_sync_outcome(
             let error = crate::input::secret::replace_secret_failure(error);
             // Only Clap-rendered texts carry ANSI, and only with the
             // `color` feature; without it, handler messages stay verbatim.
-            CommandOutcome::Failure(if styled.stderr || !cfg!(feature = "color") {
-                error
-            } else {
-                sanitized_error(error)
-            })
+            RenderOutcome::Core(CommandOutcome::Failure(
+                if styled.stderr || !cfg!(feature = "color") {
+                    error
+                } else {
+                    sanitized_error(error)
+                },
+            ))
         }
     }
 }

@@ -16,7 +16,7 @@ fn run<'a>(
     recorder: Recorder<'static>,
 ) -> Result<String, CommandError> {
     let (origin, count) = transfer::COMMAND.__parse_positionals(argv)?;
-    Ok((transfer::COMMAND.__typed().invoker().handler())(
+    Ok((transfer::COMMAND.__typed().invoker().sync_invoker().unwrap().handler())(
         origin, recorder, count,
     ))
 }

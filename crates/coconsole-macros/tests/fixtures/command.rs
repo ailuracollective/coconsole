@@ -39,7 +39,7 @@ mod handlers {
 
     pub fn use_private() {
         private();
-        (private::COMMAND.__typed().invoker().handler())();
+        (private::COMMAND.__typed().invoker().sync_invoker().unwrap().handler())();
     }
 }
 
@@ -77,17 +77,17 @@ fn main() {
         renamed_facade::__internal::ExecutionMode::Async
     );
     // Calling either generated invoker must agree with calling its original handler.
-    assert_eq!(start(Watts(2)), (sync.invoker().handler())(Watts(2)));
+    assert_eq!(start(Watts(2)), (sync.invoker().sync_invoker().unwrap().handler())(Watts(2)));
     assert_eq!(
         complete(handlers::power_off(Watts(2))),
-        complete((asynchronous.invoker().handler())(Watts(2))),
+        complete((asynchronous.invoker().async_invoker().unwrap().handler())(Watts(2))),
     );
     #[cfg(any(unix, windows))]
     {
         let restricted = handlers::inspect::COMMAND.__typed();
         assert_eq!(
             handlers::inspect(Watts(3)),
-            (restricted.invoker().handler())(Watts(3))
+            (restricted.invoker().sync_invoker().unwrap().handler())(Watts(3))
         );
     }
     handlers::use_private();

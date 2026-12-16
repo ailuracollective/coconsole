@@ -11,11 +11,11 @@ use std::{cell::Cell, error::Error as _, io};
 use coconsole::__internal::{
     CommandError, CommandIdentity, CommandMetadata, CommandName, CommandOutcome,
     CommandSpellingCollision, FlagInput, FlagMode, FlagRules, InputKind, NativeValue, OutputMode,
-    PreparedValueFlag, PreservedNative, PublicInput, ResolveError, SchemaVersion, Validation,
-    invoke_native, invoke_native_async, invoke_native_async_erased, invoke_native_async_with_mode,
-    invoke_native_with_mode, missing_service_registry, normalize_command_output_preserved,
-    normalize_native_return, prepare_value_flag, resolve_service_error, take_globals,
-    validate_command_spellings,
+    PreparedValueFlag, PreservedNative, PublicInput, RenderOutcome, ResolveError, SchemaVersion,
+    Validation, invoke_native, invoke_native_async, invoke_native_async_erased,
+    invoke_native_async_with_mode, invoke_native_with_mode, missing_service_registry,
+    normalize_command_output_preserved, normalize_native_return, prepare_value_flag,
+    resolve_service_error, take_globals, validate_command_spellings,
 };
 use coconsole::CommandOutput;
 use coconsole_test_support::complete;
@@ -32,7 +32,7 @@ fn invoke_native_boxes_supported_return_into_the_erasure_chain() {
 
     let outcome = normalize_native_return(Box::new("hello".to_string()));
     match outcome {
-        CommandOutcome::Success(text) => assert_eq!(text, "hello\n"),
+        RenderOutcome::Core(CommandOutcome::Success(text)) => assert_eq!(text, "hello\n"),
         other => panic!("expected success, got {other:?}"),
     }
 }

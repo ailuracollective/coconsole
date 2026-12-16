@@ -37,65 +37,74 @@ impl Application {
     }
 
     /// Completes an application with one root command and no subcommands.
-    pub fn root<C>(self, command: C) -> ComposedApplication<C> {
-        ComposedApplication {
+    pub fn root<C>(self, command: C) -> RootApplication<C> {
+        RootApplication {
             identity: self.identity,
-            composition: ApplicationComposition::Root(command),
+            command,
         }
     }
 
     /// Completes an application with an explicitly composed command set.
-    pub fn commands<C>(self, commands: C) -> ComposedApplication<C> {
-        ComposedApplication {
+    pub fn commands<C>(self, commands: C) -> CommandApplication<C> {
+        CommandApplication {
             identity: self.identity,
-            composition: ApplicationComposition::Commands(commands),
+            commands,
         }
     }
 }
 
-/// A composed application, parameterized by its composition input.
+/// A composed application with one standalone root command.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct ComposedApplication<C> {
+pub struct RootApplication<C> {
     /// The application identity selected at composition.
     identity: ApplicationIdentity,
-    /// The root command or explicit command set input.
-    composition: ApplicationComposition<C>,
+    /// The single root command input.
+    command: C,
 }
 
-impl<C> ComposedApplication<C> {
+impl<C> RootApplication<C> {
     /// The identity selected for this application.
     pub fn identity(&self) -> &ApplicationIdentity {
         &self.identity
     }
 
-    /// The root or explicitly composed command input.
-    pub fn composition(&self) -> &ApplicationComposition<C> {
-        &self.composition
+    /// The root command input selected at composition.
+    pub fn command(&self) -> &C {
+        &self.command
     }
 }
 
-/// Distinguishes the root-only model from explicit command composition.
+/// A composed application with an explicitly composed command set.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub enum ApplicationComposition<C> {
-    /// One root command without subcommands.
-    Root(C),
-    /// A command set assembled explicitly by the application.
-    Commands(C),
+pub struct CommandApplication<C> {
+    /// The application identity selected at composition.
+    identity: ApplicationIdentity,
+    /// The explicit command set input.
+    commands: C,
+}
+
+impl<C> CommandApplication<C> {
+    /// The identity selected for this application.
+    pub fn identity(&self) -> &ApplicationIdentity {
+        &self.identity
+    }
+
+    /// The explicit command set input selected at composition.
+    pub fn commands(&self) -> &C {
+        &self.commands
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Application, ApplicationComposition};
+    use super::Application;
 
     #[test]
     fn root_application_keeps_only_its_identity_and_root_input() {
         let application = Application::new("greet").root("greet-command");
 
         assert_eq!(application.identity().name(), "greet");
-        assert_eq!(
-            application.composition(),
-            &ApplicationComposition::Root("greet-command")
-        );
+        assert_eq!(*application.command(), "greet-command");
     }
 
     #[test]
@@ -103,9 +112,6 @@ mod tests {
         let application = Application::new("tool").commands(["build", "check"]);
 
         assert_eq!(application.identity().name(), "tool");
-        assert_eq!(
-            application.composition(),
-            &ApplicationComposition::Commands(["build", "check"])
-        );
+        assert_eq!(application.commands(), &["build", "check"]);
     }
 }

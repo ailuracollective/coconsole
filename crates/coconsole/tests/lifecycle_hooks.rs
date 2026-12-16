@@ -3,6 +3,7 @@
 use crate::common::ExecutionMode;
 use coconsole::{CancellationToken, HookKind, HookRegistrationError, Hooks, Services};
 use coconsole_test_support::complete_immediately;
+use std::sync::Arc;
 
 mod common;
 
@@ -218,19 +219,20 @@ fn generated_adapters_are_stored_and_invoke_with_frozen_services() {
     assert!(finally.async_adapter().is_none());
 
     // A required dependency without a registry reports the missing registry.
-    let missing = before.sync_adapter().unwrap()(None, CancellationToken::new()).unwrap_err();
+    let missing =
+        before.sync_adapter().unwrap()(None, Arc::new(CancellationToken::new())).unwrap_err();
     assert!(
         missing.to_string().contains("no frozen service registry"),
         "unexpected error: {missing}"
     );
 
-    before.sync_adapter().unwrap()(Some(&registry), CancellationToken::new()).unwrap();
+    before.sync_adapter().unwrap()(Some(&registry), Arc::new(CancellationToken::new())).unwrap();
     complete_immediately(
-        after.async_adapter().unwrap()(Some(&registry), CancellationToken::new()),
+        after.async_adapter().unwrap()(Some(&registry), Arc::new(CancellationToken::new())),
         "hook future must complete immediately",
     )
     .unwrap();
-    finally.sync_adapter().unwrap()(None, CancellationToken::new()).unwrap();
+    finally.sync_adapter().unwrap()(None, Arc::new(CancellationToken::new())).unwrap();
 
     let calls = crate::common::CALLS.lock().unwrap().clone();
     assert_eq!(calls, ["before:ready", "after:ready", "finally"]);

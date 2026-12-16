@@ -1,7 +1,9 @@
 //! Before/secondary hook runners for both dispatch paths.
 
 use crate::core_contracts::error::CommandError;
-use crate::core_contracts::lifecycle::{CancellationToken, HookKind, LifecyclePhase};
+use std::sync::Arc;
+
+use crate::core_contracts::lifecycle::{CancellationSource, HookKind, LifecyclePhase};
 use crate::core_contracts::outcome::SecondaryFailure;
 use coconsole_container::FrozenServices;
 
@@ -18,7 +20,7 @@ use crate::HookSet;
 pub(super) fn run_before_hooks_sync(
     hooks: Option<&HookSet>,
     services: Option<&FrozenServices>,
-    cancellation: &CancellationToken,
+    cancellation: &Arc<dyn CancellationSource>,
 ) -> Result<(), CommandError> {
     let Some(hooks) = hooks else {
         return Ok(());
@@ -49,7 +51,7 @@ pub(super) fn run_before_hooks_sync(
 pub(super) async fn run_before_hooks_async(
     hooks: Option<&HookSet>,
     services: Option<&FrozenServices>,
-    cancellation: &CancellationToken,
+    cancellation: &Arc<dyn CancellationSource>,
 ) -> Result<(), CommandError> {
     let Some(hooks) = hooks else {
         return Ok(());
@@ -86,7 +88,7 @@ pub(super) async fn run_before_hooks_async(
 pub(super) fn run_secondary_hooks_sync(
     hooks: Option<&HookSet>,
     services: Option<&FrozenServices>,
-    cancellation: &CancellationToken,
+    cancellation: &Arc<dyn CancellationSource>,
     kind: HookKind,
     phase: LifecyclePhase,
 ) -> Vec<SecondaryFailure> {
@@ -119,7 +121,7 @@ pub(super) fn run_secondary_hooks_sync(
 pub(super) async fn run_secondary_hooks_async(
     hooks: Option<&HookSet>,
     services: Option<&FrozenServices>,
-    cancellation: &CancellationToken,
+    cancellation: &Arc<dyn CancellationSource>,
     kind: HookKind,
     phase: LifecyclePhase,
 ) -> Vec<SecondaryFailure> {
