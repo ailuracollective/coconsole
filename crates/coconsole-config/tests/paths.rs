@@ -9,12 +9,11 @@ mod common;
 
 use std::path::{Path, PathBuf};
 
-use coconsole_config::{LocationOrigin, PathResolver};
-use coconsole_core::ApplicationIdentity;
+use coconsole_config::{LocationOrigin, PathResolver, PathSlug};
 use common::TestDir;
 
-fn identity() -> ApplicationIdentity {
-    ApplicationIdentity::new("my-app")
+fn identity() -> PathSlug {
+    PathSlug::new("my-app")
 }
 
 /// A resolver over a temp config root and a temp working directory:

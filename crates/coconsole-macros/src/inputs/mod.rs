@@ -33,9 +33,7 @@ pub(crate) mod spellings;
 
 pub(crate) use crate::support::fresh_local;
 pub(crate) use adapter::{async_adapter, sync_adapter};
-pub(crate) use bind::{
-    bind_value, check_group_scope, flag_binder, group_binder, has_group, positional_binder,
-};
+pub(crate) use bind::{bind_value, flag_binder, group_binder, has_group, positional_binder};
 pub(crate) use classify::{is_bool, option_argument, repeatable_element};
 pub(crate) use collect::collect;
 pub(crate) use metadata_gen::metadata;

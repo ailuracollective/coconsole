@@ -4,6 +4,18 @@
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
 pub struct CommandName<'a>(&'a str);
 
+/// Whether `value` is a nonempty CLI token, not an option.
+///
+/// Single source for command spellings and application invocation
+/// names alike.
+pub fn is_cli_token(value: &str) -> bool {
+    !value.is_empty()
+        && !value.starts_with('-')
+        && !value
+            .chars()
+            .any(|ch| ch.is_whitespace() || ch.is_control())
+}
+
 impl<'a> CommandName<'a> {
     /// Wraps a command name.
     pub const fn new(value: &'a str) -> Self {
@@ -12,12 +24,7 @@ impl<'a> CommandName<'a> {
 
     /// Whether this spelling is a nonempty CLI token, not an option.
     pub fn is_cli_token(self) -> bool {
-        !self.0.is_empty()
-            && !self.0.starts_with('-')
-            && !self
-                .0
-                .chars()
-                .any(|ch| ch.is_whitespace() || ch.is_control())
+        is_cli_token(self.0)
     }
 
     /// The name as text.

@@ -26,47 +26,193 @@ impl ShortFlag {
 }
 
 /// How a named option is presented to the parser.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum FlagMode {
     /// Presence is true; omission is false. It consumes no value.
+    #[default]
     Switch,
     /// The option consumes one value of the declared Rust type per
     /// occurrence (repeatable options collect every occurrence).
     Value,
 }
 
+/// Named declaration data for one flag-shaped input.
+///
+/// Built through [`FlagSpec::new`] so adding a field does not break
+/// generated or external callers that construct flags through the
+/// constructor.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct FlagSpec<'a> {
+    /// Whether this option consumes a value.
+    pub mode: FlagMode,
+    /// Optional single-character short.
+    pub short: Option<ShortFlag>,
+    /// Optional aliases for the named option.
+    pub aliases: &'a [CommandName<'a>],
+    /// Whether an invocation must supply this option explicitly.
+    /// Switches and options with a declared default are not required;
+    /// an absent optional value binds as `None`.
+    pub required: bool,
+    /// Whether the option may occur repeatedly, collecting every
+    /// supplied value in invocation order instead of rejecting a
+    /// second occurrence. Only value-bearing options may set this.
+    pub repeatable: bool,
+    /// Author-declared flag rules, when any.
+    pub rules: Option<FlagRules<'a>>,
+    /// Author-declared help text, when any.
+    pub help: Option<&'a str>,
+    /// Validated primitive value shape, when recognized.
+    pub value_shape: Option<ValueShapeTag>,
+}
+
+impl<'a> FlagSpec<'a> {
+    /// Creates declaration data for one named flag input.
+    pub const fn new(
+        mode: FlagMode,
+        short: Option<ShortFlag>,
+        aliases: &'a [CommandName<'a>],
+        required: bool,
+        repeatable: bool,
+    ) -> Self {
+        Self {
+            mode,
+            short,
+            aliases,
+            required,
+            repeatable,
+            rules: None,
+            help: None,
+            value_shape: None,
+        }
+    }
+
+    /// Whether this option consumes a value.
+    pub const fn mode(&self) -> FlagMode {
+        self.mode
+    }
+
+    /// Optional single-character short.
+    pub const fn short(&self) -> Option<ShortFlag> {
+        self.short
+    }
+
+    /// Optional aliases for the named option.
+    pub const fn aliases(&self) -> &'a [CommandName<'a>] {
+        self.aliases
+    }
+
+    /// Whether an invocation must supply this option explicitly.
+    pub const fn required(&self) -> bool {
+        self.required
+    }
+
+    /// Whether the option may occur repeatedly.
+    pub const fn repeatable(&self) -> bool {
+        self.repeatable
+    }
+
+    /// Author-declared flag rules, when any.
+    pub const fn rules(&self) -> Option<FlagRules<'a>> {
+        self.rules
+    }
+
+    /// Author-declared help text, when any.
+    pub const fn help(&self) -> Option<&'a str> {
+        self.help
+    }
+
+    /// Validated primitive value shape, when recognized.
+    pub const fn value_shape(&self) -> Option<ValueShapeTag> {
+        self.value_shape
+    }
+}
+
+/// A validated opaque tag naming a facade-declared value shape.
+///
+/// Constructible only from the closed tag vocabulary through
+/// [`ValueShapeTag::from_static`]; unknown or misspelled tags are
+/// rejected at construction instead of silently degrading in the
+/// facade.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub struct ValueShapeTag(&'static str);
+
+impl ValueShapeTag {
+    /// Validates one static tag against the closed shape vocabulary.
+    pub const fn from_static(value: &'static str) -> Option<Self> {
+        if str_eq("custom", value)
+            || str_eq("string", value)
+            || str_eq("bool", value)
+            || str_eq("u8", value)
+            || str_eq("u16", value)
+            || str_eq("u32", value)
+            || str_eq("u64", value)
+            || str_eq("u128", value)
+            || str_eq("usize", value)
+            || str_eq("i8", value)
+            || str_eq("i16", value)
+            || str_eq("i32", value)
+            || str_eq("i64", value)
+            || str_eq("i128", value)
+            || str_eq("isize", value)
+            || str_eq("f32", value)
+            || str_eq("f64", value)
+        {
+            Some(Self(value))
+        } else {
+            None
+        }
+    }
+
+    /// The validated tag text.
+    pub const fn as_str(self) -> &'static str {
+        self.0
+    }
+}
+
+/// Byte-string equality usable in const contexts.
+const fn str_eq(a: &str, b: &str) -> bool {
+    let a = a.as_bytes();
+    let b = b.as_bytes();
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut index = 0;
+    while index < a.len() {
+        if a[index] != b[index] {
+            return false;
+        }
+        index += 1;
+    }
+    true
+}
+
 /// The source kind of a public command input.
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum InputKind<'a> {
     /// A positional input (`#[arg]`).
-    Positional,
-    /// A named option (`#[flag]`).
-    Flag {
-        /// Whether this option consumes a value.
-        mode: FlagMode,
-        /// Optional single-character short.
-        short: Option<ShortFlag>,
-        /// Optional aliases for the named option.
-        aliases: &'a [CommandName<'a>],
-        /// Whether an invocation must supply this option explicitly.
-        /// Switches and options with a declared default are not required;
-        /// an absent optional value binds as `None`.
-        required: bool,
-        /// Whether the option may occur repeatedly, collecting every
-        /// supplied value in invocation order instead of rejecting a
-        /// second occurrence. Only value-bearing options may set this.
-        repeatable: bool,
+    Positional {
+        /// Author-declared help text, when any.
+        help: Option<&'a str>,
+        /// Validated primitive value shape, when recognized.
+        value_shape: Option<ValueShapeTag>,
     },
+    /// A named option (`#[flag]`).
+    Flag(FlagSpec<'a>),
     /// An explicit grouped-input declaration (`#[args]`).
     Group {
         /// Ordered public members declared inside the group.
         members: &'a [PublicInput<'a>],
+        /// Author-declared help text, when any.
+        help: Option<&'a str>,
     },
 }
 
 /// Whether a validation rule can be represented by machine metadata.
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
-pub enum Validation {
+pub enum ValidationRepresentability {
     /// The validation has no custom rule beyond representable metadata.
     None,
     /// A custom validator exists but cannot be represented faithfully.
@@ -114,50 +260,6 @@ impl<'a> FlagRules<'a> {
     }
 }
 
-/// The primitive value shape a parser may validate before binding.
-///
-/// Declaration data only: a runtime may project recognized shapes
-/// onto its own parser (the facade's Clap adapter does), while
-/// [`Custom`](ValueKind::Custom) keeps string collection and lets
-/// the generated binder parse and report.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
-pub enum ValueKind {
-    /// Binder-parsed type (every unrecognized or custom type).
-    Custom,
-    /// `String` text.
-    String,
-    /// `bool` text (`true`/`false`).
-    Bool,
-    /// `u8` value.
-    U8,
-    /// `u16` value.
-    U16,
-    /// `u32` value.
-    U32,
-    /// `u64` value.
-    U64,
-    /// `u128` value.
-    U128,
-    /// `usize` value.
-    Usize,
-    /// `i8` value.
-    I8,
-    /// `i16` value.
-    I16,
-    /// `i32` value.
-    I32,
-    /// `i64` value.
-    I64,
-    /// `i128` value.
-    I128,
-    /// `isize` value.
-    Isize,
-    /// `f32` value.
-    F32,
-    /// `f64` value.
-    F64,
-}
-
 /// A public command input carried by metadata.
 ///
 /// Injection-only parameters are intentionally absent from this type.
@@ -168,59 +270,79 @@ pub struct PublicInput<'a> {
     /// The declared input kind.
     kind: InputKind<'a>,
     /// The representability validation for this input.
-    validation: Validation,
-    /// Author-declared rules for this option, when it is a flag.
-    rules: Option<FlagRules<'a>>,
-    /// Author-declared help text, when any.
-    help: Option<&'a str>,
-    /// Recognized primitive value shape, when any.
-    value_kind: ValueKind,
+    validation: ValidationRepresentability,
 }
 
 impl<'a> PublicInput<'a> {
     /// Creates a public input description.
-    pub const fn new(name: CommandName<'a>, kind: InputKind<'a>, validation: Validation) -> Self {
+    pub const fn new(
+        name: CommandName<'a>,
+        kind: InputKind<'a>,
+        validation: ValidationRepresentability,
+    ) -> Self {
         Self {
             name,
             kind,
             validation,
-            rules: None,
-            help: None,
-            value_kind: ValueKind::Custom,
         }
     }
 
-    /// Attaches declared flag rules for effective metadata consumers.
+    /// Attaches declared flag rules for effective metadata consumers;
+    /// only flag inputs carry rules.
     pub const fn with_flag_rules(mut self, rules: FlagRules<'a>) -> Self {
-        self.rules = Some(rules);
+        if let InputKind::Flag(spec) = &mut self.kind {
+            spec.rules = Some(rules);
+        }
         self
     }
 
     /// Attaches author-declared help text for this input.
     pub const fn with_help(mut self, help: &'a str) -> Self {
-        self.help = Some(help);
+        match &mut self.kind {
+            InputKind::Positional { help: slot, .. } | InputKind::Group { help: slot, .. } => {
+                *slot = Some(help)
+            }
+            InputKind::Flag(spec) => spec.help = Some(help),
+        }
         self
     }
 
     /// Author-declared help text for this input, if any.
     pub const fn help(&self) -> Option<&'a str> {
-        self.help
+        match &self.kind {
+            InputKind::Positional { help, .. } | InputKind::Group { help, .. } => *help,
+            InputKind::Flag(spec) => spec.help,
+        }
     }
 
-    /// Attaches the recognized primitive value shape of this input.
-    pub const fn with_value_kind(mut self, value_kind: ValueKind) -> Self {
-        self.value_kind = value_kind;
+    /// Attaches a validated value-shape tag to a positional or flag
+    /// input; group labels carry no value shape.
+    pub const fn with_value_shape(mut self, value_shape: ValueShapeTag) -> Self {
+        match &mut self.kind {
+            InputKind::Positional {
+                value_shape: slot, ..
+            } => *slot = Some(value_shape),
+            InputKind::Flag(spec) => spec.value_shape = Some(value_shape),
+            InputKind::Group { .. } => {}
+        }
         self
     }
 
-    /// Recognized primitive value shape, or `Custom`.
-    pub const fn value_kind(&self) -> ValueKind {
-        self.value_kind
+    /// Validated value-shape tag, or `None` for binder parsing.
+    pub const fn value_shape(&self) -> Option<ValueShapeTag> {
+        match &self.kind {
+            InputKind::Positional { value_shape, .. } => *value_shape,
+            InputKind::Flag(spec) => spec.value_shape,
+            InputKind::Group { .. } => None,
+        }
     }
 
     /// Rules authored for this option, if any.
     pub const fn flag_rules(&self) -> Option<FlagRules<'a>> {
-        self.rules
+        match &self.kind {
+            InputKind::Flag(spec) => spec.rules,
+            _ => None,
+        }
     }
 
     /// The effective public name of this input.
@@ -234,7 +356,7 @@ impl<'a> PublicInput<'a> {
     }
 
     /// The representability of validation for this input.
-    pub const fn validation(&self) -> Validation {
+    pub const fn validation(&self) -> ValidationRepresentability {
         self.validation
     }
 }
@@ -242,8 +364,8 @@ impl<'a> PublicInput<'a> {
 #[cfg(test)]
 mod tests {
     use super::super::{
-        CommandIdentity, CommandMetadata, CommandName, FlagMode, FlagRules, InputKind, PublicInput,
-        ShortFlag, Validation,
+        CommandIdentity, CommandMetadata, CommandName, FlagMode, FlagRules, FlagSpec, InputKind,
+        PublicInput, ShortFlag, ValidationRepresentability,
     };
     use crate::test_support::{SCHEMA_V1, flag_input};
 
@@ -251,39 +373,41 @@ mod tests {
     fn metadata_distinguishes_positions_named_flags_and_explicit_group() {
         const GROUP_MEMBERS: &[PublicInput<'static>] = &[PublicInput::new(
             CommandName::new("out"),
-            InputKind::Flag {
-                mode: FlagMode::Value,
-                repeatable: false,
-                short: None,
-                aliases: &[],
-                required: true,
-            },
-            Validation::None,
+            InputKind::Flag(FlagSpec::new(FlagMode::Value, None, &[], true, false)),
+            ValidationRepresentability::None,
         )];
 
+        const LOUD: &[CommandName<'static>] = &[CommandName::new("loud")];
         const INPUTS: &[PublicInput<'static>] = &[
             PublicInput::new(
                 CommandName::new("name"),
-                InputKind::Positional,
-                Validation::None,
+                InputKind::Positional {
+                    help: None,
+                    value_shape: None,
+                },
+                ValidationRepresentability::None,
             ),
             PublicInput::new(
                 CommandName::new("verbose"),
-                InputKind::Flag {
-                    mode: FlagMode::Value,
-                    repeatable: false,
-                    short: Some(ShortFlag::new('v').unwrap()),
-                    aliases: &[CommandName::new("loud")],
-                    required: true,
-                },
-                Validation::None,
+                InputKind::Flag(FlagSpec::new(
+                    FlagMode::Value,
+                    Some(match ShortFlag::new('v') {
+                        Some(value) => value,
+                        None => panic!("valid short"),
+                    }),
+                    LOUD,
+                    true,
+                    false,
+                )),
+                ValidationRepresentability::None,
             ),
             PublicInput::new(
                 CommandName::new("output"),
                 InputKind::Group {
                     members: GROUP_MEMBERS,
+                    help: None,
                 },
-                Validation::CustomUnrepresentable,
+                ValidationRepresentability::CustomUnrepresentable,
             ),
         ];
 
@@ -300,19 +424,25 @@ mod tests {
             .collect();
         assert_eq!(names, vec!["name", "verbose", "output"]);
 
-        assert_eq!(metadata.inputs()[0].kind(), InputKind::Positional);
+        assert_eq!(
+            metadata.inputs()[0].kind(),
+            InputKind::Positional {
+                help: None,
+                value_shape: None,
+            }
+        );
 
         match metadata.inputs()[1].kind() {
-            InputKind::Flag { short, aliases, .. } => {
-                assert_eq!(short.unwrap().get(), 'v');
-                assert_eq!(aliases.len(), 1);
-                assert_eq!(aliases[0].as_str(), "loud");
+            InputKind::Flag(spec) => {
+                assert_eq!(spec.short().unwrap().get(), 'v');
+                assert_eq!(spec.aliases().len(), 1);
+                assert_eq!(spec.aliases()[0].as_str(), "loud");
             }
             other => panic!("expected named flag, got {other:?}"),
         }
 
         match metadata.inputs()[2].kind() {
-            InputKind::Group { members } => {
+            InputKind::Group { members, .. } => {
                 assert_eq!(members.len(), 1);
                 assert_eq!(members[0].name().as_str(), "out");
             }

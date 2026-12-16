@@ -133,6 +133,6 @@ fn multithread_flavor_without_the_feature_fails_without_polling() {
     )
     .unwrap_err();
     assert!(error.message().contains("tokio-multithread"), "{error}");
-    assert_eq!(error.exit_code(), 1);
+    assert_eq!(coconsole::exit_code(&error), 1);
     assert_eq!(CALLS.load(Ordering::SeqCst), 0);
 }

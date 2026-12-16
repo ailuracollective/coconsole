@@ -72,7 +72,6 @@ pub(crate) fn expand(args: TokenStream, mut function: ItemFn) -> Result<TokenStr
     let machine_disabled = options.machine_disabled;
     let metadata_type = syn::parse_quote!(#facade::__internal::CommandMetadata<'static>);
     let metadata_inputs = inputs::metadata(&public_inputs, &facade);
-    let checks = inputs::check_group_scope(&public_inputs, &facade);
     let adapter = inputs::sync_adapter(&public_inputs, &analysis, &facade, name)?;
     let install_adapter = if adapter.is_empty() {
         quote!(::core::option::Option::None)
@@ -95,7 +94,6 @@ pub(crate) fn expand(args: TokenStream, mut function: ItemFn) -> Result<TokenStr
     let metadata = syn::parse_quote!({
         use #facade::__internal::{CommandIdentity, CommandMetadata, CommandName, SchemaVersion};
         const INPUTS: &[#facade::__internal::PublicInput<'static>] = #metadata_inputs;
-        #checks
         const ALIASES: &[CommandName<'static>] = &[#(CommandName::new(#aliases)),*];
         CommandMetadata::new(
             CommandIdentity::new(CommandName::new(#declared), CommandName::new(#effective), &[]),
@@ -140,7 +138,7 @@ pub(crate) fn expand(args: TokenStream, mut function: ItemFn) -> Result<TokenStr
         pub const COMMAND: #facade::__internal::CommandDescriptor<Declaration> =
             #facade::__internal::generated_command(
                 Declaration { _private: () },
-                |declaration| *declaration.__typed().declaration().meta(),
+                |declaration| *declaration.__typed().meta(),
                 #install_adapter,
                 #install_async_adapter,
                 #machine_disabled,

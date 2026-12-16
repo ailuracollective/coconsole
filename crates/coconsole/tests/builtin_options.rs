@@ -1,8 +1,10 @@
 //! Verifies display fast paths, reservations and advertised capabilities.
 
 mod common;
+use crate::common::FlagSpec;
 use crate::common::{
-    CommandName, FlagMode, InputKind, ParseOutcome, Parser, PublicInput, ShortFlag, Validation,
+    CommandName, FlagMode, InputKind, ParseOutcome, Parser, PublicInput, ShortFlag,
+    ValidationRepresentability,
 };
 use coconsole::{Application, Commands, command};
 
@@ -90,10 +92,11 @@ fn nested_help_flag_and_subcommand_select_scope_while_version_stays_at_root() {
         Ok(ParseOutcome::Invoke(_))
     ));
     assert_eq!(
-        parser
-            .parse(["app", "project", "execute", "-V"])
-            .unwrap_err()
-            .exit_code(),
+        coconsole::exit_code(
+            &parser
+                .parse(["app", "project", "execute", "-V"])
+                .unwrap_err()
+        ),
         2
     );
 }
@@ -113,25 +116,25 @@ fn reserved_spellings_fail_preflight_in_the_scope_that_owns_them() {
     const COLLISIONS: &[PublicInput<'static>] = &[
         PublicInput::new(
             CommandName::new("assist"),
-            InputKind::Flag {
-                mode: FlagMode::Switch,
-                repeatable: false,
-                short: None,
-                aliases: &[CommandName::new("help")],
-                required: false,
-            },
-            Validation::None,
+            InputKind::Flag(FlagSpec::new(
+                FlagMode::Switch,
+                None,
+                &[CommandName::new("help")],
+                false,
+                false,
+            )),
+            ValidationRepresentability::None,
         ),
         PublicInput::new(
             CommandName::new("verbose"),
-            InputKind::Flag {
-                mode: FlagMode::Switch,
-                repeatable: false,
-                short: ShortFlag::new('V'),
-                aliases: &[],
-                required: false,
-            },
-            Validation::None,
+            InputKind::Flag(FlagSpec::new(
+                FlagMode::Switch,
+                ShortFlag::new('V'),
+                &[],
+                false,
+                false,
+            )),
+            ValidationRepresentability::None,
         ),
     ];
     let commands = Commands::compose(|commands| commands.register(execute::COMMAND)).unwrap();
@@ -180,7 +183,10 @@ fn json_and_other_unimplemented_capabilities_are_not_advertised() {
     let text = display(parser.parse(["app", "--help"]).unwrap());
     for option in ["--quiet", "--non-interactive"] {
         assert!(!text.contains(option));
-        assert_eq!(parser.parse(["app", option]).unwrap_err().exit_code(), 2);
+        assert_eq!(
+            coconsole::exit_code(&parser.parse(["app", option]).unwrap_err()),
+            2
+        );
     }
     #[cfg(feature = "json")]
     {
@@ -195,6 +201,9 @@ fn json_and_other_unimplemented_capabilities_are_not_advertised() {
     #[cfg(not(feature = "json"))]
     {
         assert!(!text.contains("--json"), "{text}");
-        assert_eq!(parser.parse(["app", "--json"]).unwrap_err().exit_code(), 2);
+        assert_eq!(
+            coconsole::exit_code(&parser.parse(["app", "--json"]).unwrap_err()),
+            2
+        );
     }
 }

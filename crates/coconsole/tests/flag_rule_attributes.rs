@@ -18,7 +18,7 @@ fn conflicts_are_rejected_before_the_handler_runs() {
 
     let app = Application::new("tool").root(publish::COMMAND).unwrap();
     let err = execute_root(&app, None, ["tool", "--publish", "--format", "json"]).unwrap_err();
-    assert_eq!(err.exit_code(), 2);
+    assert_eq!(coconsole::exit_code(&err), 2);
     assert!(
         err.to_string().contains("conflicts with '--format'"),
         "{err}"
@@ -48,7 +48,7 @@ fn requires_are_enforced_before_the_handler_runs() {
 
     let app = Application::new("tool").root(refresh::COMMAND).unwrap();
     let err = execute_root(&app, None, ["tool", "--refresh"]).unwrap_err();
-    assert_eq!(err.exit_code(), 2);
+    assert_eq!(coconsole::exit_code(&err), 2);
     assert!(err.to_string().contains("requires '--download'"), "{err}");
     assert_eq!(CALLS.load(Ordering::Relaxed), 0);
 

@@ -42,34 +42,29 @@ pub(crate) fn emit(
         output,
         invoker_arg,
     } = spec;
-    let (descriptor, invoker, callable, declaration, invoker_variant) = match (*kind, asynchronous)
-    {
+    let (descriptor, invoker, callable, invoker_variant) = match (*kind, asynchronous) {
         (DescriptorKind::Command, false) => (
             quote!(Command),
             quote!(SyncInvoker),
             quote!(::core::ops::Fn),
-            quote!(CommandDeclaration),
             quote!(Sync),
         ),
         (DescriptorKind::Command, true) => (
             quote!(Command),
             quote!(AsyncInvoker),
             quote!(::core::ops::AsyncFn),
-            quote!(CommandDeclaration),
             quote!(Async),
         ),
         (DescriptorKind::Hook, false) => (
             quote!(Hook),
             quote!(SyncInvoker),
             quote!(::core::ops::Fn),
-            quote!(HookDeclaration),
             quote!(Sync),
         ),
         (DescriptorKind::Hook, true) => (
             quote!(Hook),
             quote!(AsyncInvoker),
             quote!(::core::ops::AsyncFn),
-            quote!(HookDeclaration),
             quote!(Async),
         ),
     };
@@ -91,7 +86,7 @@ pub(crate) fn emit(
             impl #callable(#(#param_types),*) -> #output + ::core::marker::Copy,
         > {
             #facade::__internal::#descriptor::new(
-                #facade::__internal::#declaration::new(const { #metadata }),
+                const { #metadata },
                 #facade::__internal::#invoker_type::#invoker_variant(
                     #facade::__internal::#invoker::new(#invoker_arg),
                 ),

@@ -538,7 +538,7 @@ fn invalid_usage_maps_to_its_kind_and_exit_code_2() {
 #[test]
 fn custom_kind_keeps_its_exit_code_without_a_new_taxonomy_value() {
     let document = MachineErrorDocument::new(
-        Some(&CommandError::custom(7, "policy rejected").unwrap()),
+        Some(&coconsole::custom_error(7, "policy rejected").unwrap()),
         &[],
         &[],
     );
@@ -576,7 +576,7 @@ fn failing_handler_plus_two_failing_finalizers_is_one_folded_document() {
     let secondary = [
         SecondaryFailure::new(
             LifecyclePhase::Finally,
-            CommandError::custom(7, "cleanup a failed").unwrap(),
+            coconsole::custom_error(7, "cleanup a failed").unwrap(),
         ),
         SecondaryFailure::new(
             LifecyclePhase::Finally,
@@ -605,7 +605,7 @@ fn failing_handler_plus_two_failing_finalizers_is_one_folded_document() {
 fn secondaries_without_a_primary_failure_emit_a_null_error() {
     let secondary = [SecondaryFailure::new(
         LifecyclePhase::After,
-        CommandError::custom(3, "after failed").unwrap(),
+        coconsole::custom_error(3, "after failed").unwrap(),
     )];
 
     let document = MachineErrorDocument::new(None, &secondary, &[]);

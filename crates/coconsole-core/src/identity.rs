@@ -2,7 +2,29 @@
 //! standalone root command and explicitly composed commands. Composition
 //! behaviour (builders and run entry points) lives in the facade.
 
+use thiserror::Error;
+
+use crate::metadata::is_cli_token;
+
+/// An application invocation name rejected at validation, carrying the
+/// rejected name for diagnostics.
+#[derive(Clone, Debug, Eq, Error, PartialEq)]
+#[error("invalid application name {name:?}: expected a single non-option token")]
+pub struct InvalidApplicationName {
+    /// The rejected name as supplied.
+    name: String,
+}
+
+impl InvalidApplicationName {
+    /// The rejected name.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+}
+
 /// Stable identity carried from application composition into invocation.
+///
+/// Only constructible validated: the name is a nonempty CLI token.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ApplicationIdentity {
     /// The user-facing invocation name.
@@ -10,9 +32,20 @@ pub struct ApplicationIdentity {
 }
 
 impl ApplicationIdentity {
-    /// Creates an identity for parser-neutral application composition.
-    pub fn new(name: impl Into<String>) -> Self {
-        Self { name: name.into() }
+    /// Creates an identity after validating that `name` is a nonempty
+    /// CLI token (not an option, no whitespace or control characters).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`InvalidApplicationName`] when the name is empty, starts
+    /// with `-`, or contains whitespace or control characters.
+    pub fn try_new(name: impl Into<String>) -> Result<Self, InvalidApplicationName> {
+        let name = name.into();
+        if is_cli_token(&name) {
+            Ok(Self { name })
+        } else {
+            Err(InvalidApplicationName { name })
+        }
     }
 
     /// The application name used as its user-facing invocation identity.
@@ -30,10 +63,14 @@ pub struct Application {
 
 impl Application {
     /// Starts composing an application with its user-facing name.
-    pub fn new(name: impl Into<String>) -> Self {
-        Self {
-            identity: ApplicationIdentity::new(name),
-        }
+    ///
+    /// # Errors
+    ///
+    /// Returns [`InvalidApplicationName`] when the name is not a CLI token.
+    pub fn new(name: impl Into<String>) -> Result<Self, InvalidApplicationName> {
+        Ok(Self {
+            identity: ApplicationIdentity::try_new(name)?,
+        })
     }
 
     /// Completes an application with one root command and no subcommands.
@@ -97,11 +134,13 @@ impl<C> CommandApplication<C> {
 
 #[cfg(test)]
 mod tests {
-    use super::Application;
+    use super::{Application, ApplicationIdentity};
 
     #[test]
     fn root_application_keeps_only_its_identity_and_root_input() {
-        let application = Application::new("greet").root("greet-command");
+        let application = Application::new("greet")
+            .expect("valid application name")
+            .root("greet-command");
 
         assert_eq!(application.identity().name(), "greet");
         assert_eq!(*application.command(), "greet-command");
@@ -109,9 +148,26 @@ mod tests {
 
     #[test]
     fn explicitly_composed_application_keeps_its_command_set_input() {
-        let application = Application::new("tool").commands(["build", "check"]);
+        let application = Application::new("tool")
+            .expect("valid application name")
+            .commands(["build", "check"]);
 
         assert_eq!(application.identity().name(), "tool");
         assert_eq!(application.commands(), &["build", "check"]);
+    }
+
+    #[test]
+    fn identity_rejects_non_cli_tokens_and_retains_the_rejected_name() {
+        for invalid in ["", "-flag", "two words", "tab\tname"] {
+            let error = ApplicationIdentity::try_new(invalid).expect_err("invalid name");
+            assert_eq!(error.name(), invalid);
+            assert!(error.to_string().contains("invalid application name"));
+        }
+        assert_eq!(
+            ApplicationIdentity::try_new("valid-name")
+                .expect("valid name")
+                .name(),
+            "valid-name"
+        );
     }
 }

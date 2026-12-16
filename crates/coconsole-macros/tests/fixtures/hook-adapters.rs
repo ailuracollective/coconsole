@@ -86,15 +86,21 @@ fn main() {
 
     // Typed descriptors carry mode, kind, and declared name.
     let sync_typed = local::pub_before::HOOK.__typed();
-    assert_eq!(sync_typed.execution_mode(), ExecutionMode::Sync);
+    assert!(matches!(
+        sync_typed.invoker(),
+        renamed_facade::__internal::HookInvoker::Sync(_)
+    ));
     assert_eq!(
-        sync_typed.declaration().meta().declared_name(),
+        sync_typed.meta().declared_name(),
         "pub_before"
     );
-    assert_eq!(sync_typed.declaration().meta().kind(), HookKind::Before);
+    assert_eq!(sync_typed.meta().kind(), HookKind::Before);
     let async_typed = local::crate_after::HOOK.__typed();
-    assert_eq!(async_typed.execution_mode(), ExecutionMode::Async);
-    assert_eq!(async_typed.declaration().meta().kind(), HookKind::After);
+    assert!(matches!(
+        async_typed.invoker(),
+        renamed_facade::__internal::HookInvoker::Async(_)
+    ));
+    assert_eq!(async_typed.meta().kind(), HookKind::After);
 
     let summary: Vec<(&str, HookKind, ExecutionMode)> = set
         .entries()

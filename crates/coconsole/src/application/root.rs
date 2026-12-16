@@ -66,7 +66,7 @@ impl core::ops::DerefMut for ParserRef<'_> {
 impl<D> RootApplication<D> {
     /// Name of the executable invocation, independent of the Rust handler name.
     pub fn name(&self) -> &str {
-        self.application.identity.name()
+        self.application.name()
     }
 
     pub(crate) fn services(&self) -> Option<&FrozenServices> {

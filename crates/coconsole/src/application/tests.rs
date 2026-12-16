@@ -1,15 +1,21 @@
 use super::*;
 use crate::__internal::{
     CommandIdentity, CommandMetadata, CommandName, InputKind, PublicInput, SchemaVersion,
-    Validation, generated_command,
+    ValidationRepresentability, generated_command,
 };
 
 #[test]
 fn rejects_bad_root_metadata_before_binding() {
     // Malformed technical descriptor: repeated positionals cannot be published.
     const NAME: CommandName<'static> = CommandName::new("value");
-    const INPUT: PublicInput<'static> =
-        PublicInput::new(NAME, InputKind::Positional, Validation::None);
+    const INPUT: PublicInput<'static> = PublicInput::new(
+        NAME,
+        InputKind::Positional {
+            help: None,
+            value_shape: None,
+        },
+        ValidationRepresentability::None,
+    );
     const INPUTS: &[PublicInput<'static>] = &[INPUT, INPUT];
     let descriptor = generated_command(
         (),

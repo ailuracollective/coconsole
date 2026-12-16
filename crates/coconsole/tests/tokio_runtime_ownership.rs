@@ -80,7 +80,7 @@ fn handler_error_propagates_through_owned_runtime() {
         panic!("expected handler result")
     };
     let result = *value.downcast::<Result<String, CommandError>>().unwrap();
-    assert_eq!(result.unwrap_err().exit_code(), 2);
+    assert_eq!(coconsole::exit_code(&result.unwrap_err()), 2);
 }
 
 // S6: an entered handle is an existing runtime; refusal does not poison it.
@@ -97,7 +97,7 @@ fn nested_refusal_with_entered_handle_keeps_outer_runtime_usable() {
     {
         let _guard = outer.handle().enter();
         let error = execute_root_tokio(&app, None, ["tool"]).unwrap_err();
-        assert_eq!(error.exit_code(), 1);
+        assert_eq!(coconsole::exit_code(&error), 1);
     }
     assert_eq!(CALLS.load(Ordering::SeqCst), 0);
     outer.block_on(async {

@@ -25,7 +25,7 @@ fn root_displays_or_binds_before_invoking() {
         assert!(matches!(outcome, SyncOutcome::Display(text) if text.contains("tool")));
     }
     let err = execute_root(&app, None, ["tool", "bad"]).unwrap_err();
-    assert_eq!(err.exit_code(), 2);
+    assert_eq!(coconsole::exit_code(&err), 2);
     assert_eq!(CALLS.load(Ordering::Relaxed), 0);
 
     let outcome = execute_root(&app, None, ["tool", "-v", "41"]).unwrap();
@@ -72,9 +72,9 @@ fn nested_route_executes_only_the_selected_leaf_with_its_own_binder() {
         ["tool", "project", "ci", "missing", "42", "value"],
     ] {
         assert_eq!(
-            execute_nested("tool", &commands, &[], None, None, None, args)
-                .unwrap_err()
-                .exit_code(),
+            coconsole::exit_code(
+                &execute_nested("tool", &commands, &[], None, None, None, args).unwrap_err()
+            ),
             2,
         );
     }
@@ -130,7 +130,7 @@ fn unsupported_modes_do_not_construct_futures_or_services() {
         ["tool", "injected"],
     )
     .unwrap_err();
-    assert_eq!(err.exit_code(), 1);
+    assert_eq!(coconsole::exit_code(&err), 1);
     assert!(
         err.message().contains("no frozen service registry"),
         "{err}"
@@ -145,7 +145,7 @@ fn unsupported_modes_do_not_construct_futures_or_services() {
         ["tool", "deferred"],
     )
     .unwrap_err();
-    assert_eq!(err.exit_code(), 1);
+    assert_eq!(coconsole::exit_code(&err), 1);
 }
 
 #[test]

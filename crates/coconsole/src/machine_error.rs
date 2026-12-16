@@ -16,7 +16,6 @@
 //! exact-string tests in both configurations.
 
 use std::borrow::Cow;
-use std::error::Error;
 
 use crate::core_contracts::{
     error::{CommandError, CommandErrorKind},
@@ -74,6 +73,7 @@ impl MachineErrorKind {
             CommandErrorKind::ConfirmationDeclined => Self::ConfirmationDeclined,
             CommandErrorKind::ProtectionBlocked => Self::ProtectionBlocked,
             CommandErrorKind::Custom(_) => Self::Custom,
+            _ => Self::GeneralFailure,
         }
     }
 }
@@ -117,7 +117,7 @@ impl MachineError {
         Self {
             kind: MachineErrorKind::from_core(error.kind()),
             message: rendered_message(error),
-            exit_code: error.exit_code(),
+            exit_code: crate::exit_policy::exit_code(error),
             // The decision carries `source` when the error has one: the
             // immediate source's display text, omitted entirely when
             // core holds no source.
@@ -164,7 +164,7 @@ impl MachineSecondaryFailure {
             phase: failure.phase(),
             kind: MachineErrorKind::from_core(error.kind()),
             message: rendered_message(error),
-            exit_code: error.exit_code(),
+            exit_code: crate::exit_policy::exit_code(error),
         }
     }
 
@@ -384,7 +384,7 @@ pub(crate) fn render_error_document_borrowed(
         };
         push_json_string(&mut out, &message);
         out.push_str(",\"exit_code\":");
-        out.push_str(&error.exit_code().to_string());
+        out.push_str(&crate::exit_policy::exit_code(error).to_string());
         out.push('}');
     }
     out.push_str("],\"diagnostics\":[");
@@ -408,7 +408,7 @@ fn push_borrowed_error(out: &mut String, error: &CommandError) {
     out.push_str(",\"message\":");
     push_json_string(out, &rendered_message(error));
     out.push_str(",\"exit_code\":");
-    out.push_str(&error.exit_code().to_string());
+    out.push_str(&crate::exit_policy::exit_code(error).to_string());
     if let Some(source) = error.source() {
         out.push_str(",\"source\":");
         push_json_string(out, &source.to_string());

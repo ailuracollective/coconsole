@@ -1,9 +1,10 @@
 //! Production Clap translation exercised without runtime or terminal I/O.
 
 mod common;
+use crate::common::FlagSpec;
 use crate::common::{
     CommandName, FlagInput, FlagMode, FlagRules, InputKind, Invocation, ParseOutcome, Parser,
-    PublicInput, ShortFlag, Validation,
+    PublicInput, ShortFlag, ValidationRepresentability,
 };
 use coconsole::{Application, Args, Commands, command};
 
@@ -64,14 +65,14 @@ const fn option(
 ) -> PublicInput<'static> {
     PublicInput::new(
         CommandName::new(name),
-        InputKind::Flag {
+        InputKind::Flag(FlagSpec::new(
             mode,
             short,
             aliases,
-            required: matches!(mode, FlagMode::Value),
-            repeatable: false,
-        },
-        Validation::None,
+            matches!(mode, FlagMode::Value),
+            false,
+        )),
+        ValidationRepresentability::None,
     )
 }
 
@@ -111,7 +112,7 @@ fn standalone_help_and_results_use_declared_inputs() {
 
     // A malformed CLI produces usage, before a caller can invoke a handler.
     let error = parser.parse(["scale", "14", "--unknown"]).unwrap_err();
-    assert_eq!(error.exit_code(), 2);
+    assert_eq!(coconsole::exit_code(&error), 2);
     assert!(error.message().contains("--unknown"));
 }
 
@@ -222,7 +223,7 @@ fn global_placement_and_aliases_preserve_exactly_one_explicit_occurrence() {
     let error = parser
         .parse(["app", "--publish", "project", "ci", "build", "test"])
         .unwrap_err();
-    assert_eq!(error.exit_code(), 2);
+    assert_eq!(coconsole::exit_code(&error), 2);
     assert!(error.message().contains("requires '--profile'"));
 }
 
@@ -273,7 +274,7 @@ fn rejects_global_repetition_across_levels_and_at_the_same_level() {
         ][..],
     ] {
         let error = parser.parse(args).unwrap_err();
-        assert_eq!(error.exit_code(), 2);
+        assert_eq!(coconsole::exit_code(&error), 2);
         assert!(
             error.message().contains("once") || error.message().contains("multiple times"),
             "{error}"
@@ -298,7 +299,7 @@ fn rejects_invalid_metadata_before_clap_builds_any_scope() {
         let Err(error) = Parser::nested("app", &tree(), globals) else {
             panic!("invalid builder was accepted");
         };
-        assert_eq!(error.exit_code(), 1);
+        assert_eq!(coconsole::exit_code(&error), 1);
         assert!(error.message().contains(message), "{error}");
     }
 }
@@ -316,7 +317,7 @@ fn declared_help_text_renders_for_positional_and_flag() {
 
     // Declared help is metadata: arguments without it carry none.
     let declaration = greet::COMMAND.__typed();
-    let inputs = declaration.declaration().meta().inputs();
+    let inputs = declaration.meta().inputs();
     let declared: Vec<Option<&str>> = inputs.iter().map(|input| input.help()).collect();
     assert_eq!(
         declared,

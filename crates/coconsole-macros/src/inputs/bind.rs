@@ -151,23 +151,6 @@ pub(crate) fn has_group(inputs: &[Input<'_>]) -> bool {
     inputs.iter().any(|input| matches!(input.kind, Kind::Group))
 }
 
-/// Emits const assertions that no input conflicts with an earlier CLI name or short option.
-pub(crate) fn check_group_scope(inputs: &[Input<'_>], facade: &Path) -> TokenStream {
-    if !has_group(inputs) {
-        return TokenStream::new();
-    }
-    let checks = inputs.iter().enumerate().skip(1).map(|(index, input)| {
-        let name = &input.name;
-        quote_spanned! {name.span()=>
-            const _: () = ::core::assert!(
-                !#facade::__internal::input_conflicts_with_previous(INPUTS, #index),
-                ::core::concat!("input declaration '", #name, "' conflicts with an earlier CLI name or short option"),
-            );
-        }
-    });
-    quote!(#(#checks)*)
-}
-
 pub(crate) fn group_binder(inputs: &[Input<'_>], facade: &Path) -> TokenStream {
     let pos = fresh_local("pos");
     let flags = fresh_local("flags");

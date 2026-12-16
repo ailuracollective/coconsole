@@ -122,5 +122,5 @@ pub(super) fn sanitized_error(error: CommandError) -> CommandError {
     if &*stripped == error.message() {
         return error;
     }
-    CommandError::rebuild(error.kind(), stripped.into_owned())
+    CommandError::from_parts_for_facade(error.kind(), stripped.into_owned())
 }

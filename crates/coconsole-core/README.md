@@ -41,7 +41,9 @@ runs until a host (the facade) executes it:
 ```rust
 use coconsole_core::Application;
 
-let application = Application::new("greet").root("greet-command");
+let application = Application::new("greet")
+    .expect("valid application name")
+    .root("greet-command");
 
 assert_eq!(application.identity().name(), "greet");
 assert_eq!(*application.command(), "greet-command");

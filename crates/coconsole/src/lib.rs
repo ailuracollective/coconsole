@@ -44,11 +44,13 @@ pub use commands::{CommandSet, Commands, RegistrationError};
 pub use hooks::{HookEntry, HookRegistrationError, HookSet, Hooks};
 
 pub use crate::execution::CancellationToken;
+pub use crate::exit_policy::{CommandErrorExitCode, InvalidCustomCode, custom_error, exit_code};
 pub use coconsole_core::capability::{Availability, Capability, CapabilityBoundary};
-pub use coconsole_core::error::{CommandError, InvalidCustomCode};
+pub use coconsole_core::error::CommandError;
+pub use coconsole_core::identity::InvalidApplicationName;
 pub use coconsole_core::lifecycle::{
     Authorization, CancellationSource, ExecutionContext, HookKind, LifecyclePhase, Plan,
-    PlannedDecision, PlannedOutcome, planned_decision,
+    PlannedDecision, PlannedOutcome, ProtectionBlocked, planned_decision,
 };
 pub use coconsole_core::outcome::SecondaryFailure;
 
@@ -98,6 +100,7 @@ pub use machine_error::{
     MachineSecondaryFailure,
 };
 pub use output::OutputMode;
+pub use parser::ValueKind;
 
 mod application;
 mod commands;
@@ -107,6 +110,7 @@ mod console;
 mod core_contracts;
 mod dispatch;
 mod execution;
+mod exit_policy;
 mod hooks;
 mod input;
 mod machine_error;
@@ -145,20 +149,21 @@ pub mod __internal {
     };
     #[cfg(feature = "tokio")]
     pub use crate::execution::{TokioFlavor, execute_nested_tokio, execute_root_tokio};
+    pub use crate::exit_policy::{
+        CommandErrorExitCode, InvalidCustomCode, custom_error, exit_code, kind_exit_code,
+    };
     pub use crate::hooks::{AsyncHookAdapter, HookDescriptor, SyncHookAdapter, generated_hook};
     pub use crate::input::flag_rules::{
         PreparedValueFlag, bind_value_flag, prepare_value_flag, validate_flag_presence_only,
         validate_flag_rules,
     };
-    pub use crate::parser::{Invocation, ParseOutcome, Parser};
-    pub use coconsole_core::command::{
-        AsyncInvoker, Command, CommandDeclaration, ExecutionMode, Invoker, SyncInvoker,
-    };
-    pub use coconsole_core::error::{CommandError, InvalidCustomCode};
+    pub use crate::parser::{Invocation, ParseOutcome, Parser, ValueKind};
+    pub use coconsole_core::command::{AsyncInvoker, Command, ExecutionMode, Invoker, SyncInvoker};
+    pub use coconsole_core::error::CommandError;
     pub use coconsole_core::metadata::{
         CommandIdentity, CommandMetadata, CommandName, CommandSpellingCollision, FlagMode,
-        FlagRules, InputKind, PublicInput, SchemaVersion, ShortFlag, Validation, ValueKind,
-        input_conflicts_with_previous, validate_command_spellings,
+        FlagRules, FlagSpec, InputKind, PublicInput, SchemaVersion, ShortFlag,
+        ValidationRepresentability, ValueShapeTag, validate_command_spellings,
     };
 
     #[cfg(feature = "json")]
@@ -183,8 +188,8 @@ pub mod __internal {
     };
     pub use coconsole_core::capability::{Availability, Capability, CapabilityBoundary};
     pub use coconsole_core::lifecycle::{
-        CancellationSource, ExecutionContext, Hook, HookDeclaration, HookInvoker, HookKind,
-        HookMetadata, LifecyclePhase,
+        CancellationSource, ExecutionContext, Hook, HookInvoker, HookKind, HookMetadata,
+        LifecyclePhase,
     };
     pub use coconsole_core::outcome::{CommandOutcome, SecondaryFailure};
 

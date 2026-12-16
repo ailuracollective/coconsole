@@ -123,7 +123,7 @@ fn finally_hook_dispatch_contract() {
     let outcome = exec_root_sync(None, set, sync_failing_leaf::COMMAND).unwrap();
     let error = returned_result(outcome).unwrap_err();
     assert_eq!(error.message(), "handler failed");
-    assert_eq!(error.exit_code(), 2);
+    assert_eq!(coconsole::exit_code(&error), 2);
     assert_eq!(take_calls(), ["handler", "finally_c", "finally_a"]);
 
     // C. Adapter failure before the handler body (missing registry): the
@@ -141,7 +141,7 @@ fn finally_hook_dispatch_contract() {
         "unexpected error: {}",
         error.message()
     );
-    assert_eq!(error.exit_code(), 1);
+    assert_eq!(coconsole::exit_code(&error), 1);
     assert_eq!(take_calls(), ["after_a", "finally_c", "finally_a"]);
 
     // D. Multiple failing finalizers: every finalizer still runs in reverse
@@ -177,7 +177,7 @@ fn finally_hook_dispatch_contract() {
     let outcome = exec_root_sync(None, set, sync_failing_leaf::COMMAND).unwrap();
     let error = returned_result(outcome).unwrap_err();
     assert_eq!(error.message(), "handler failed");
-    assert_eq!(error.exit_code(), 2);
+    assert_eq!(coconsole::exit_code(&error), 2);
     assert_eq!(take_calls(), ["handler", "finally_a", "failing_finally"]);
 
     // F. Async success with mixed finalizer modes in reverse order, handler
@@ -206,7 +206,7 @@ fn finally_hook_dispatch_contract() {
     let outcome = complete(exec_root_async(None, set, async_failing_leaf::COMMAND)).unwrap();
     let error = returned_result(outcome).unwrap_err();
     assert_eq!(error.message(), "async handler failed");
-    assert_eq!(error.exit_code(), 1);
+    assert_eq!(coconsole::exit_code(&error), 1);
     assert_eq!(take_calls(), ["handler", "finally_a", "async_finally_a"]);
 
     // H. Async path with failing async and sync finalizers: remaining
@@ -255,7 +255,7 @@ fn finally_hook_dispatch_contract() {
     .unwrap();
     let error = exec_root_sync(None, set, sync_leaf::COMMAND).unwrap_err();
     assert_eq!(error.message(), "before hook failed");
-    assert_eq!(error.exit_code(), 1);
+    assert_eq!(coconsole::exit_code(&error), 1);
     assert_eq!(take_calls(), ["failing_before", "finally_c", "finally_a"]);
 
     // K. Async before-hook failure on the async path: same finalization,
@@ -576,7 +576,7 @@ mod probes {
         let outcome = complete(exec_root_async(None, set, failing_async_leaf::COMMAND)).unwrap();
         let error = returned_result(outcome).unwrap_err();
         assert_eq!(error.message(), "async handler boom");
-        assert_eq!(error.exit_code(), 1);
+        assert_eq!(coconsole::exit_code(&error), 1);
         assert_eq!(
             take_calls(),
             ["handler", "async_fin_fail", "fin_fail", "fin_a"]

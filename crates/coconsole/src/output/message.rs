@@ -13,6 +13,7 @@ pub(crate) fn phase_label(phase: LifecyclePhase) -> &'static str {
         LifecyclePhase::Handler => "handler",
         LifecyclePhase::After => "after",
         LifecyclePhase::Finally => "finally",
+        _ => "unknown",
     }
 }
 

@@ -61,9 +61,9 @@ fn main() {
     let grouped_descriptor = grouped::COMMAND.__typed();
     let direct_descriptor = direct::COMMAND.__typed();
     // Only the group's metadata is flattened for comparison; the injected service does not appear.
-    let grouped_metadata = grouped_descriptor.declaration().meta().inputs();
-    let direct_metadata = direct_descriptor.declaration().meta().inputs();
-    let InputKind::Group { members } = grouped_metadata[1].kind() else {
+    let grouped_metadata = grouped_descriptor.meta().inputs();
+    let direct_metadata = direct_descriptor.meta().inputs();
+    let InputKind::Group { members, .. } = grouped_metadata[1].kind() else {
         panic!("missing group");
     };
     let leaves: Vec<PublicInput<'_>> = std::iter::once(grouped_metadata[0])
@@ -90,14 +90,14 @@ fn main() {
         .__parse_inputs(["dist"], value)
         .err()
         .unwrap();
-    assert_eq!(error.exit_code(), 2);
+    assert_eq!(renamed_facade::exit_code(&error), 2);
     assert_eq!(error.message(), "missing positional argument 'origin'");
     // A bad named value fails conversion inside the group, before invocation.
     let error = grouped::COMMAND
         .__parse_inputs(["dist", "src"], |_| Some(FlagInput::Value("invalid")))
         .err()
         .unwrap();
-    assert_eq!(error.exit_code(), 2);
+    assert_eq!(renamed_facade::exit_code(&error), 2);
     assert_eq!(
         error.message(),
         "invalid value 'invalid' for '--jobs <JOBS>': invalid digit found in string"

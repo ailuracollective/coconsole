@@ -28,24 +28,7 @@ pub trait CancellationSource: Any + Send + Sync {
     /// If cancellation was already requested, the future is
     /// immediately ready.
     fn cancelled(&self) -> Pin<Box<dyn Future<Output = ()> + Send + '_>>;
-}
 
-/// A cancellation source that never cancels.
-///
-/// The default held by a context built without a runtime-supplied
-/// source; awaiting its [`cancelled`](CancellationSource::cancelled)
-/// future never resolves.
-#[derive(Debug, Default)]
-pub struct NoopCancellationSource;
-
-impl CancellationSource for NoopCancellationSource {
-    fn is_cancelled(&self) -> bool {
-        false
-    }
-
-    fn cancel(&self) {}
-
-    fn cancelled(&self) -> Pin<Box<dyn Future<Output = ()> + Send + '_>> {
-        Box::pin(std::future::pending())
-    }
+    /// A short diagnostic label naming this source implementation.
+    fn debug_label(&self) -> &'static str;
 }

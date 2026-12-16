@@ -16,7 +16,7 @@ fn greet(
 
 fn main() {
     let declaration = greet::COMMAND.__typed();
-    let inputs = declaration.declaration().meta().inputs();
+    let inputs = declaration.meta().inputs();
     let help: Vec<Option<&str>> = inputs.iter().map(|input| input.help()).collect();
     assert_eq!(
         help,

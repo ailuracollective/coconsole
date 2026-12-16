@@ -172,7 +172,7 @@ fn async_handler_error_is_returned_as_the_command_result() {
         panic!("expected native handler result")
     };
     let result = *value.downcast::<Result<String, CommandError>>().unwrap();
-    assert_eq!(result.unwrap_err().exit_code(), 2);
+    assert_eq!(coconsole::exit_code(&result.unwrap_err()), 2);
 }
 
 #[test]
@@ -218,7 +218,7 @@ fn async_dependency_failure_prevents_the_handler() {
         .root(total::COMMAND)
         .unwrap();
     let err = complete(execute_root_async(&app, None, ["tool"])).unwrap_err();
-    assert_eq!(err.exit_code(), 1);
+    assert_eq!(coconsole::exit_code(&err), 1);
     assert!(err.message().contains("depot refused"), "{err}");
     assert_eq!(CALLS.load(Ordering::SeqCst), 0);
 }
@@ -289,7 +289,7 @@ fn sync_path_still_rejects_async_handlers_without_polling() {
         ["tool", "deferred"],
     )
     .unwrap_err();
-    assert_eq!(err.exit_code(), 1);
+    assert_eq!(coconsole::exit_code(&err), 1);
     assert_eq!(CALLS.load(Ordering::SeqCst), 0);
 }
 

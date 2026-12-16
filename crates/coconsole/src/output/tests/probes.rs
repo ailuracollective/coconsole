@@ -77,7 +77,7 @@ fn stderr_partial_primary_line_keeps_status_and_skips_secondaries() {
         secondary(LifecyclePhase::After, CommandError::general("after boom")),
         secondary(
             LifecyclePhase::Finally,
-            CommandError::custom(7, "finally boom").unwrap(),
+            crate::exit_policy::custom_error(7, "finally boom").unwrap(),
         ),
     ];
     let mut stdout: Vec<u8> = Vec::new();
@@ -165,7 +165,7 @@ fn machine_status_outcome_with_secondary_never_touches_stdout() {
     // the status through the document.
     let secondaries = [secondary(
         LifecyclePhase::Finally,
-        CommandError::custom(3, "cleanup failed").unwrap(),
+        crate::exit_policy::custom_error(3, "cleanup failed").unwrap(),
     )];
     let mut stdout = ScriptedWriter::new(vec![ScriptStep::Err(io::ErrorKind::BrokenPipe)], vec![]);
     let mut stderr: Vec<u8> = Vec::new();
@@ -194,7 +194,7 @@ fn text_secondary_line_failure_midway_stops_later_lines_and_keeps_first_code() {
         secondary(LifecyclePhase::After, CommandError::general("first boom")),
         secondary(
             LifecyclePhase::Before,
-            CommandError::custom(7, "second boom").unwrap(),
+            crate::exit_policy::custom_error(7, "second boom").unwrap(),
         ),
         secondary(LifecyclePhase::Finally, CommandError::general("third boom")),
     ];
@@ -240,7 +240,7 @@ fn text_secondary_line_failure_midway_stops_later_lines_and_keeps_first_code() {
 fn text_stdout_partial_write_supersedes_secondary_custom_code() {
     let secondaries = [secondary(
         LifecyclePhase::Finally,
-        CommandError::custom(7, "cleanup failed").unwrap(),
+        crate::exit_policy::custom_error(7, "cleanup failed").unwrap(),
     )];
     let mut stdout = ScriptedWriter::new(
         vec![

@@ -29,7 +29,7 @@ impl CommandApplication {
 
     fn tree_exec(&self, per_call_mode: Option<OutputMode>) -> TreeExec<'_> {
         TreeExec::application(
-            self.application.identity.name(),
+            self.application.name(),
             &self.commands,
             self.commands.global_flags(),
             self.application.services.as_ref(),

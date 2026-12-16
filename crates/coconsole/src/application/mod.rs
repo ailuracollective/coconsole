@@ -3,7 +3,7 @@
 
 use std::process::ExitCode;
 
-use crate::core_contracts::{ApplicationIdentity, metadata::CommandName};
+use crate::core_contracts::ApplicationIdentity;
 use coconsole_container::FrozenServices;
 
 use crate::{
@@ -19,14 +19,10 @@ use crate::execution::TokioFlavor;
 /// The invocation name supplied at the root must be one CLI token, exactly
 /// like a command spelling: composition fails before any parser or handler
 /// sees the application when it is empty, an option, or contains whitespace.
-fn validate_application_name(name: &str) -> Result<(), RegistrationError> {
-    if CommandName::new(name).is_cli_token() {
-        Ok(())
-    } else {
-        Err(RegistrationError::InvalidApplicationName {
-            name: name.to_owned(),
-        })
-    }
+fn validated_application_identity(name: &str) -> Result<ApplicationIdentity, RegistrationError> {
+    ApplicationIdentity::try_new(name).map_err(|_| RegistrationError::InvalidApplicationName {
+        name: name.to_owned(),
+    })
 }
 
 /// Starts composing a declarative root or explicitly registered command tree.
@@ -58,7 +54,7 @@ fn validate_application_name(name: &str) -> Result<(), RegistrationError> {
 /// `--version`/`-V` displays the version; any other invocation is a usage
 /// error.
 pub struct Application {
-    identity: ApplicationIdentity,
+    name: String,
     version: Option<String>,
     services: Option<FrozenServices>,
     hooks: Option<HookSet>,
@@ -72,7 +68,7 @@ impl Application {
     /// Sets the invocation name used by the standalone application.
     pub fn new(name: impl Into<String>) -> Self {
         Self {
-            identity: ApplicationIdentity::new(name),
+            name: name.into(),
             version: None,
             services: None,
             hooks: None,
@@ -207,7 +203,7 @@ impl Application {
     /// when `.version(..)` is supplied, `--version`/`-V` displays the
     /// version; any other invocation is a usage error.
     pub fn commands(self, commands: CommandSet) -> Result<CommandApplication, RegistrationError> {
-        validate_application_name(self.identity.name())?;
+        let _ = validated_application_identity(&self.name)?;
         Ok(CommandApplication {
             application: self,
             commands,
@@ -235,7 +231,7 @@ impl Application {
         self,
         descriptor: CommandDescriptor<D>,
     ) -> Result<RootApplication<D>, RegistrationError> {
-        validate_application_name(self.identity.name())?;
+        let _ = validated_application_identity(&self.name)?;
         validate_single_command(&descriptor.metadata())?;
         Ok(RootApplication {
             application: self,
@@ -249,6 +245,13 @@ mod command;
 mod drive;
 mod outcome;
 mod root;
+
+impl Application {
+    /// The draft application name.
+    pub(crate) fn name(&self) -> &str {
+        &self.name
+    }
+}
 
 pub use command::CommandApplication;
 pub use outcome::ProcessOutcome;

@@ -61,21 +61,21 @@ fn complete<T>(future: impl std::future::Future<Output = T>) -> T {
 // Re-exporting the handler name must also carry its companion module.
 fn main() {
     let sync = start::COMMAND.__typed();
-    let identity = sync.declaration().meta().identity();
+    let identity = sync.meta().identity();
     let asynchronous = handlers::power_off::COMMAND.__typed();
     // The Rust name and CLI spelling are distinct; injected types are not CLI inputs.
     assert_eq!(identity.declared_name().as_str(), "power_on");
     assert_eq!(identity.effective_name().as_str(), "power-on");
-    assert!(sync.declaration().meta().inputs().is_empty());
+    assert!(sync.meta().inputs().is_empty());
     // Typed descriptors carry their execution mode.
-    assert_eq!(
-        sync.execution_mode(),
-        renamed_facade::__internal::ExecutionMode::Sync
-    );
-    assert_eq!(
-        asynchronous.execution_mode(),
-        renamed_facade::__internal::ExecutionMode::Async
-    );
+    assert!(matches!(
+        sync.invoker(),
+        renamed_facade::__internal::Invoker::Sync(_)
+    ));
+    assert!(matches!(
+        asynchronous.invoker(),
+        renamed_facade::__internal::Invoker::Async(_)
+    ));
     // Calling either generated invoker must agree with calling its original handler.
     assert_eq!(start(Watts(2)), (sync.invoker().sync_invoker().unwrap().handler())(Watts(2)));
     assert_eq!(

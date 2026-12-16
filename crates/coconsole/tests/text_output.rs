@@ -96,7 +96,7 @@ fn classified_failures_and_unsupported_returns_use_only_stderr() {
         ),
         (
             23,
-            CommandError::custom(23, "rejected").unwrap(),
+            coconsole::custom_error(23, "rejected").unwrap(),
             "rejected\n",
         ),
     ] {
@@ -163,15 +163,15 @@ const HOST_INVALID: [u16; 6] = [0, 1, 2, 141, 256, u16::MAX];
 #[test]
 fn valid_custom_codes_construct_and_keep_their_value() {
     for code in HOST_VALID {
-        let error = CommandError::custom(code, "policy rejected")
+        let error = coconsole::custom_error(code, "policy rejected")
             .unwrap_or_else(|invalid| panic!("custom({code}) must construct: {invalid}"));
-        assert_eq!(error.exit_code(), code, "custom({code})");
+        assert_eq!(coconsole::exit_code(&error), code, "custom({code})");
     }
 }
 #[test]
 fn invalid_custom_codes_are_rejected_at_construction_with_the_code() {
     for code in HOST_INVALID {
-        let invalid = CommandError::custom(code, "policy rejected")
+        let invalid = coconsole::custom_error(code, "policy rejected")
             .expect_err(&format!("custom({code}) must be rejected at construction"));
         assert_eq!(invalid.code(), code, "custom({code})");
         assert_eq!(
@@ -183,7 +183,7 @@ fn invalid_custom_codes_are_rejected_at_construction_with_the_code() {
     }
     // The rejection is the typed error, matchable by name.
     assert!(matches!(
-        CommandError::custom(1, "clash"),
+        coconsole::custom_error(1, "clash"),
         Err(InvalidCustomCode { .. })
     ));
 }

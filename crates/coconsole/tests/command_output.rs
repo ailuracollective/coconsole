@@ -93,7 +93,7 @@ fn native_aliases_behave_as_underlying_types() {
     match preserve_erased_native_return(Box::new(failed)) {
         PreservedNative::Failure(error) => {
             assert_eq!(error.message(), "bad argument");
-            assert_eq!(error.exit_code(), 2);
+            assert_eq!(coconsole::exit_code(&error), 2);
         }
         other => panic!("expected preserved failure, got {other:?}"),
     }
@@ -144,7 +144,7 @@ fn unsupported_returns_are_rejected_by_runtime_guard_before_handler() {
     match preserved {
         PreservedNative::Failure(error) => {
             assert!(error.message().contains("unsupported handler return"));
-            assert_eq!(error.exit_code(), 1);
+            assert_eq!(coconsole::exit_code(&error), 1);
         }
         other => panic!("expected preserved unsupported failure, got {other:?}"),
     }

@@ -55,6 +55,7 @@ fn phase_rank(phase: LifecyclePhase) -> u8 {
         LifecyclePhase::Handler => 1,
         LifecyclePhase::After => 2,
         LifecyclePhase::Finally => 3,
+        _ => u8::MAX,
     }
 }
 

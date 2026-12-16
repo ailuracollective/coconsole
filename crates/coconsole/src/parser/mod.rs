@@ -7,6 +7,8 @@ use clap::{Arg, ArgAction, Command, builder::Str, error::ErrorKind};
 
 use crate::core_contracts::error::{CommandError, CommandErrorKind};
 use crate::core_contracts::metadata::{CommandName, FlagMode, InputKind, PublicInput};
+#[cfg(feature = "json")]
+use crate::core_contracts::metadata::{FlagSpec, ValidationRepresentability};
 use crate::input::flag_rules::validate_flag_definitions;
 use crate::{
     __internal::root_descriptor,
@@ -16,6 +18,9 @@ use crate::{
 
 use clap_adapter::{clap_args, clap_command};
 pub use collect::Invocation;
+
+mod value_kind;
+pub use value_kind::ValueKind;
 
 /// Descriptor of the framework-reserved machine-output flag (`--json`).
 ///
@@ -27,14 +32,8 @@ pub use collect::Invocation;
 #[cfg(feature = "json")]
 pub(crate) const JSON_FLAG_INPUT: PublicInput<'static> = PublicInput::new(
     CommandName::new("json"),
-    InputKind::Flag {
-        mode: FlagMode::Switch,
-        short: None,
-        aliases: &[],
-        required: false,
-        repeatable: false,
-    },
-    crate::core_contracts::metadata::Validation::None,
+    InputKind::Flag(FlagSpec::new(FlagMode::Switch, None, &[], false, false)),
+    ValidationRepresentability::None,
 );
 
 /// Internal parser built from a declared root or a frozen command tree.
@@ -73,7 +72,7 @@ pub(crate) fn cached_parser_lock(
             .map_err(|error| (error.kind(), error.message().to_string()))
     }) {
         Ok(mutex) => Ok(mutex.lock().unwrap_or_else(|poison| poison.into_inner())),
-        Err((kind, message)) => Err(CommandError::rebuild(*kind, message.clone())),
+        Err((kind, message)) => Err(CommandError::from_parts_for_facade(*kind, message.clone())),
     }
 }
 
@@ -394,14 +393,11 @@ fn validate_inputs(
 ) -> Result<(), CommandError> {
     for input in inputs {
         check_token(input.name().as_str())?;
-        if let InputKind::Flag {
-            mode,
-            repeatable,
-            short,
-            aliases,
-            ..
-        } = input.kind()
-        {
+        if let InputKind::Flag(spec) = input.kind() {
+            let mode = spec.mode();
+            let repeatable = spec.repeatable();
+            let short = spec.short();
+            let aliases = spec.aliases();
             if repeatable && mode == FlagMode::Switch {
                 return Err(CommandError::general(format!(
                     "switch '--{}' cannot be repeatable",
@@ -444,7 +440,7 @@ fn flatten(
 ) -> Result<(), CommandError> {
     for &input in inputs {
         match input.kind() {
-            InputKind::Group { members } => {
+            InputKind::Group { members, .. } => {
                 if input.flag_rules().is_some() {
                     return Err(CommandError::general(format!(
                         "input '{}' is not a named option",

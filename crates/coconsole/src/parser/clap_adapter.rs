@@ -4,7 +4,8 @@ use clap::{Arg, ArgAction, Command};
 
 #[cfg(feature = "json")]
 use super::JSON_FLAG_INPUT;
-use crate::core_contracts::metadata::{FlagMode, InputKind, PublicInput, ValueKind};
+use super::ValueKind;
+use crate::core_contracts::metadata::{FlagMode, InputKind, PublicInput};
 
 /// Projects flattened inputs to clap arguments for one scope node.
 pub(super) fn clap_args(inputs: &[PublicInput<'static>], globals_len: usize) -> Vec<Arg> {
@@ -75,30 +76,27 @@ pub(super) fn clap_command(
 fn repeatable_from(input: &PublicInput<'_>) -> bool {
     matches!(
         input.kind(),
-        InputKind::Flag {
-            mode: FlagMode::Value,
-            repeatable: true,
-            ..
-        }
+        InputKind::Flag(spec)
+            if spec.mode() == FlagMode::Value && spec.repeatable()
     )
 }
 
 fn clap_arg(input: &PublicInput<'static>, global: bool) -> Arg {
     let name = input.name().as_str();
     let arg = Arg::new(name);
+    let value_kind = ValueKind::from_shape(input.value_shape());
     let mut arg = match input.kind() {
-        InputKind::Positional => with_value_parser(
+        InputKind::Positional { .. } => with_value_parser(
             arg.value_name(name.to_ascii_uppercase()).required(true),
-            input.value_kind(),
+            value_kind,
             None,
         ),
-        InputKind::Flag {
-            mode,
-            short,
-            aliases,
-            required,
-            repeatable,
-        } => {
+        InputKind::Flag(spec) => {
+            let mode = spec.mode();
+            let short = spec.short();
+            let aliases = spec.aliases();
+            let required = spec.required();
+            let repeatable = spec.repeatable();
             // Project each global on each node without Clap's global propagation:
             // that propagation discards the earlier explicit occurrence during a descent.
             let mut arg = arg.long(name);
@@ -118,7 +116,7 @@ fn clap_arg(input: &PublicInput<'static>, global: bool) -> Arg {
                             } else {
                                 ArgAction::Set
                             }),
-                        input.value_kind(),
+                        value_kind,
                         input.flag_rules().and_then(|rules| rules.default_value()),
                     );
                     match input.flag_rules().and_then(|rules| rules.default_value()) {
@@ -137,6 +135,7 @@ fn clap_arg(input: &PublicInput<'static>, global: bool) -> Arg {
             }
         }
         InputKind::Group { .. } => unreachable!("inputs are flattened"),
+        _ => unreachable!("unknown input kind"),
     };
     // Clap's Append rendering does not show that occurrences repeat, so a
     // repeatable flag without any synthesized note carries one (declared

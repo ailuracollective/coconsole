@@ -1,9 +1,11 @@
 //! Parser-neutral fixture: one metadata view feeds option lookup and help.
 
 mod common;
+use crate::common::FlagSpec;
 use crate::common::{
     CommandIdentity, CommandMetadata, CommandName, FlagMode, InputKind, ProjectedOptions,
-    PublicInput, SchemaVersion, ShortFlag, Validation, generated_command, project_global_options,
+    PublicInput, SchemaVersion, ShortFlag, ValidationRepresentability, generated_command,
+    project_global_options,
 };
 use coconsole::{CommandSet, Commands, RegistrationError, command};
 
@@ -14,17 +16,17 @@ const fn option(
 ) -> PublicInput<'static> {
     PublicInput::new(
         CommandName::new(name),
-        InputKind::Flag {
-            mode: FlagMode::Switch,
-            repeatable: false,
-            short: match short {
+        InputKind::Flag(FlagSpec::new(
+            FlagMode::Switch,
+            match short {
                 Some(c) => ShortFlag::new(c),
                 None => None,
             },
             aliases,
-            required: false,
-        },
-        Validation::None,
+            false,
+            false,
+        )),
+        ValidationRepresentability::None,
     )
 }
 
@@ -49,9 +51,11 @@ fn tree() -> CommandSet {
 }
 
 fn matches(input: &PublicInput<'_>, token: &str) -> bool {
-    let InputKind::Flag { short, aliases, .. } = input.kind() else {
+    let InputKind::Flag(spec) = input.kind() else {
         return false;
     };
+    let short = spec.short();
+    let aliases = spec.aliases();
     if let Some(long) = token.strip_prefix("--") {
         return long == input.name().as_str() || aliases.iter().any(|a| a.as_str() == long);
     }
@@ -164,8 +168,11 @@ fn inherited_alias_checks_include_grouped_local_options() {
     const MEMBER: PublicInput<'static> = option("report", None, &[CommandName::new("verbose")]);
     const GROUP: PublicInput<'static> = PublicInput::new(
         CommandName::new("format"),
-        InputKind::Group { members: &[MEMBER] },
-        Validation::None,
+        InputKind::Group {
+            members: &[MEMBER],
+            help: None,
+        },
+        ValidationRepresentability::None,
     );
     let commands = Commands::compose(|commands| {
         commands.register(generated_command(
@@ -201,8 +208,11 @@ fn checks_global_declarations_even_when_no_leaf_is_selected() {
     ];
     let positional = [PublicInput::new(
         CommandName::new("target"),
-        InputKind::Positional,
-        Validation::None,
+        InputKind::Positional {
+            help: None,
+            value_shape: None,
+        },
+        ValidationRepresentability::None,
     )];
     assert!(matches!(
         project_global_options(&commands, &duplicate),

@@ -1,9 +1,10 @@
 //! Repeatable value flags bind every occurrence in invocation order.
 
 mod common;
+use crate::common::FlagSpec;
 use crate::common::{
     CommandError, CommandName, FlagInput, FlagMode, FlagRules, InputKind, ParseOutcome, Parser,
-    PublicInput, SyncOutcome, Validation, execute_root,
+    PublicInput, SyncOutcome, ValidationRepresentability, execute_root,
 };
 use coconsole::{Application, Args, Commands, command};
 
@@ -132,7 +133,7 @@ fn single_occurrence_binds_a_one_element_collection() {
 #[test]
 fn invalid_repeatable_typed_value_is_a_usage_error() {
     let error = run_seeded(&["tool", "--sizes", "nope"]).unwrap_err();
-    assert_eq!(error.exit_code(), 2);
+    assert_eq!(coconsole::exit_code(&error), 2);
     assert!(
         crate::common::plain(error.message())
             .contains("invalid value 'nope' for '--sizes <SIZES>': invalid digit found in string"),
@@ -153,29 +154,19 @@ fn grouped_repeatable_flag_binds_every_occurrence() {
 
 #[test]
 fn metadata_reflects_repeatable_cardinality() {
-    let mut inputs = tags_only::COMMAND
-        .__typed()
-        .declaration()
-        .meta()
-        .inputs()
-        .to_vec();
-    inputs.extend(actors_only::COMMAND.__typed().declaration().meta().inputs());
-    inputs.extend(seeded::COMMAND.__typed().declaration().meta().inputs());
+    let mut inputs = tags_only::COMMAND.__typed().meta().inputs().to_vec();
+    inputs.extend(actors_only::COMMAND.__typed().meta().inputs());
+    inputs.extend(seeded::COMMAND.__typed().meta().inputs());
     for name in ["tags", "actors", "seeds", "sizes"] {
         let input = inputs
             .iter()
             .find(|input| input.name().as_str() == name)
             .unwrap_or_else(|| panic!("{name} input"));
-        let InputKind::Flag {
-            repeatable,
-            required,
-            ..
-        } = input.kind()
-        else {
+        let InputKind::Flag(spec) = input.kind() else {
             panic!("{name} must be a flag");
         };
-        assert!(repeatable, "{name} must be repeatable");
-        assert!(!required, "{name} must not be required");
+        assert!(spec.repeatable(), "{name} must be repeatable");
+        assert!(!spec.required(), "{name} must not be required");
     }
 }
 
@@ -201,14 +192,8 @@ fn help_reflects_repeatable_cardinality() {
 fn repeatable_global_collects_occurrences_across_levels() {
     const TAG: PublicInput<'static> = PublicInput::new(
         CommandName::new("tag"),
-        InputKind::Flag {
-            mode: FlagMode::Value,
-            short: None,
-            aliases: &[],
-            required: false,
-            repeatable: true,
-        },
-        Validation::None,
+        InputKind::Flag(FlagSpec::new(FlagMode::Value, None, &[], false, true)),
+        ValidationRepresentability::None,
     );
     let commands = Commands::compose(|scope| scope.register(grouped::COMMAND)).unwrap();
     let parser = Parser::nested("tool", &commands, &[TAG]).unwrap();
@@ -251,14 +236,8 @@ const fn global(
 ) -> PublicInput<'static> {
     PublicInput::new(
         CommandName::new(name),
-        InputKind::Flag {
-            mode,
-            short: None,
-            aliases: &[],
-            required,
-            repeatable,
-        },
-        Validation::None,
+        InputKind::Flag(FlagSpec::new(mode, None, &[], required, repeatable)),
+        ValidationRepresentability::None,
     )
 }
 
@@ -266,14 +245,8 @@ const TAG_REQUIRED: PublicInput<'static> = global("tag", FlagMode::Value, true, 
 const VERBOSE: PublicInput<'static> = global("verbose", FlagMode::Switch, false, true);
 const TAG_DEFAULT: PublicInput<'static> = PublicInput::new(
     CommandName::new("tag"),
-    InputKind::Flag {
-        mode: FlagMode::Value,
-        short: None,
-        aliases: &[],
-        required: false,
-        repeatable: true,
-    },
-    Validation::None,
+    InputKind::Flag(FlagSpec::new(FlagMode::Value, None, &[], false, true)),
+    ValidationRepresentability::None,
 )
 .with_flag_rules(FlagRules::new(Some("d"), &[], &[]));
 
@@ -306,7 +279,7 @@ fn s2_required_repeatable_metadata_demands_an_occurrence() {
     let commands = sub_tree();
     let parser = Parser::nested("tool", &commands, &[TAG_REQUIRED]).unwrap();
     let error = parser.parse(["tool", "sub"]).unwrap_err();
-    assert_eq!(error.exit_code(), 2);
+    assert_eq!(coconsole::exit_code(&error), 2);
     assert_eq!(error.message(), "missing option '--tag'");
     let ParseOutcome::Invoke(invocation) = parser
         .parse(["tool", "--tag", "a", "sub", "--tag", "b"])
@@ -332,7 +305,7 @@ fn run_bad_default(args: &[&str]) -> Result<String, CommandError> {
 #[test]
 fn s2_invalid_repeatable_default_is_a_general_error() {
     let error = run_bad_default(&["tool"]).unwrap_err();
-    assert_eq!(error.exit_code(), 1);
+    assert_eq!(coconsole::exit_code(&error), 1);
     assert_eq!(error.message(), "invalid default for option '--sizes'");
 }
 
@@ -370,6 +343,6 @@ fn repeatable_switch_metadata_is_rejected() {
         Err(error) => error,
         Ok(_) => panic!("expected repeatable switch rejection"),
     };
-    assert_eq!(error.exit_code(), 1);
+    assert_eq!(coconsole::exit_code(&error), 1);
     assert_eq!(error.message(), "switch '--verbose' cannot be repeatable");
 }

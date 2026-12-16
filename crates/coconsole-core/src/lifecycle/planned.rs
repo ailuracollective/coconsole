@@ -30,27 +30,39 @@ use crate::error::CommandError;
 ///
 /// Values, not policy: typically built from a handler's parsed flags;
 /// the decision taken from them is always [`planned_decision`]'s.
+///
+/// Fields are named so call sites cannot transpose positional bools.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash)]
 pub struct Authorization {
-    /// Whether the invocation is a dry run (simulate only).
     dry_run: bool,
-    /// Whether confirmation was granted.
     confirmed: bool,
-    /// Whether force was requested; never bypasses protection.
     force: bool,
-    /// Whether an interactive confirmer is available.
     interactive: bool,
 }
 
 impl Authorization {
-    /// Creates an authorization from its four policy inputs.
-    pub const fn new(dry_run: bool, confirmed: bool, force: bool, interactive: bool) -> Self {
-        Self {
-            dry_run,
-            confirmed,
-            force,
-            interactive,
-        }
+    /// Enables or disables dry-run simulation.
+    pub const fn with_dry_run(mut self, dry_run: bool) -> Self {
+        self.dry_run = dry_run;
+        self
+    }
+
+    /// Grants or withholds explicit confirmation.
+    pub const fn with_confirmed(mut self, confirmed: bool) -> Self {
+        self.confirmed = confirmed;
+        self
+    }
+
+    /// Requests or withholds force.
+    pub const fn with_force(mut self, force: bool) -> Self {
+        self.force = force;
+        self
+    }
+
+    /// Makes an interactive confirmer available or unavailable.
+    pub const fn with_interactive(mut self, interactive: bool) -> Self {
+        self.interactive = interactive;
+        self
     }
 
     /// Simulation was requested (the conventional `--dry-run`): the
@@ -97,13 +109,39 @@ pub trait Plan {
         false
     }
 
-    /// A hard protection error for this plan, when one applies.
+    /// A hard protection rejection for this plan, when one applies.
     ///
     /// Protection is absolute: it blocks apply before confirmation
     /// is considered, and force never bypasses it. Simulation does
     /// not surface it — a dry run reports the plan as prepared.
-    fn protection_error(&self) -> Option<CommandError> {
+    fn protection_error(&self) -> Option<ProtectionBlocked> {
         None
+    }
+}
+
+/// A plan protection rejection carrying its domain message; the
+/// runtime maps it to the typed `ProtectionBlocked` error kind.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ProtectionBlocked {
+    message: String,
+}
+
+impl ProtectionBlocked {
+    /// Creates a protection rejection with the given message.
+    pub fn new(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+        }
+    }
+
+    /// The domain message describing why the plan is protected.
+    pub fn message(&self) -> &str {
+        &self.message
+    }
+
+    /// Converts into the typed command failure.
+    pub fn into_error(self) -> CommandError {
+        CommandError::protection_blocked(self.message)
     }
 }
 
@@ -159,7 +197,7 @@ pub fn planned_decision<P: Plan + ?Sized>(
         return Ok(PlannedDecision::Simulate);
     }
     if let Some(error) = plan.protection_error() {
-        return Err(error);
+        return Err(error.into_error());
     }
     if plan.requires_confirmation() && !authorization.confirmed() {
         return if authorization.interactive() {
@@ -216,10 +254,10 @@ impl<T, S> PlannedOutcome<T, S> {
 #[cfg(test)]
 mod tests {
 
-    use crate::error::{CommandError, CommandErrorKind};
+    use crate::error::CommandErrorKind;
     use crate::lifecycle::{
-        Authorization, Plan, PlannedDecision, PlannedOutcome, confirmation_declined,
-        confirmation_required, planned_decision,
+        Authorization, Plan, PlannedDecision, PlannedOutcome, ProtectionBlocked,
+        confirmation_declined, confirmation_required, planned_decision,
     };
 
     struct TestPlan {
@@ -232,9 +270,9 @@ mod tests {
             self.needs_confirmation
         }
 
-        fn protection_error(&self) -> Option<CommandError> {
+        fn protection_error(&self) -> Option<ProtectionBlocked> {
             self.protected
-                .then(|| CommandError::protection_blocked("target is protected"))
+                .then(|| ProtectionBlocked::new("target is protected"))
         }
     }
 
@@ -248,7 +286,7 @@ mod tests {
     #[test]
     fn dry_run_decides_simulate_before_protection_or_confirmation() {
         let plan = test_plan(true, true);
-        let authorization = Authorization::new(true, false, false, false);
+        let authorization = Authorization::default().with_dry_run(true);
 
         assert_eq!(
             planned_decision(&plan, authorization).unwrap(),
@@ -259,18 +297,20 @@ mod tests {
     #[test]
     fn protection_blocks_apply_even_with_force_and_confirmation() {
         let plan = test_plan(false, true);
-        let authorization = Authorization::new(false, true, true, true);
+        let authorization = Authorization::default()
+            .with_confirmed(true)
+            .with_force(true)
+            .with_interactive(true);
 
         let error = planned_decision(&plan, authorization).unwrap_err();
         assert_eq!(error.message(), "target is protected");
         assert_eq!(error.kind(), CommandErrorKind::ProtectionBlocked);
-        assert_eq!(error.exit_code(), 77);
     }
 
     #[test]
     fn protection_is_decided_before_the_confirmation_gate() {
         let plan = test_plan(true, true);
-        let authorization = Authorization::new(false, false, false, false);
+        let authorization = Authorization::default();
 
         let error = planned_decision(&plan, authorization).unwrap_err();
         assert_eq!(error.message(), "target is protected");
@@ -279,7 +319,7 @@ mod tests {
     #[test]
     fn interactive_unconfirmed_plan_decides_confirmation_required() {
         let plan = test_plan(true, false);
-        let authorization = Authorization::new(false, false, false, true);
+        let authorization = Authorization::default().with_interactive(true);
 
         assert_eq!(
             planned_decision(&plan, authorization).unwrap(),
@@ -290,17 +330,16 @@ mod tests {
     #[test]
     fn noninteractive_unconfirmed_plan_fails_closed() {
         let plan = test_plan(true, false);
-        let authorization = Authorization::new(false, false, true, false);
+        let authorization = Authorization::default().with_force(true);
 
         let error = planned_decision(&plan, authorization).unwrap_err();
         assert_eq!(error.message(), "");
         assert_eq!(error.kind(), CommandErrorKind::ConfirmationRequired);
-        assert_eq!(error.exit_code(), 64);
     }
 
     #[test]
     fn confirmed_or_unconditional_plans_decide_apply() {
-        let authorization = Authorization::new(false, true, false, false);
+        let authorization = Authorization::default().with_confirmed(true);
         assert_eq!(
             planned_decision(&test_plan(true, false), authorization).unwrap(),
             PlannedDecision::Apply
@@ -316,12 +355,10 @@ mod tests {
         let required = confirmation_required();
         assert_eq!(required.kind(), CommandErrorKind::ConfirmationRequired);
         assert_eq!(required.message(), "");
-        assert_eq!(required.exit_code(), 64);
 
         let declined = confirmation_declined();
         assert_eq!(declined.kind(), CommandErrorKind::ConfirmationDeclined);
         assert_eq!(declined.message(), "");
-        assert_eq!(declined.exit_code(), 130);
     }
 
     #[test]

@@ -158,6 +158,10 @@ impl CancellationSource for CancellationToken {
             TokenInner::Delegated(source) => source.cancelled(),
         }
     }
+
+    fn debug_label(&self) -> &'static str {
+        "facade-cancellation-token"
+    }
 }
 
 /// Future returned by [`CancellationToken::cancelled`] for owned tokens.

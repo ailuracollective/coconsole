@@ -35,6 +35,39 @@ use std::path::{Path, PathBuf};
 
 use coconsole_core::ApplicationIdentity;
 
+/// A raw user-layer path slug, kept verbatim.
+///
+/// Unlike core's validated [`ApplicationIdentity`], this type accepts
+/// arbitrary path-like names (including spaces, `..`, or separators)
+/// because it models the configuration directory component, not a CLI
+/// invocation token.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PathSlug(String);
+
+impl PathSlug {
+    /// Wraps a raw slug verbatim.
+    pub fn new(raw: impl Into<String>) -> Self {
+        Self(raw.into())
+    }
+
+    /// The raw slug text.
+    pub fn name(&self) -> &str {
+        &self.0
+    }
+}
+
+impl From<ApplicationIdentity> for PathSlug {
+    fn from(identity: ApplicationIdentity) -> Self {
+        Self(identity.name().to_owned())
+    }
+}
+
+impl From<&ApplicationIdentity> for PathSlug {
+    fn from(identity: &ApplicationIdentity) -> Self {
+        Self(identity.name().to_owned())
+    }
+}
+
 /// How a [`ResolvedLocation`] was decided.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum LocationOrigin {
@@ -85,11 +118,10 @@ impl ResolvedLocation {
 ///
 /// ```rust
 /// use std::path::{Path, PathBuf};
-/// use coconsole_core::ApplicationIdentity;
-/// use coconsole_config::{LocationOrigin, PathResolver};
+/// use coconsole_config::{LocationOrigin, PathResolver, PathSlug};
 ///
 /// let resolver = PathResolver::with_roots(
-///     ApplicationIdentity::new("my-app"),
+///     PathSlug::new("my-app"),
 ///     Some(PathBuf::from("/tmp/config")),
 ///     Path::new("/work/project"),
 /// );
@@ -101,7 +133,7 @@ impl ResolvedLocation {
 /// ```
 #[derive(Clone, Debug)]
 pub struct PathResolver {
-    identity: ApplicationIdentity,
+    identity: PathSlug,
     config_root: Option<PathBuf>,
     cwd: PathBuf,
 }
@@ -115,9 +147,9 @@ impl PathResolver {
     /// instead, leaving relative resolution to the operating system
     /// at access time. Construct at load time: roots are captured,
     /// not re-read per resolution.
-    pub fn new(identity: ApplicationIdentity) -> Self {
+    pub fn new(identity: impl Into<PathSlug>) -> Self {
         Self {
-            identity,
+            identity: identity.into(),
             config_root: dirs::config_dir(),
             cwd: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
         }
@@ -130,19 +162,19 @@ impl PathResolver {
     /// current directory as the base for the project convention and
     /// every relative declared or explicit path.
     pub fn with_roots(
-        identity: ApplicationIdentity,
+        identity: impl Into<PathSlug>,
         config_root: Option<PathBuf>,
         cwd: impl AsRef<Path>,
     ) -> Self {
         Self {
-            identity,
+            identity: identity.into(),
             config_root,
             cwd: cwd.as_ref().to_path_buf(),
         }
     }
 
-    /// The application identity whose name is the user-layer slug.
-    pub fn identity(&self) -> &ApplicationIdentity {
+    /// The user-layer slug.
+    pub fn identity(&self) -> &PathSlug {
         &self.identity
     }
 
@@ -240,7 +272,7 @@ mod tests {
 
     fn resolver() -> PathResolver {
         PathResolver::with_roots(
-            ApplicationIdentity::new("my-app"),
+            PathSlug::new("my-app"),
             Some(PathBuf::from("/config")),
             Path::new("/work/project"),
         )
@@ -301,11 +333,8 @@ mod tests {
 
     #[test]
     fn user_location_should_be_none_when_config_dir_unavailable_and_nothing_declared() {
-        let resolver = PathResolver::with_roots(
-            ApplicationIdentity::new("my-app"),
-            None,
-            Path::new("/work/project"),
-        );
+        let resolver =
+            PathResolver::with_roots(PathSlug::new("my-app"), None, Path::new("/work/project"));
         assert_eq!(resolver.user_location(None, None), None);
         // The project convention does not depend on the config root.
         let project = resolver.project_location(None, None);
@@ -314,11 +343,8 @@ mod tests {
 
     #[test]
     fn declared_and_explicit_paths_should_resolve_when_config_dir_unavailable() {
-        let resolver = PathResolver::with_roots(
-            ApplicationIdentity::new("my-app"),
-            None,
-            Path::new("/work/project"),
-        );
+        let resolver =
+            PathResolver::with_roots(PathSlug::new("my-app"), None, Path::new("/work/project"));
         let declared = resolver
             .user_location(Some(Path::new("conf/user.toml")), None)
             .expect("user layer");
@@ -335,7 +361,7 @@ mod tests {
         // The declared path resolves against the cwd exactly,
         // however deep it is: no upward discovery toward a parent.
         let resolver = PathResolver::with_roots(
-            ApplicationIdentity::new("my-app"),
+            PathSlug::new("my-app"),
             Some(PathBuf::from("/config")),
             Path::new("/work/project/deep/nested"),
         );
@@ -349,7 +375,7 @@ mod tests {
     #[test]
     fn slug_should_be_the_identity_name_verbatim() {
         let resolver = PathResolver::with_roots(
-            ApplicationIdentity::new("other-tool"),
+            PathSlug::new("other-tool"),
             Some(PathBuf::from("/config")),
             Path::new("/work/project"),
         );
@@ -365,7 +391,7 @@ mod tests {
         // is false, and a plain `join` would discard the captured
         // cwd (on another drive here) entirely.
         let resolver = PathResolver::with_roots(
-            ApplicationIdentity::new("my-app"),
+            PathSlug::new("my-app"),
             Some(PathBuf::from(r"D:\config")),
             Path::new(r"D:\work\project"),
         );
@@ -381,7 +407,7 @@ mod tests {
         // keeps the root and takes the drive from the captured cwd,
         // so the result is absolute and deterministic.
         let resolver = PathResolver::with_roots(
-            ApplicationIdentity::new("my-app"),
+            PathSlug::new("my-app"),
             Some(PathBuf::from(r"D:\config")),
             Path::new(r"D:\work\project"),
         );

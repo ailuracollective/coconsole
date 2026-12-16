@@ -177,6 +177,7 @@ fn adapter_resolution_contract() {
                 )
                 .unwrap();
             }
+            _ => unreachable!("unexpected execution mode"),
         }
     }
     assert_eq!(set.for_kind(HookKind::Before).count(), 2);

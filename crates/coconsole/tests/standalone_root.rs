@@ -12,7 +12,7 @@ fn sum_values(#[arg] left: i32, #[arg] right: i32) -> String {
 fn usage(name: &str, metadata: &CommandMetadata<'_>) -> String {
     let mut usage = format!("Usage: {name}");
     for input in metadata.inputs() {
-        if input.kind() == InputKind::Positional {
+        if matches!(input.kind(), InputKind::Positional { .. }) {
             usage.push_str(&format!(" <{}>", input.name().as_str()));
         }
     }
@@ -23,7 +23,7 @@ fn fixture(argv: &[&str]) -> Result<String, CommandError> {
     let root = Application::new("sum").root(sum_values::COMMAND).unwrap();
     let descriptor = root_descriptor(&root);
     let command = descriptor.__typed();
-    let usage = usage(root.name(), command.declaration().meta());
+    let usage = usage(root.name(), command.meta());
 
     // Fixture only: normalized positional input and help, not production parsing.
     if argv == ["--help"] {
@@ -68,7 +68,7 @@ fn reports_invalid_root_input_with_usage() {
         ),
     ] {
         let e = fixture(argv).unwrap_err();
-        assert_eq!(e.exit_code(), 2);
+        assert_eq!(coconsole::exit_code(&e), 2);
         assert!(e.message().contains(expected), "{e}");
         assert!(e.message().contains("Usage: sum <left> <right>"), "{e}");
     }

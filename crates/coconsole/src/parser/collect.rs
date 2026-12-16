@@ -89,11 +89,8 @@ impl Parser {
                 }
                 let repeatable = matches!(
                     input.kind(),
-                    InputKind::Flag {
-                        mode: FlagMode::Value,
-                        repeatable: true,
-                        ..
-                    }
+                    InputKind::Flag(spec)
+                        if spec.mode() == FlagMode::Value && spec.repeatable()
                 );
                 if index < node.globals_len && !repeatable && invocation.options.contains_key(name)
                 {
@@ -102,7 +99,8 @@ impl Parser {
                     )));
                 }
                 match input.kind() {
-                    InputKind::Flag { mode, .. } => {
+                    InputKind::Flag(spec) => {
+                        let mode = spec.mode();
                         if repeatable {
                             // A repeatable flag projected at several levels
                             // collects the occurrences of every level in order.
@@ -132,10 +130,11 @@ impl Parser {
                             invocation.options.insert(name, value);
                         }
                     }
-                    InputKind::Positional => invocation
+                    InputKind::Positional { .. } => invocation
                         .positionals
                         .extend(current.get_one::<String>(name).cloned()),
                     InputKind::Group { .. } => unreachable!("inputs are flattened"),
+                    _ => unreachable!("unknown input kind"),
                 }
             }
 
@@ -183,11 +182,7 @@ impl Parser {
 pub(super) fn needs_value(input: &PublicInput<'_>) -> bool {
     matches!(
         input.kind(),
-        InputKind::Flag {
-            mode: FlagMode::Value,
-            required: true,
-            ..
-        }
+        InputKind::Flag(spec) if spec.mode() == FlagMode::Value && spec.required()
     ) && input
         .flag_rules()
         .and_then(|rules| rules.default_value())

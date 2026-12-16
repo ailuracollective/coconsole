@@ -4,12 +4,11 @@
 
 use std::path::{Path, PathBuf};
 
-use coconsole_config::{LocationOrigin, PathResolver};
-use coconsole_core::ApplicationIdentity;
+use coconsole_config::{LocationOrigin, PathResolver, PathSlug};
 
 fn resolver(config_root: Option<&str>, cwd: &str) -> PathResolver {
     PathResolver::with_roots(
-        ApplicationIdentity::new("slug-app"),
+        PathSlug::new("slug-app"),
         config_root.map(PathBuf::from),
         Path::new(cwd),
     )
@@ -119,7 +118,7 @@ fn s4_unavailable_config_root_yields_no_user_layer_but_other_inputs_resolve() {
 fn s5_injected_roots_are_the_only_roots_used() {
     let base = std::env::temp_dir().join("verifier-102-injected");
     let resolver = PathResolver::with_roots(
-        ApplicationIdentity::new("slug-app"),
+        PathSlug::new("slug-app"),
         Some(base.join("config")),
         base.join("cwd"),
     );
@@ -157,7 +156,7 @@ fn s5_relative_injected_config_root_is_kept_verbatim() {
 #[test]
 fn s7_slug_is_identity_name_verbatim_and_project_ignores_slug() {
     let resolver = PathResolver::with_roots(
-        ApplicationIdentity::new("Weird Name.v2"),
+        PathSlug::new("Weird Name.v2"),
         Some(PathBuf::from("/cfg")),
         Path::new("/w/p"),
     );
@@ -175,7 +174,7 @@ fn s7_identity_is_not_sanitized_as_a_path_component() {
     // Observation pinned: the slug is verbatim, so path-like names are
     // not sanitized; ".." escapes the conventional directory when opened.
     let dotdot = PathResolver::with_roots(
-        ApplicationIdentity::new(".."),
+        PathSlug::new(".."),
         Some(PathBuf::from("/cfg")),
         Path::new("/w/p"),
     );
@@ -184,7 +183,7 @@ fn s7_identity_is_not_sanitized_as_a_path_component() {
         Path::new("/cfg/..")
     );
     let nested = PathResolver::with_roots(
-        ApplicationIdentity::new("a/b"),
+        PathSlug::new("a/b"),
         Some(PathBuf::from("/cfg")),
         Path::new("/w/p"),
     );
@@ -194,7 +193,7 @@ fn s7_identity_is_not_sanitized_as_a_path_component() {
     );
     // An absolute identity replaces the config root in Path::join.
     let absolute = PathResolver::with_roots(
-        ApplicationIdentity::new("/abs"),
+        PathSlug::new("/abs"),
         Some(PathBuf::from("/cfg")),
         Path::new("/w/p"),
     );
@@ -211,7 +210,7 @@ fn s7_identity_is_not_sanitized_as_a_path_component() {
 
 #[test]
 fn live_new_uses_the_platform_config_dir_and_process_cwd() {
-    let resolver = PathResolver::new(ApplicationIdentity::new("slug-app"));
+    let resolver = PathResolver::new(PathSlug::new("slug-app"));
     if let Some(user) = resolver.user_location(None, None) {
         assert_eq!(user.origin(), LocationOrigin::Convention);
         assert!(

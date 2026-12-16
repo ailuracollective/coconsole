@@ -3,7 +3,7 @@
 
 use crate::core_contracts::error::{CommandError, CommandErrorKind};
 use crate::core_contracts::lifecycle::{
-    Authorization, Plan, PlannedDecision, PlannedOutcome, confirmation_declined, planned_decision,
+    Authorization, Plan, PlannedDecision, PlannedOutcome, planned_decision,
 };
 use crate::machine_error::{CONFIRMATION_DECLINED_TEXT, CONFIRMATION_REQUIRED_TEXT};
 
@@ -15,8 +15,12 @@ pub type Confirmer<'a, P> = dyn FnMut(&P) -> Result<bool, CommandError> + 'a;
 /// carry no text of their own; every other failure passes verbatim.
 fn with_facade_wording(error: CommandError) -> CommandError {
     match error.kind() {
-        CommandErrorKind::ConfirmationRequired => error.with_message(CONFIRMATION_REQUIRED_TEXT),
-        CommandErrorKind::ConfirmationDeclined => error.with_message(CONFIRMATION_DECLINED_TEXT),
+        CommandErrorKind::ConfirmationRequired => {
+            CommandError::from_parts_for_facade(error.kind(), CONFIRMATION_REQUIRED_TEXT)
+        }
+        CommandErrorKind::ConfirmationDeclined => {
+            CommandError::from_parts_for_facade(error.kind(), CONFIRMATION_DECLINED_TEXT)
+        }
         _ => error,
     }
 }
@@ -57,11 +61,16 @@ where
         PlannedDecision::Simulate => Ok(PlannedOutcome::Simulated(simulate(&plan)?)),
         PlannedDecision::ConfirmationRequired => {
             let Some(confirmer) = confirm else {
-                return Err(CommandError::confirmation_required()
-                    .with_message("confirmation required but no confirmer is available"));
+                return Err(CommandError::from_parts_for_facade(
+                    CommandErrorKind::ConfirmationRequired,
+                    "confirmation required but no confirmer is available",
+                ));
             };
             if !confirmer(&plan)? {
-                return Err(confirmation_declined().with_message(CONFIRMATION_DECLINED_TEXT));
+                return Err(CommandError::from_parts_for_facade(
+                    CommandErrorKind::ConfirmationDeclined,
+                    CONFIRMATION_DECLINED_TEXT,
+                ));
             }
             Ok(PlannedOutcome::Applied(apply(plan, authorization)?))
         }

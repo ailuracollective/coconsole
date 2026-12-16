@@ -107,7 +107,10 @@ mod tests {
         let general_failure: CommandOutcome<()> =
             CommandOutcome::Failure(CommandError::general("backend unavailable"));
         let custom_failure: CommandOutcome<()> =
-            CommandOutcome::Failure(CommandError::custom(7, "policy rejected").unwrap());
+            CommandOutcome::Failure(CommandError::from_parts_for_facade(
+                CommandErrorKind::Custom(7),
+                "policy rejected".to_string(),
+            ));
 
         assert!(matches!(success, CommandOutcome::Success(())));
         assert!(success.failure().is_none());
@@ -117,30 +120,16 @@ mod tests {
             invalid_usage.failure().map(CommandError::kind),
             Some(CommandErrorKind::InvalidUsage)
         );
-        assert_eq!(
-            invalid_usage.failure().map(CommandError::exit_code),
-            Some(2)
-        );
-
         assert!(general_failure.failure().is_some());
         assert_eq!(
             general_failure.failure().map(CommandError::kind),
             Some(CommandErrorKind::GeneralFailure)
         );
-        assert_eq!(
-            general_failure.failure().map(CommandError::exit_code),
-            Some(1)
-        );
-
         assert!(matches!(custom_failure, CommandOutcome::Failure(_)));
         assert!(!matches!(custom_failure, CommandOutcome::Success(_)));
         assert_eq!(
             custom_failure.failure().map(CommandError::kind),
             Some(CommandErrorKind::Custom(7))
-        );
-        assert_eq!(
-            custom_failure.failure().map(CommandError::exit_code),
-            Some(7)
         );
     }
 
@@ -168,18 +157,16 @@ mod tests {
     #[test]
     fn custom_code_is_the_only_custom_status_path() {
         let success = CommandOutcome::<()>::Success(());
-        let custom_failure =
-            CommandOutcome::<()>::Failure(CommandError::custom(23, "policy rejected").unwrap());
+        let custom_failure = CommandOutcome::<()>::Failure(CommandError::from_parts_for_facade(
+            CommandErrorKind::Custom(23),
+            "policy rejected",
+        ));
 
         assert!(success.failure().is_none());
         assert!(custom_failure.failure().is_some());
         assert_eq!(
             custom_failure.failure().map(CommandError::kind),
             Some(CommandErrorKind::Custom(23))
-        );
-        assert_eq!(
-            custom_failure.failure().map(CommandError::exit_code),
-            Some(23)
         );
     }
 }

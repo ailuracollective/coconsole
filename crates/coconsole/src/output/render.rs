@@ -77,16 +77,6 @@ pub fn render_text(
     render_text_with_secondary(result, &[], stdout, stderr)
 }
 
-/// Returns the process status for a classified error's code.
-///
-/// Standard codes are `1`/`2` and custom codes are validated at
-/// construction against the per-platform range,
-/// so every code a `CommandError` can carry is representable as a
-/// `u8`; no late rejection or collapse remains at rendering.
-pub(super) fn validated_exit_code(code: u16) -> ExitCode {
-    ExitCode::from(u8::try_from(code).expect("error codes are validated at construction"))
-}
-
 /// The framework stream a classified output failure came from.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum FailureStream {
@@ -367,10 +357,10 @@ fn write_secondary_lines(
 /// supersede it.
 fn intended_status(result: &RenderOutcome, secondary: &[SecondaryFailure]) -> ExitCode {
     if let Some(error) = result.failure() {
-        return validated_exit_code(error.exit_code());
+        return crate::exit_policy::validated_exit_code(error.kind());
     }
     if let Some(first) = secondary.first() {
-        return validated_exit_code(first.error().exit_code());
+        return crate::exit_policy::validated_exit_code(first.error().kind());
     }
     match result {
         RenderOutcome::Core(CommandOutcome::Success(_)) => ExitCode::SUCCESS,

@@ -96,7 +96,7 @@ fn before_hook_dispatch_contract() {
     .unwrap();
     let error = exec_root_sync(None, set, sync_leaf::COMMAND).unwrap_err();
     assert_eq!(error.message(), "before hook failed");
-    assert_eq!(error.exit_code(), 1);
+    assert_eq!(coconsole::exit_code(&error), 1);
     assert_eq!(take_calls(), ["failing"]);
 
     // C. Failure at a middle position.
@@ -142,7 +142,7 @@ fn before_hook_dispatch_contract() {
     .unwrap();
     let error = complete(exec_root_async(None, set, async_leaf::COMMAND)).unwrap_err();
     assert_eq!(error.message(), "async before hook failed");
-    assert_eq!(error.exit_code(), 2);
+    assert_eq!(coconsole::exit_code(&error), 2);
     assert_eq!(take_calls(), ["async_a", "failing_async"]);
 
     // G. The sync path never polls an async before hook: earlier sync hooks
@@ -163,7 +163,7 @@ fn before_hook_dispatch_contract() {
         "unexpected error: {}",
         error.message()
     );
-    assert_eq!(error.exit_code(), 1);
+    assert_eq!(coconsole::exit_code(&error), 1);
     assert_eq!(take_calls(), ["sync_a"]);
 
     // G2. Async before hook first on the sync path: nothing runs at all.
@@ -299,7 +299,7 @@ mod regressions {
             .unwrap();
         let error = complete(execute_root_async(&app, None, ["tool"])).unwrap_err();
         assert_eq!(error.message(), "async boom");
-        assert_eq!(error.exit_code(), 2);
+        assert_eq!(coconsole::exit_code(&error), 2);
         assert_eq!(take_calls(), ["async_fail"]);
 
         // Failure at the last async position: every earlier hook ran.

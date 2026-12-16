@@ -13,7 +13,8 @@ mod common;
 use crate::common::{record, take_calls};
 
 use coconsole::{
-    Application, Authorization, CommandError, Plan, PlannedOutcome, command, run_planned,
+    Application, Authorization, CommandError, Plan, PlannedOutcome, ProtectionBlocked, command,
+    run_planned,
 };
 
 /// One prepared plan for the composed-application cases: applying it
@@ -29,9 +30,9 @@ impl Plan for SyncPlan {
         true
     }
 
-    fn protection_error(&self) -> Option<CommandError> {
+    fn protection_error(&self) -> Option<ProtectionBlocked> {
         self.protected
-            .then(|| CommandError::general("target is protected"))
+            .then(|| ProtectionBlocked::new("target is protected"))
     }
 }
 
@@ -42,7 +43,10 @@ fn sync_project(
     #[flag] yes: bool,
     #[flag] force: bool,
 ) -> Result<String, CommandError> {
-    let authorization = Authorization::new(dry_run, yes, force, false);
+    let authorization = Authorization::default()
+        .with_dry_run(dry_run)
+        .with_confirmed(yes)
+        .with_force(force);
     let protected = target == "protected";
     let outcome = run_planned(
         authorization,
@@ -118,7 +122,7 @@ fn protection_blocks_apply_even_under_force() {
     let outcome =
         app().try_run_with_args(["tool", "sync-project", "protected", "--yes", "--force"]);
 
-    assert_eq!(outcome.exit_code, std::process::ExitCode::from(1));
+    assert_eq!(outcome.exit_code, std::process::ExitCode::from(77));
     assert!(
         outcome.stderr.contains("target is protected"),
         "stderr: {}",

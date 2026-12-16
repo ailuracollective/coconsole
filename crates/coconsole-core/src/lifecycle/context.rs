@@ -12,13 +12,14 @@ use std::sync::Arc;
 use crate::ApplicationIdentity;
 use crate::command::ExecutionMode;
 
-use super::cancellation::{CancellationSource, NoopCancellationSource};
+use super::cancellation::CancellationSource;
 
 /// Dispatch phase boundaries.
 ///
 /// Ordering rules are defined by the runtime contract (before hooks in
 /// registration order; after/finally in reverse). This enum names the phases
 /// without implementing dispatch.
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub enum LifecyclePhase {
     /// Before hooks run before the handler.
@@ -31,12 +32,27 @@ pub enum LifecyclePhase {
     Finally,
 }
 
+/// Canonical command path segments for one invocation.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CommandPath(Arc<[String]>);
+
+impl CommandPath {
+    /// Wraps canonical subcommand segments.
+    pub fn new(segments: impl Into<Arc<[String]>>) -> Self {
+        Self(segments.into())
+    }
+
+    /// The canonical segments.
+    pub fn as_slice(&self) -> &[String] {
+        &self.0
+    }
+}
+
 /// Invocation-scoped execution context for one selected command.
 ///
 /// An owned value created per invocation and released when it ends.
-/// It is immutable after construction (the cancellation source is
-/// supplied once, at build time, through
-/// [`with_cancellation_source`](Self::with_cancellation_source)).
+/// It is immutable after construction: the runtime must supply the
+/// invocation's cancellation source explicitly at construction time.
 ///
 /// Execution-mode availability is not stored on the context: validation
 /// derives it from [`mode`](Self::mode) via
@@ -54,28 +70,28 @@ pub struct ExecutionContext {
     /// The application identity selected at composition.
     identity: ApplicationIdentity,
     /// Canonical subcommand segments selected for this invocation.
-    command_path: Vec<String>,
+    command_path: CommandPath,
     /// The execution mode selected for this invocation.
     mode: ExecutionMode,
-    /// The cooperative cancellation source for this invocation.
-    /// Runtime-supplied behind the core contract; a context built
-    /// without one holds the never-cancelling default.
+    /// The cooperative cancellation source for this invocation,
+    /// supplied by the runtime at construction.
     cancellation: Arc<dyn CancellationSource>,
 }
 
 impl ExecutionContext {
-    /// Creates the context for one invocation with the
-    /// never-cancelling default cancellation source.
+    /// Creates the context for one invocation with its runtime-owned
+    /// cancellation source.
     pub fn new(
         identity: ApplicationIdentity,
-        command_path: Vec<String>,
         mode: ExecutionMode,
+        command_path: CommandPath,
+        cancellation: Arc<dyn CancellationSource>,
     ) -> Self {
         Self {
             identity,
             command_path,
             mode,
-            cancellation: Arc::new(NoopCancellationSource),
+            cancellation,
         }
     }
 
@@ -87,7 +103,7 @@ impl ExecutionContext {
     /// Canonical subcommand segments selected for this invocation; empty
     /// for a standalone root.
     pub fn command_path(&self) -> &[String] {
-        &self.command_path
+        self.command_path.as_slice()
     }
 
     /// The execution mode selected for this invocation.
@@ -95,11 +111,9 @@ impl ExecutionContext {
         self.mode
     }
 
-    /// Supplies the runtime-owned cancellation source for this
-    /// invocation, replacing the never-cancelling default.
-    pub fn with_cancellation_source(mut self, source: Arc<dyn CancellationSource>) -> Self {
-        self.cancellation = source;
-        self
+    /// Whether cancellation has been requested for this invocation.
+    pub fn is_cancelled(&self) -> bool {
+        self.cancellation.is_cancelled()
     }
 
     /// The cooperative cancellation source for this invocation.
@@ -113,6 +127,9 @@ impl ExecutionContext {
     }
 }
 
+/// Equality is invocation identity: metadata plus allocation identity
+/// of the cancellation source (clones share the source; distinct
+/// contexts own distinct sources).
 impl PartialEq for ExecutionContext {
     fn eq(&self, other: &Self) -> bool {
         self.identity == other.identity
@@ -131,7 +148,14 @@ impl fmt::Debug for ExecutionContext {
             .field("identity", &self.identity)
             .field("command_path", &self.command_path)
             .field("mode", &self.mode)
-            .field("cancellation", &self.cancellation.is_cancelled())
+            .field(
+                "cancellation",
+                &format_args!(
+                    "{} (cancelled={})",
+                    self.cancellation.debug_label(),
+                    self.cancellation.is_cancelled()
+                ),
+            )
             .finish()
     }
 }
@@ -142,7 +166,7 @@ mod tests {
     use crate::capability::Availability;
     use crate::command::ExecutionMode;
 
-    use crate::lifecycle::{CancellationSource, ExecutionContext};
+    use crate::lifecycle::{CancellationSource, CommandPath, ExecutionContext};
 
     struct TestSource {
         cancelled: std::sync::Arc<std::sync::atomic::AtomicBool>,
@@ -163,6 +187,10 @@ mod tests {
         ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + '_>> {
             Box::pin(std::future::pending())
         }
+
+        fn debug_label(&self) -> &'static str {
+            "test-source"
+        }
     }
 
     fn make_context(name: &str, path: &[&str], mode: ExecutionMode) -> ExecutionContext {
@@ -170,11 +198,15 @@ mod tests {
             cancelled: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
         });
         ExecutionContext::new(
-            ApplicationIdentity::new(name),
-            path.iter().map(|segment| (*segment).to_owned()).collect(),
+            ApplicationIdentity::try_new(name).expect("valid application name"),
             mode,
+            CommandPath::new(
+                path.iter()
+                    .map(|segment| (*segment).to_owned())
+                    .collect::<Vec<_>>(),
+            ),
+            source,
         )
-        .with_cancellation_source(source)
     }
 
     #[test]

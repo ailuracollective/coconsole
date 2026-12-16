@@ -20,14 +20,16 @@ fn gather(#[flag] tag: Vec<String>, #[flag] level: Option<Vec<u32>>) -> String {
 // Spellings are resolved from generated metadata instead of fixture aliases being hard-coded.
 fn run(args: &[&str]) -> Result<String, CommandError> {
     let declaration = build::COMMAND.__typed();
-    let inputs = declaration.declaration().meta().inputs();
+    let inputs = declaration.meta().inputs();
     let mut found = HashMap::new();
     let mut args = args.iter().copied();
     while let Some(token) = args.next() {
         let Some((name, mode)) = inputs.iter().find_map(|input| {
-            let InputKind::Flag { short, mode, .. } = input.kind() else {
+            let InputKind::Flag(spec) = input.kind() else {
                 return None;
             };
+            let short = spec.short();
+            let mode = spec.mode();
             let name = input.name().as_str();
             let long_matches = token.strip_prefix("--") == Some(name);
             let short_matches = short.is_some_and(|short| token == format!("-{}", short.get()));
@@ -50,20 +52,16 @@ fn run(args: &[&str]) -> Result<String, CommandError> {
 // Help lists only declared spellings and shows which option consumes a value.
 fn main() {
     let declaration = build::COMMAND.__typed();
-    let inputs = declaration.declaration().meta().inputs();
+    let inputs = declaration.meta().inputs();
     let help: Vec<_> = inputs
         .iter()
         .map(|input| {
-            let InputKind::Flag {
-                short,
-                mode,
-                aliases,
-                ..
-            } = input.kind()
-            else {
+            let InputKind::Flag(spec) = input.kind() else {
                 panic!("unexpected input");
             };
-            assert!(aliases.is_empty());
+            let short = spec.short();
+            let mode = spec.mode();
+            assert!(spec.aliases().is_empty());
             let mut form = format!("--{}", input.name().as_str());
             if let Some(short) = short {
                 form.push_str(&format!(", -{}", short.get()));
@@ -97,7 +95,7 @@ fn main() {
     );
     // Negation is not part of the supported option grammar.
     assert_eq!(
-        run(&["-j", "8", "--no-release"]).unwrap_err().exit_code(),
+        renamed_facade::exit_code(&run(&["-j", "8", "--no-release"]).unwrap_err()),
         2
     );
     // A supplied Boolean value is rejected by the binder.
@@ -108,7 +106,7 @@ fn main() {
             _ => None,
         })
         .unwrap_err();
-    assert_eq!(unexpected_value.exit_code(), 2);
+    assert_eq!(renamed_facade::exit_code(&unexpected_value), 2);
     assert_eq!(
         unexpected_value.message(),
         "option '--release' does not take a value"

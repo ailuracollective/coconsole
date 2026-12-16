@@ -191,7 +191,7 @@ fn primary_failure_keeps_its_code_and_secondaries_follow_on_stderr() {
         ),
         secondary(
             LifecyclePhase::Finally,
-            CommandError::custom(7, "finally boom").unwrap(),
+            crate::exit_policy::custom_error(7, "finally boom").unwrap(),
         ),
     ];
     let (code, stdout, stderr) = render(
@@ -253,7 +253,7 @@ fn primary_custom_failure_keeps_its_code_and_secondaries_follow() {
         CommandError::general("finally boom"),
     )];
     let (code, stdout, stderr) = render(
-        CommandOutcome::Failure(CommandError::custom(7, "before failed").unwrap()),
+        CommandOutcome::Failure(crate::exit_policy::custom_error(7, "before failed").unwrap()),
         &secondaries,
     );
     assert_eq!(code, ExitCode::from(7));
@@ -637,7 +637,7 @@ fn machine_failure_writes_one_versioned_document_and_keeps_primary_code() {
     let mut stderr: Vec<u8> = Vec::new();
     let secondaries = [secondary(
         LifecyclePhase::Finally,
-        CommandError::custom(7, "cleanup failed").unwrap(),
+        crate::exit_policy::custom_error(7, "cleanup failed").unwrap(),
     )];
     let diagnostics = [MachineDiagnostic::new(MessageLevel::Warning, "heads up")];
     let code = render_with_secondary_and_rendering(
@@ -666,7 +666,7 @@ fn machine_secondaries_without_primary_emit_null_error_and_first_secondary_code(
     let mut stderr: Vec<u8> = Vec::new();
     let secondaries = [secondary(
         LifecyclePhase::Finally,
-        CommandError::custom(3, "cleanup failed").unwrap(),
+        crate::exit_policy::custom_error(3, "cleanup failed").unwrap(),
     )];
     let code = render_with_secondary_and_rendering(
         CommandOutcome::Success("done\n".to_string()),
@@ -697,7 +697,7 @@ fn machine_validated_custom_code_keeps_its_code_after_one_document() {
     let mut stdout: Vec<u8> = Vec::new();
     let mut stderr: Vec<u8> = Vec::new();
     let code = render_with_secondary_and_rendering(
-        CommandOutcome::Failure(CommandError::custom(7, "handler failed").unwrap()),
+        CommandOutcome::Failure(crate::exit_policy::custom_error(7, "handler failed").unwrap()),
         &[],
         &[],
         PipelineRendering::Machine,
@@ -866,7 +866,7 @@ fn machine_stdout_failure_with_secondaries_folds_everything_and_maps_141() {
     let mut stderr: Vec<u8> = Vec::new();
     let secondaries = [secondary(
         LifecyclePhase::Finally,
-        CommandError::custom(7, "cleanup failed").unwrap(),
+        crate::exit_policy::custom_error(7, "cleanup failed").unwrap(),
     )];
     let code = render_with_secondary_and_rendering(
         CommandOutcome::Success("payload\n".to_string()),
@@ -892,7 +892,7 @@ fn machine_stderr_failure_keeps_primary_code_without_retry() {
     let mut stdout: Vec<u8> = Vec::new();
     let mut stderr = ScriptedWriter::new(vec![ScriptStep::Err(io::ErrorKind::BrokenPipe)], vec![]);
     let code = render_with_secondary_and_rendering(
-        CommandOutcome::Failure(CommandError::custom(7, "handler failed").unwrap()),
+        CommandOutcome::Failure(crate::exit_policy::custom_error(7, "handler failed").unwrap()),
         &[],
         &[],
         PipelineRendering::Machine,
@@ -943,3 +943,5 @@ fn empty_primary_message_renders_one_blank_line() {
     assert!(stdout.is_empty());
     assert_eq!(String::from_utf8(stderr).unwrap(), "\n");
 }
+
+use crate::exit_policy::CommandErrorExitCode as _;

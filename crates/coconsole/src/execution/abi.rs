@@ -10,7 +10,7 @@ use super::cancellation::CancellationToken;
 use crate::core_contracts::ApplicationIdentity;
 use crate::core_contracts::command::ExecutionMode;
 use crate::core_contracts::error::CommandError;
-use crate::core_contracts::lifecycle::{CancellationSource, ExecutionContext};
+use crate::core_contracts::lifecycle::{CancellationSource, CommandPath, ExecutionContext};
 use crate::output::OutputMode;
 use crate::parser::Invocation;
 use coconsole_container::{FrozenServices, ResolveError};
@@ -111,9 +111,12 @@ pub fn generated_invocation_context(
 ) -> ExecutionContext {
     let token = CancellationToken::new();
     let source: Arc<dyn CancellationSource> = Arc::new(token.clone());
-    let context =
-        ExecutionContext::new(ApplicationIdentity::new(name), input.path().to_vec(), mode)
-            .with_cancellation_source(source);
+    let context = ExecutionContext::new(
+        ApplicationIdentity::try_new(name).expect("application name validated at composition"),
+        mode,
+        CommandPath::new(input.path().to_vec()),
+        source,
+    );
     // When the application opted into signal bridging, the
     // installed handler cancels this invocation's token; a signal that
     // arrived before registration pre-cancels it here. No-op otherwise.

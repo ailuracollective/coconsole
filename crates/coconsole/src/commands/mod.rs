@@ -152,7 +152,8 @@ mod tests {
     use super::*;
     use crate::core_contracts::metadata::CommandMetadata;
     use crate::core_contracts::metadata::{
-        CommandIdentity, CommandName, InputKind, PublicInput, SchemaVersion, Validation,
+        CommandIdentity, CommandName, InputKind, PublicInput, SchemaVersion,
+        ValidationRepresentability,
     };
 
     use crate::execution::GlobalFlags;
@@ -234,8 +235,11 @@ mod tests {
         // raw metadata a supported registration surface.
         const INPUT: PublicInput<'static> = PublicInput::new(
             CommandName::new("target"),
-            InputKind::Positional,
-            Validation::None,
+            InputKind::Positional {
+                help: None,
+                value_shape: None,
+            },
+            ValidationRepresentability::None,
         );
         const INPUTS: &[PublicInput<'static>] = &[INPUT, INPUT];
         const BAD: CommandMetadata<'static> = CommandMetadata::new(

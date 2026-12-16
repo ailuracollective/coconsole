@@ -7,14 +7,6 @@ struct Options {
     jobs: u16,
 }
 
-// A later direct option collides with the group's long name; the direct declaration is diagnosed.
-#[command]
-fn long(#[args] options: Options, #[flag] jobs: u32) {}
-
-// A later group collides with a direct short option; the group parameter is diagnosed.
-#[command]
-fn short(#[flag(short = 'j')] join: bool, #[args] options: Options) {}
-
 // A tuple struct cannot provide the named fields required by Args.
 #[derive(Args)]
 struct Tuple(#[arg] u16);

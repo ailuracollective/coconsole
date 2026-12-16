@@ -34,7 +34,7 @@ pub fn project_global_options<'a>(
 ) -> Result<ProjectedOptions<'a>, RegistrationError> {
     if let Some(input) = globals
         .iter()
-        .find(|input| !matches!(input.kind(), InputKind::Flag { .. }))
+        .find(|input| !matches!(input.kind(), InputKind::Flag(_)))
     {
         return Err(RegistrationError::GlobalOptionNotNamed {
             input: input.name().as_str().to_owned(),

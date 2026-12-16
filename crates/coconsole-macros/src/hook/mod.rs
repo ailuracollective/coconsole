@@ -83,11 +83,6 @@ fn expand(args: TokenStream, mut function: ItemFn, attribute: &str) -> syn::Resu
         }
     );
     let kind: syn::Path = syn::parse_quote!(#facade::__internal::HookKind::#variant);
-    let mode = if asynchronous {
-        quote!(Async)
-    } else {
-        quote!(Sync)
-    };
     let metadata: syn::Expr =
         syn::parse_quote!(#facade::__internal::HookMetadata::new(#declared, #kind));
     let method = format_ident!("__typed", span = name.span());
@@ -137,10 +132,9 @@ fn expand(args: TokenStream, mut function: ItemFn, attribute: &str) -> syn::Resu
         pub const HOOK: #facade::__internal::HookDescriptor<Declaration> =
             #facade::__internal::generated_hook(
                 Declaration { _private: () },
-                |declaration| *declaration.__typed().declaration().meta(),
+                |declaration| *declaration.__typed().meta(),
                 #sync_slot,
                 #async_slot,
-                #facade::__internal::ExecutionMode::#mode,
             );
     };
     let body = quote! {

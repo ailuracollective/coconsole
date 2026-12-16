@@ -40,10 +40,7 @@ pub fn prepare_value_flag<'a, T: core::str::FromStr>(
     let name = option.name().as_str();
     if !matches!(
         option.kind(),
-        InputKind::Flag {
-            mode: FlagMode::Value,
-            ..
-        }
+        InputKind::Flag(spec) if spec.mode() == FlagMode::Value
     ) {
         return Err(CommandError::general(format!(
             "'--{name}' is not a value-bearing option"
@@ -119,7 +116,7 @@ fn visit_inputs<'a>(
 ) -> Result<(), CommandError> {
     for &input in inputs {
         visit(input)?;
-        if let InputKind::Group { members } = input.kind() {
+        if let InputKind::Group { members, .. } = input.kind() {
             visit_inputs(members, visit)?;
         }
     }
@@ -135,11 +132,12 @@ fn validate_definition(
     };
     let name = input.name();
     let display = name.as_str();
-    let InputKind::Flag { mode, .. } = input.kind() else {
+    let InputKind::Flag(spec) = input.kind() else {
         return Err(CommandError::general(format!(
             "input '{display}' is not a named option"
         )));
     };
+    let mode = spec.mode();
     if mode == FlagMode::Switch && rules.default_value().is_some() {
         return Err(CommandError::general(format!(
             "switch '--{display}' cannot declare a default"
@@ -199,8 +197,8 @@ fn validate_presence(
 
 fn find_flag<'a>(inputs: &[PublicInput<'a>], name: &str) -> Option<PublicInput<'a>> {
     inputs.iter().find_map(|input| match input.kind() {
-        InputKind::Flag { .. } if input.name().as_str() == name => Some(*input),
-        InputKind::Group { members } => find_flag(members, name),
+        InputKind::Flag(_) if input.name().as_str() == name => Some(*input),
+        InputKind::Group { members, .. } => find_flag(members, name),
         _ => None,
     })
 }

@@ -18,11 +18,15 @@ pub(crate) fn metadata_entry(input: &Input<'_>, facade: &Path) -> TokenStream {
     let name = &input.name;
     let mut rules = TokenStream::new();
     let kind = match &input.kind {
-        Kind::Positional => quote!(#facade::__internal::InputKind::Positional),
+        Kind::Positional => quote!(#facade::__internal::InputKind::Positional {
+            help: ::core::option::Option::None,
+            value_shape: ::core::option::Option::None,
+        }),
         Kind::Group => {
             let ty = input.ty;
             quote_spanned!(ty.span()=> #facade::__internal::InputKind::Group {
                 members: #facade::__internal::ArgumentGroup::<#ty>::inputs(&<#ty>::__COCONSOLE_ARGS),
+                help: ::core::option::Option::None,
             })
         }
         Kind::Flag {
@@ -56,13 +60,15 @@ pub(crate) fn metadata_entry(input: &Input<'_>, facade: &Path) -> TokenStream {
                     &[#(#facade::__internal::CommandName::new(#conflicts)),*],
                 )));
             }
-            quote!(#facade::__internal::InputKind::Flag {
-                short: #short,
-                aliases: &[#(#facade::__internal::CommandName::new(#aliases)),*],
-                mode: #facade::__internal::FlagMode::#mode,
-                required: #required,
-                repeatable: #repeatable,
-            })
+            quote!(#facade::__internal::InputKind::Flag(
+                #facade::__internal::FlagSpec::new(
+                    #facade::__internal::FlagMode::#mode,
+                    #short,
+                    &[#(#facade::__internal::CommandName::new(#aliases)),*],
+                    #required,
+                    #repeatable,
+                )
+            ))
         }
     };
     let help = input
@@ -73,7 +79,7 @@ pub(crate) fn metadata_entry(input: &Input<'_>, facade: &Path) -> TokenStream {
     quote!(#facade::__internal::PublicInput::new(
         #facade::__internal::CommandName::new(#name),
         #kind,
-        #facade::__internal::Validation::None,
+        #facade::__internal::ValidationRepresentability::None,
     ) #rules #help #value_kind)
 }
 
@@ -113,5 +119,5 @@ fn value_kind(ty: &Type, facade: &Path) -> TokenStream {
         _ => return TokenStream::new(),
     };
     let variant = syn::parse_str::<syn::Ident>(variant).expect("known variant name");
-    quote!(.with_value_kind(#facade::__internal::ValueKind::#variant))
+    quote!(.with_value_shape(#facade::__internal::ValueKind::#variant.shape_tag()))
 }

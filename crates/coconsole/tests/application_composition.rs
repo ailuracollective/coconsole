@@ -153,7 +153,7 @@ fn an_application_with_no_commands_only_displays_help() {
             args.iter().copied(),
         )
         .unwrap_err();
-        assert_eq!(error.exit_code(), 2, "{args:?}: {error}");
+        assert_eq!(coconsole::exit_code(&error), 2, "{args:?}: {error}");
     }
 }
 
@@ -185,7 +185,7 @@ fn an_empty_group_has_no_leaf_to_invoke() {
         ["tool", "project"],
     )
     .unwrap_err();
-    assert_eq!(error.exit_code(), 2);
+    assert_eq!(coconsole::exit_code(&error), 2);
     assert!(error.message().contains("tool project"), "{error}");
 }
 
@@ -209,7 +209,7 @@ fn one_and_multiple_commands_execute_only_the_selected_leaf() {
     // One command: it runs; any other spelling is a usage error.
     let one = Commands::compose(|scope| scope.register(alpha::COMMAND)).unwrap();
     let error = execute_nested("tool", &one, &[], None, None, None, ["tool", "beta"]).unwrap_err();
-    assert_eq!(error.exit_code(), 2);
+    assert_eq!(coconsole::exit_code(&error), 2);
     assert_eq!(ALPHA_CALLS.load(std::sync::atomic::Ordering::SeqCst), 0);
     let outcome = execute_nested("tool", &one, &[], None, None, None, ["tool", "alpha"]).unwrap();
     let SyncOutcome::Returned(value) = outcome else {
@@ -253,7 +253,7 @@ fn the_root_composes_generated_services_without_a_manual_factory() {
     // Without a supplied registry the handler cannot run; nothing is built.
     let bare = Application::new("tool").root(show::COMMAND).unwrap();
     let error = execute_root(&bare, None, ["tool"]).unwrap_err();
-    assert_eq!(error.exit_code(), 1);
+    assert_eq!(coconsole::exit_code(&error), 1);
     assert!(
         error.message().contains("no frozen service registry"),
         "{error}"

@@ -25,7 +25,7 @@ fn main() {
     // A shared counter makes accidental execution observable on every error path.
     let calls = Box::leak(Box::new(Cell::new(0)));
     let declaration = transfer::COMMAND.__typed();
-    let meta = declaration.declaration().meta();
+    let meta = declaration.meta();
     // Help derives its ordered spellings from metadata, never from the injected service.
     let help = format!(
         "Usage: {} {}",
@@ -35,7 +35,7 @@ fn main() {
             .map(|input| {
                 assert!(matches!(
                     input.kind(),
-                    ::renamed_facade::__internal::InputKind::Positional
+                    ::renamed_facade::__internal::InputKind::Positional { .. }
                 ));
                 format!("<{}>", input.name().as_str())
             })
@@ -56,7 +56,7 @@ fn main() {
         (vec!["store", "7", "extra"], "too many positional arguments"),
     ] {
         let error = run(argv, Recorder(calls)).unwrap_err();
-        assert_eq!(error.exit_code(), 2);
+        assert_eq!(renamed_facade::exit_code(&error), 2);
         assert_eq!(error.message(), message);
         assert_eq!(calls.get(), 0);
     }

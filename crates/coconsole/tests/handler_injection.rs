@@ -89,7 +89,7 @@ fn root_mixed_cli_and_transitive_injected_services_are_lazy_and_shared() {
     assert_eq!(HANDLER_CALLS.load(Ordering::SeqCst), 0);
 
     let err = execute_root(&app, None, ["tool", "bad"]).unwrap_err();
-    assert_eq!(err.exit_code(), 2);
+    assert_eq!(coconsole::exit_code(&err), 2);
     assert_eq!(CONFIG_BUILDS.load(Ordering::SeqCst), 0);
     assert_eq!(HANDLER_CALLS.load(Ordering::SeqCst), 0);
 
@@ -216,12 +216,12 @@ fn trait_optional_and_error_paths_resolve_before_handler_effects() {
         .root(fragility::COMMAND)
         .unwrap();
     assert_eq!(
-        execute_root(&app, None, ["tool"]).unwrap_err().exit_code(),
+        coconsole::exit_code(&execute_root(&app, None, ["tool"]).unwrap_err()),
         2
     );
     assert_eq!(BROKEN_BUILDS.load(Ordering::SeqCst), 0);
     let err = execute_root(&app, None, ["tool", "x"]).unwrap_err();
-    assert_eq!(err.exit_code(), 1);
+    assert_eq!(coconsole::exit_code(&err), 1);
     assert!(err.message().contains("boom-constructor"), "{err}");
     assert_eq!(BROKEN_BUILDS.load(Ordering::SeqCst), 1);
     assert_eq!(HANDLER_CALLS.load(Ordering::SeqCst), 1);
@@ -268,7 +268,7 @@ fn trait_optional_and_error_paths_resolve_before_handler_effects() {
 
     let app = Application::new("tool").root(show::COMMAND).unwrap();
     let err = execute_root(&app, None, ["tool"]).unwrap_err();
-    assert_eq!(err.exit_code(), 1);
+    assert_eq!(coconsole::exit_code(&err), 1);
     assert!(
         err.message().contains("no frozen service registry"),
         "{err}"
@@ -364,7 +364,7 @@ fn fallible_custom_errors_surface_before_handler_effects() {
         .root(fragility::COMMAND)
         .unwrap();
     let err = execute_root(&app, None, ["tool", "x"]).unwrap_err();
-    assert_eq!(err.exit_code(), 1);
+    assert_eq!(coconsole::exit_code(&err), 1);
     assert!(err.message().contains("kaput-42"), "{err}");
     assert_eq!(BROKEN_BUILDS.load(Ordering::SeqCst), 1);
     assert_eq!(HANDLER_CALLS.load(Ordering::SeqCst), 0);
@@ -376,7 +376,7 @@ fn fallible_custom_errors_surface_before_handler_effects() {
         .root(transitive::COMMAND)
         .unwrap();
     let err = execute_root(&app, None, ["tool"]).unwrap_err();
-    assert_eq!(err.exit_code(), 1);
+    assert_eq!(coconsole::exit_code(&err), 1);
     assert!(err.message().contains("kaput-42"), "{err}");
     assert_eq!(MID_BUILDS.load(Ordering::SeqCst), 1);
     assert_eq!(APPDEP_BUILDS.load(Ordering::SeqCst), 0);
@@ -489,7 +489,7 @@ fn command_constructor_failures_preserve_the_source_chain() {
         .root(direct::COMMAND)
         .unwrap();
     let err = execute_root(&app, None, ["tool"]).unwrap_err();
-    assert_eq!(err.exit_code(), 1);
+    assert_eq!(coconsole::exit_code(&err), 1);
     assert_eq!(err.message(), "service constructor failed: outer failure");
     let outer = find_in_chain::<crate::common::OuterError>(&err)
         .expect("command error must retain the constructor error as a source");
@@ -508,7 +508,7 @@ fn command_constructor_failures_preserve_the_source_chain() {
         .root(transitive::COMMAND)
         .unwrap();
     let err = execute_root(&app, None, ["tool"]).unwrap_err();
-    assert_eq!(err.exit_code(), 1);
+    assert_eq!(coconsole::exit_code(&err), 1);
     assert!(
         err.message().contains("dependency 'mid'")
             && err.message().contains("dependency 'leaf'")
@@ -535,7 +535,7 @@ fn command_constructor_failures_preserve_the_source_chain() {
         .root(optional_direct::COMMAND)
         .unwrap();
     let err = execute_root(&app, None, ["tool"]).unwrap_err();
-    assert_eq!(err.exit_code(), 1);
+    assert_eq!(coconsole::exit_code(&err), 1);
     assert!(
         find_in_chain::<crate::common::OuterError>(&err).is_some(),
         "optional command error must retain the constructor error"
@@ -549,7 +549,7 @@ fn command_constructor_failures_preserve_the_source_chain() {
         .root(trait_fragility::COMMAND)
         .unwrap();
     let err = execute_root(&app, None, ["tool"]).unwrap_err();
-    assert_eq!(err.exit_code(), 1);
+    assert_eq!(coconsole::exit_code(&err), 1);
     assert!(
         err.message().contains("trait root failure"),
         "trait failure message must stay stable, got {}",

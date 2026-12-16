@@ -157,7 +157,7 @@ fn sync_transitive_async_rejected_on_both_paths() {
         ["tool", "show-sync"],
     )
     .unwrap_err();
-    assert_eq!(err.exit_code(), 1, "P8 sync exit");
+    assert_eq!(coconsole::exit_code(&err), 1, "P8 sync exit");
     assert!(
         err.message()
             .contains("synchronous dependency chain is incompatible with async"),
@@ -190,7 +190,7 @@ fn sync_transitive_async_rejected_on_both_paths() {
         ["tool", "show-async"],
     ))
     .unwrap_err();
-    assert_eq!(err.exit_code(), 1, "P8 async exit");
+    assert_eq!(coconsole::exit_code(&err), 1, "P8 async exit");
     assert!(
         err.message()
             .contains("synchronous dependency chain is incompatible with async"),
@@ -301,7 +301,7 @@ fn sync_handler_direct_async_rejected_before_any_construction() {
         ["tool", "direct-show"],
     )
     .unwrap_err();
-    assert_eq!(err.exit_code(), 1, "direct async exit");
+    assert_eq!(coconsole::exit_code(&err), 1, "direct async exit");
     assert!(
         err.message().contains("direct_show -> leaf"),
         "direct async diagnostics identify handler and path: {}",
@@ -380,7 +380,7 @@ fn sync_handler_transitive_async_identifies_handler_and_path() {
         ["tool", "transitive-show"],
     )
     .unwrap_err();
-    assert_eq!(err.exit_code(), 1, "transitive async exit");
+    assert_eq!(coconsole::exit_code(&err), 1, "transitive async exit");
     assert!(
         err.message().contains("transitive_show -> mid -> leaf"),
         "transitive diagnostics identify handler and path: {}",
@@ -512,7 +512,7 @@ fn sync_handler_cycle_rejected_without_construction() {
         ["tool", "cycle-show"],
     )
     .unwrap_err();
-    assert_eq!(err.exit_code(), 1, "cycle exit");
+    assert_eq!(coconsole::exit_code(&err), 1, "cycle exit");
     assert!(
         err.message().contains("dependency cycle: a -> b -> a"),
         "cycle diagnostics report the cycle path: {}",
@@ -616,7 +616,7 @@ fn optional_present_async_rejected_before_construction() {
     })
     .unwrap();
     let err = run_string(&commands, Some(&registry), &["tool", "opt-present"]).unwrap_err();
-    assert_eq!(err.exit_code(), 1);
+    assert_eq!(coconsole::exit_code(&err), 1);
     assert!(
         err.message().contains(
             "synchronous dependency chain is incompatible with async: opt_present -> slow"
@@ -685,7 +685,7 @@ fn async_singleton_arc_rejected_before_construction() {
     })
     .unwrap();
     let err = run_string(&commands, Some(&registry), &["tool", "arc-show"]).unwrap_err();
-    assert_eq!(err.exit_code(), 1);
+    assert_eq!(coconsole::exit_code(&err), 1);
     assert!(
         err.message()
             .contains("incompatible with async: arc_show -> shared_slow"),
@@ -725,7 +725,7 @@ fn async_trait_binding_rejected_with_handler_path() {
     })
     .unwrap();
     let err = run_string(&commands, Some(&registry), &["tool", "binding-show"]).unwrap_err();
-    assert_eq!(err.exit_code(), 1);
+    assert_eq!(coconsole::exit_code(&err), 1);
     assert!(
         err.message()
             .contains("incompatible with async: binding_show -> view"),
@@ -791,7 +791,7 @@ fn no_registry_required_keeps_missing_registry_error() {
     services.register(declarations::fast::SERVICE).unwrap();
     let _registry = services.freeze();
     let err = run_string(&commands, None, &["tool", "needs"]).unwrap_err();
-    assert_eq!(err.exit_code(), 1);
+    assert_eq!(coconsole::exit_code(&err), 1);
     assert_eq!(
         err.message(),
         "command requires service 'fast' but the application supplied no frozen service registry"
@@ -832,7 +832,7 @@ fn diamond_deterministic_first_param_path() {
     })
     .unwrap();
     let err = run_string(&commands, Some(&registry), &["tool", "diamond-show"]).unwrap_err();
-    assert_eq!(err.exit_code(), 1);
+    assert_eq!(coconsole::exit_code(&err), 1);
     assert!(
         err.message()
             .contains("incompatible with async: diamond_show -> b -> shared"),
@@ -875,7 +875,7 @@ fn unrelated_invalid_chain_keeps_global_path() {
     })
     .unwrap();
     let err = run_string(&commands, Some(&registry), &["tool", "plain-fast"]).unwrap_err();
-    assert_eq!(err.exit_code(), 1);
+    assert_eq!(coconsole::exit_code(&err), 1);
     assert!(
         err.message()
             .contains("incompatible with async: mid -> leaf"),

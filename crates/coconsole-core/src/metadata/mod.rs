@@ -13,11 +13,14 @@ mod input;
 mod name;
 
 pub use collision::{
-    InputCollision, InputCollisionKind, all_inherited_input_collisions, all_input_collisions,
-    first_inherited_input_collision, first_input_collision, input_conflicts_with_previous,
+    InputCollision, InputCollisionKind, InputSpellingsIndex, all_inherited_input_collisions,
+    all_input_collisions, first_inherited_input_collision, first_input_collision,
 };
-pub use input::{FlagMode, FlagRules, InputKind, PublicInput, ShortFlag, Validation, ValueKind};
-pub use name::{CommandIdentity, CommandName, CommandSpellingCollision};
+pub use input::{
+    FlagMode, FlagRules, FlagSpec, InputKind, PublicInput, ShortFlag, ValidationRepresentability,
+    ValueShapeTag,
+};
+pub use name::{CommandIdentity, CommandName, CommandSpellingCollision, is_cli_token};
 
 use std::collections::HashMap;
 
@@ -51,7 +54,10 @@ impl SchemaVersion {
 pub fn validate_command_spellings<'a>(
     commands: &[CommandMetadata<'a>],
 ) -> Result<(), CommandSpellingCollision<'a>> {
-    validate_command_identities(commands.iter().map(CommandMetadata::identity))
+    validate_command_spellings_all(commands)
+        .into_iter()
+        .next()
+        .map_or(Ok(()), Err)
 }
 
 /// Validates identities that share a scope, including nodes without CLI inputs.
@@ -61,35 +67,15 @@ pub fn validate_command_spellings<'a>(
 /// Returns the first [`CommandSpellingCollision`] found in declaration
 /// order.
 pub fn validate_command_identities<'a, 'm>(
-    identities: impl Iterator<Item = &'m CommandIdentity<'a>> + Clone,
+    identities: impl Iterator<Item = &'m CommandIdentity<'a>>,
 ) -> Result<(), CommandSpellingCollision<'a>>
 where
     'a: 'm,
 {
-    for (index, current) in identities.clone().enumerate() {
-        for (number, spelling) in current.spellings().enumerate() {
-            let earlier = if current
-                .spellings()
-                .take(number)
-                .any(|earlier| earlier == spelling)
-            {
-                Some(current)
-            } else {
-                identities
-                    .clone()
-                    .take(index)
-                    .find(|earlier| earlier.matches(spelling.as_str()))
-            };
-            if let Some(earlier) = earlier {
-                return Err(CommandSpellingCollision {
-                    spelling,
-                    first: earlier.declared_name(),
-                    second: current.declared_name(),
-                });
-            }
-        }
-    }
-    Ok(())
+    validate_command_identities_all(identities)
+        .into_iter()
+        .next()
+        .map_or(Ok(()), Err)
 }
 
 /// Returns every spelling collision among identities that share a scope,
@@ -201,30 +187,30 @@ impl<'a> CommandMetadata<'a> {
 #[cfg(test)]
 mod tests {
     use super::{
-        CommandIdentity, CommandMetadata, CommandName, FlagMode, InputKind, PublicInput, ShortFlag,
-        Validation,
+        CommandIdentity, CommandMetadata, CommandName, FlagMode, FlagSpec, InputKind, PublicInput,
+        ShortFlag, ValidationRepresentability,
     };
     use super::{
         validate_command_identities, validate_command_identities_all, validate_command_spellings,
     };
-    use crate::command::CommandDeclaration;
+    use crate::command::{Command, Invoker, SyncInvoker};
     use crate::test_support::SCHEMA_V1;
 
     #[test]
     fn metadata_can_be_carried_as_command_declaration() {
         const INPUTS: &[PublicInput<'static>] = &[PublicInput::new(
             CommandName::new("tag"),
-            InputKind::Flag {
-                mode: FlagMode::Value,
-                repeatable: false,
-                short: Some(match ShortFlag::new('t') {
+            InputKind::Flag(FlagSpec::new(
+                FlagMode::Value,
+                Some(match ShortFlag::new('t') {
                     Some(value) => value,
                     None => panic!("valid short"),
                 }),
-                aliases: &[],
-                required: true,
-            },
-            Validation::CustomUnrepresentable,
+                &[],
+                true,
+                false,
+            )),
+            ValidationRepresentability::CustomUnrepresentable,
         )];
         static META: CommandMetadata<'static> = CommandMetadata::new(
             CommandIdentity::new(
@@ -235,21 +221,22 @@ mod tests {
             SCHEMA_V1,
             INPUTS,
         );
-        static DECLARATION: CommandDeclaration<CommandMetadata<'static>> =
-            CommandDeclaration::new(META);
+        fn handler() {}
+        static COMMAND: Command<CommandMetadata<'static>, fn()> =
+            Command::new(META, Invoker::Sync(SyncInvoker::new(handler)));
 
         assert_eq!(
-            DECLARATION.meta().identity().declared_name().as_str(),
+            COMMAND.meta().identity().declared_name().as_str(),
             "render-declaration"
         );
         assert_eq!(
-            DECLARATION.meta().identity().effective_name().as_str(),
+            COMMAND.meta().identity().effective_name().as_str(),
             "render"
         );
-        assert_eq!(DECLARATION.meta().inputs()[0].name().as_str(), "tag");
+        assert_eq!(COMMAND.meta().inputs()[0].name().as_str(), "tag");
         assert_eq!(
-            DECLARATION.meta().inputs()[0].validation(),
-            Validation::CustomUnrepresentable
+            COMMAND.meta().inputs()[0].validation(),
+            ValidationRepresentability::CustomUnrepresentable
         );
     }
 

@@ -109,6 +109,6 @@ pub use declaration::{Config, FieldMetadata};
 pub use environment::{Environment, EnvironmentSnapshot, ProcessEnvironment};
 pub use error::ConfigError;
 pub use merge::{LayerDiff, LayerStack, MergeError, MergedConfiguration, merge_layers};
-pub use paths::{LocationOrigin, PathResolver, ResolvedLocation};
+pub use paths::{LocationOrigin, PathResolver, PathSlug, ResolvedLocation};
 pub use source::{ConfigSource, SourceDocument, SourceOrigin, Value};
 pub use typed::{DeserializeError, from_document, from_value, to_value};

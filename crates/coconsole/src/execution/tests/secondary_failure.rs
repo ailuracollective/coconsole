@@ -72,7 +72,7 @@ mod hooks {
     #[finally]
     pub fn failing_finally_two() -> Result<(), CommandError> {
         record("failing_finally_two");
-        Err(CommandError::custom(7, "finally two failed")
+        Err(crate::exit_policy::custom_error(7, "finally two failed")
             .expect("7 is a valid custom code on every platform"))
     }
 
@@ -335,3 +335,5 @@ fn secondary_failure_reporting_contract() {
     assert_eq!(returned(outcome), "sync-result");
     assert_eq!(take_calls(), ["handler", "failing_finally_one"]);
 }
+
+use crate::exit_policy::CommandErrorExitCode as _;

@@ -197,7 +197,6 @@ fn sync_after_set() -> HookSet {
             read_sync_after,
             Some(record_sync_after as SyncHookAdapter),
             None,
-            ExecutionMode::Sync,
         ));
     })
     .unwrap()
@@ -247,14 +246,12 @@ fn application_entry_points_dispatch_after_hooks_in_reverse_order() {
             read_sync_after,
             Some(record_sync_after as SyncHookAdapter),
             None,
-            ExecutionMode::Sync,
         ));
         hooks.register(generated_hook(
             (),
             read_async_after,
             None,
             Some(record_async_after),
-            ExecutionMode::Async,
         ));
     })
     .unwrap();
@@ -284,7 +281,6 @@ fn sync_finally_set() -> HookSet {
             read_sync_finally,
             Some(record_sync_finally as SyncHookAdapter),
             None,
-            ExecutionMode::Sync,
         ));
     })
     .unwrap()
@@ -300,14 +296,12 @@ fn globals_binding_failure_runs_no_after_hooks_but_finalizes() {
             read_sync_after,
             Some(record_sync_after as SyncHookAdapter),
             None,
-            ExecutionMode::Sync,
         ));
         hooks.register(generated_hook(
             (),
             read_sync_finally,
             Some(record_sync_finally as SyncHookAdapter),
             None,
-            ExecutionMode::Sync,
         ));
     })
     .unwrap();
@@ -342,21 +336,18 @@ fn globals_binding_failure_runs_no_after_hooks_but_finalizes_async() {
             read_sync_before,
             Some(record_sync_before as SyncHookAdapter),
             None,
-            ExecutionMode::Sync,
         ));
         hooks.register(generated_hook(
             (),
             read_async_after,
             None,
             Some(record_async_after),
-            ExecutionMode::Async,
         ));
         hooks.register(generated_hook(
             (),
             read_sync_finally,
             Some(record_sync_finally as SyncHookAdapter),
             None,
-            ExecutionMode::Sync,
         ));
     })
     .unwrap();
@@ -435,21 +426,18 @@ fn finally_runners_collect_multiple_failures() {
             read_sync_finally,
             Some(record_sync_finally as SyncHookAdapter),
             None,
-            ExecutionMode::Sync,
         ));
         hooks.register(generated_hook(
             (),
             read_failing_sync_finally,
             Some(failing_sync_finally as SyncHookAdapter),
             None,
-            ExecutionMode::Sync,
         ));
         hooks.register(generated_hook(
             (),
             read_failing_sync_finally_2,
             Some(failing_sync_finally as SyncHookAdapter),
             None,
-            ExecutionMode::Sync,
         ));
     })
     .unwrap();
@@ -489,14 +477,12 @@ fn finally_runners_collect_multiple_failures() {
             read_failing_sync_finally,
             Some(failing_sync_finally as SyncHookAdapter),
             None,
-            ExecutionMode::Sync,
         ));
         hooks.register(generated_hook(
             (),
             read_failing_async_finally,
             None,
             Some(failing_async_finally),
-            ExecutionMode::Async,
         ));
     })
     .unwrap();
@@ -527,21 +513,18 @@ fn application_entry_points_finalize_after_globals_failure() {
             read_sync_finally,
             Some(record_sync_finally as SyncHookAdapter),
             None,
-            ExecutionMode::Sync,
         ));
         hooks.register(generated_hook(
             (),
             read_failing_sync_finally,
             Some(failing_sync_finally as SyncHookAdapter),
             None,
-            ExecutionMode::Sync,
         ));
         hooks.register(generated_hook(
             (),
             read_sync_finally_b,
             Some(record_sync_finally_b as SyncHookAdapter),
             None,
-            ExecutionMode::Sync,
         ));
     })
     .unwrap();
@@ -665,19 +648,12 @@ fn cancelling_async_handler<'a>(
 
 fn before_and_finally_set(before: SyncHookAdapter) -> HookSet {
     Hooks::compose(|hooks| {
-        hooks.register(generated_hook(
-            (),
-            read_sync_before,
-            Some(before),
-            None,
-            ExecutionMode::Sync,
-        ));
+        hooks.register(generated_hook((), read_sync_before, Some(before), None));
         hooks.register(generated_hook(
             (),
             read_sync_finally,
             Some(record_sync_finally as SyncHookAdapter),
             None,
-            ExecutionMode::Sync,
         ));
     })
     .unwrap()

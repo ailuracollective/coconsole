@@ -97,7 +97,7 @@ fn after_hook_dispatch_contract() {
     let outcome = exec_root_sync(None, set, sync_failing_leaf::COMMAND).unwrap();
     let error = returned_result(outcome).unwrap_err();
     assert_eq!(error.message(), "handler failed");
-    assert_eq!(error.exit_code(), 2);
+    assert_eq!(coconsole::exit_code(&error), 2);
     assert_eq!(take_calls(), ["handler", "after_c", "after_a"]);
 
     // C. Adapter failure before the handler body (missing registry): the
@@ -114,7 +114,7 @@ fn after_hook_dispatch_contract() {
         "unexpected error: {}",
         error.message()
     );
-    assert_eq!(error.exit_code(), 1);
+    assert_eq!(coconsole::exit_code(&error), 1);
     assert_eq!(take_calls(), ["after_c", "after_a"]);
 
     // D. A failing after hook neither replaces a successful primary result
@@ -143,7 +143,7 @@ fn after_hook_dispatch_contract() {
     let outcome = exec_root_sync(None, set, sync_failing_leaf::COMMAND).unwrap();
     let error = returned_result(outcome).unwrap_err();
     assert_eq!(error.message(), "handler failed");
-    assert_eq!(error.exit_code(), 2);
+    assert_eq!(coconsole::exit_code(&error), 2);
     assert_eq!(take_calls(), ["handler", "after_a", "failing_after"]);
 
     // F. Async success with mixed hook modes in reverse order, handler
@@ -172,7 +172,7 @@ fn after_hook_dispatch_contract() {
     let outcome = complete(exec_root_async(None, set, async_failing_leaf::COMMAND)).unwrap();
     let error = returned_result(outcome).unwrap_err();
     assert_eq!(error.message(), "async handler failed");
-    assert_eq!(error.exit_code(), 1);
+    assert_eq!(coconsole::exit_code(&error), 1);
     assert_eq!(take_calls(), ["handler", "after_a", "async_after_a"]);
 
     // H. Async path with a failing async after hook: remaining hooks still
@@ -460,7 +460,7 @@ mod probes {
         .unwrap();
         let error = complete(exec_root_async(None, set, async_leaf::COMMAND)).unwrap_err();
         assert_eq!(error.message(), "async before boom");
-        assert_eq!(error.exit_code(), 2);
+        assert_eq!(coconsole::exit_code(&error), 2);
         assert_eq!(take_calls(), ["failing_async_before"]);
 
         // F. Parser error: no handler outcome, so no after hooks.
@@ -470,7 +470,7 @@ mod probes {
             .root(sync_leaf::COMMAND)
             .unwrap();
         let error = execute_root(&app, None, ["tool", "--unknown"]).unwrap_err();
-        assert_eq!(error.exit_code(), 2);
+        assert_eq!(coconsole::exit_code(&error), 2);
         assert!(
             error.message().contains("--unknown"),
             "unexpected: {}",

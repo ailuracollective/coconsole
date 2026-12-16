@@ -8,7 +8,9 @@
 
 use std::cell::RefCell;
 
-use coconsole::{Authorization, CommandError, Plan, PlannedOutcome, run_planned};
+use coconsole::{
+    Authorization, CommandError, Plan, PlannedOutcome, ProtectionBlocked, run_planned,
+};
 
 /// Direct pipeline pins for the interactive confirmer and failure
 /// short-circuits, using the same plan shape as the composed cases.
@@ -22,9 +24,9 @@ impl Plan for DirectPlan {
         self.needs_confirmation
     }
 
-    fn protection_error(&self) -> Option<CommandError> {
+    fn protection_error(&self) -> Option<ProtectionBlocked> {
         self.protected
-            .then(|| CommandError::general("target is protected"))
+            .then(|| ProtectionBlocked::new("target is protected"))
     }
 }
 
@@ -38,7 +40,7 @@ fn direct_plan(needs_confirmation: bool, protected: bool) -> DirectPlan {
 #[test]
 fn interactive_confirmer_approval_applies_after_confirmation() {
     let events = RefCell::new(Vec::new());
-    let authorization = Authorization::new(false, false, false, true);
+    let authorization = Authorization::default().with_interactive(true);
     let mut confirmer = |plan: &DirectPlan| {
         events.borrow_mut().push("confirm");
         assert!(plan.needs_confirmation);
@@ -70,7 +72,7 @@ fn interactive_confirmer_approval_applies_after_confirmation() {
 #[test]
 fn interactive_confirmer_declines_and_nothing_applies() {
     let events = RefCell::new(Vec::new());
-    let authorization = Authorization::new(false, false, false, true);
+    let authorization = Authorization::default().with_interactive(true);
     let mut confirmer = |_plan: &DirectPlan| {
         events.borrow_mut().push("confirm");
         Ok(false)
@@ -93,7 +95,7 @@ fn interactive_confirmer_declines_and_nothing_applies() {
     )
     .unwrap_err();
 
-    assert_eq!(error.exit_code(), 130);
+    assert_eq!(coconsole::exit_code(&error), 130);
     assert_eq!(
         error.message(),
         "operation cancelled: confirmation declined"
@@ -104,7 +106,7 @@ fn interactive_confirmer_declines_and_nothing_applies() {
 #[test]
 fn interactive_without_confirmer_fails_closed() {
     let events = RefCell::new(Vec::new());
-    let authorization = Authorization::new(false, false, false, true);
+    let authorization = Authorization::default().with_interactive(true);
     let error = run_planned(
         authorization,
         || {
@@ -123,7 +125,7 @@ fn interactive_without_confirmer_fails_closed() {
     )
     .unwrap_err();
 
-    assert_eq!(error.exit_code(), 64);
+    assert_eq!(coconsole::exit_code(&error), 64);
     assert!(
         error.message().contains("no confirmer"),
         "message: {}",
@@ -135,7 +137,7 @@ fn interactive_without_confirmer_fails_closed() {
 #[test]
 fn confirmer_failure_propagates_without_applying() {
     let events = RefCell::new(Vec::new());
-    let authorization = Authorization::new(false, false, false, true);
+    let authorization = Authorization::default().with_interactive(true);
     let mut confirmer = |_plan: &DirectPlan| {
         events.borrow_mut().push("confirm");
         Err(CommandError::general("prompt unavailable"))
@@ -165,7 +167,7 @@ fn confirmer_failure_propagates_without_applying() {
 #[test]
 fn prepare_failure_short_circuits_everything_after_it() {
     let events = RefCell::new(Vec::new());
-    let authorization = Authorization::new(true, false, false, false);
+    let authorization = Authorization::default().with_dry_run(true);
     let error = run_planned(
         authorization,
         || {
@@ -191,7 +193,7 @@ fn prepare_failure_short_circuits_everything_after_it() {
 #[test]
 fn simulate_failure_propagates_without_applying() {
     let events = RefCell::new(Vec::new());
-    let authorization = Authorization::new(true, false, false, false);
+    let authorization = Authorization::default().with_dry_run(true);
     let error = run_planned(
         authorization,
         || {

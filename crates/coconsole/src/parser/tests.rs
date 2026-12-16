@@ -2,20 +2,14 @@ use super::collect::needs_value;
 use super::*;
 use crate::__internal::FlagInput;
 use crate::core_contracts::metadata::{
-    CommandName, FlagMode, FlagRules, InputKind, PublicInput, Validation,
+    CommandName, FlagMode, FlagRules, FlagSpec, InputKind, PublicInput, ValidationRepresentability,
 };
 
 const fn flag(name: &'static str, required: bool) -> PublicInput<'static> {
     PublicInput::new(
         CommandName::new(name),
-        InputKind::Flag {
-            mode: FlagMode::Value,
-            repeatable: false,
-            short: None,
-            aliases: &[],
-            required,
-        },
-        Validation::None,
+        InputKind::Flag(FlagSpec::new(FlagMode::Value, None, &[], required, false)),
+        ValidationRepresentability::None,
     )
 }
 
@@ -129,14 +123,14 @@ fn root_reserves_the_json_spelling_by_name_and_alias_when_the_feature_is_on() {
     const JSON_NAME: &[CommandName<'static>] = &[CommandName::new("json")];
     const ALIASED: PublicInput<'static> = PublicInput::new(
         CommandName::new("output"),
-        InputKind::Flag {
-            mode: FlagMode::Switch,
-            repeatable: false,
-            short: None,
-            aliases: JSON_NAME,
-            required: false,
-        },
-        Validation::None,
+        InputKind::Flag(FlagSpec::new(
+            FlagMode::Switch,
+            None,
+            JSON_NAME,
+            false,
+            false,
+        )),
+        ValidationRepresentability::None,
     );
     const BY_NAME: &[PublicInput<'static>] = &[flag("json", false)];
     const BY_ALIAS: &[PublicInput<'static>] = &[ALIASED];
@@ -149,7 +143,7 @@ fn root_reserves_the_json_spelling_by_name_and_alias_when_the_feature_is_on() {
             "{}",
             err.message()
         );
-        assert_eq!(err.exit_code(), 1);
+        assert_eq!(crate::exit_policy::exit_code(&err), 1);
     }
 }
 
@@ -186,7 +180,7 @@ fn help_rendering_preserves_clap_styles_with_color_enabled() {
 
 #[test]
 fn parse_typed_funnel_matches_core_parse_errors() {
-    use crate::core_contracts::metadata::ValueKind;
+    use crate::parser::ValueKind;
     use crate::parser::clap_adapter::parse_typed;
 
     // The funnel parses through u128/i128/f64; its accept/reject and
@@ -251,14 +245,8 @@ fn check_long_rejects_equals_and_needs_value_tracks_defaults() {
 
     let switch = PublicInput::new(
         CommandName::new("loud"),
-        InputKind::Flag {
-            mode: FlagMode::Switch,
-            repeatable: false,
-            short: None,
-            aliases: &[],
-            required: true,
-        },
-        Validation::None,
+        InputKind::Flag(FlagSpec::new(FlagMode::Switch, None, &[], true, false)),
+        ValidationRepresentability::None,
     );
     assert!(!needs_value(&switch));
 }

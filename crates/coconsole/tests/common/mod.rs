@@ -17,16 +17,17 @@ pub use coconsole::CommandError;
 
 pub use coconsole::__internal::{
     Availability, CommandDescriptor, CommandIdentity, CommandMetadata, CommandName, CommandOutcome,
-    ConstructorMode, ExecutionMode, FlagInput, FlagMode, FlagRules, InputKind, Invocation,
-    Invoker, LifecyclePhase, NativeReturn, NativeValue, ParseOutcome, Parser, PreservedNative,
-    ProjectedOptions, PublicInput, RenderOutcome, SchemaVersion, ServiceDescriptor,
-    ServiceIdentity, ServiceLifetime, ShortFlag, SyncOutcome, TypedServiceInvoker, Validation,
-    bind_value_flag, execute_nested, execute_nested_async, execute_root, execute_root_async,
-    flag_switch, generated_command, generated_invocation_context, invoke_native,
-    invoke_native_async_erased, invoke_native_erased, invoke_native_with_mode,
-    normalize_command_output, normalize_command_output_preserved, normalize_native_return,
-    prepare_value_flag, preserve_erased_native_return, project_global_options, render_text,
-    root_descriptor, validate_command_spellings, validate_flag_rules,
+    ConstructorMode, ExecutionMode, FlagInput, FlagMode, FlagRules, FlagSpec, InputKind,
+    Invocation, Invoker, LifecyclePhase, NativeReturn, NativeValue, ParseOutcome, Parser,
+    PreservedNative, ProjectedOptions, PublicInput, RenderOutcome, SchemaVersion,
+    ServiceDescriptor, ServiceIdentity, ServiceLifetime, ShortFlag, SyncOutcome,
+    TypedServiceInvoker, ValidationRepresentability, bind_value_flag, execute_nested,
+    execute_nested_async, execute_root, execute_root_async, flag_switch, generated_command,
+    generated_invocation_context, invoke_native, invoke_native_async_erased, invoke_native_erased,
+    invoke_native_with_mode, normalize_command_output, normalize_command_output_preserved,
+    normalize_native_return, prepare_value_flag, preserve_erased_native_return,
+    project_global_options, render_text, root_descriptor, validate_command_spellings,
+    validate_flag_rules,
 };
 
 #[cfg(feature = "tokio")]
@@ -204,7 +205,7 @@ pub fn assert_nested_runtime_rejected<D>(app: &coconsole::RootApplication<D>) {
             "{error}"
         );
         assert!(error.message().contains("run_async"), "{error}");
-        assert_eq!(error.exit_code(), 1);
+        assert_eq!(coconsole::exit_code(&error), 1);
     });
 }
 

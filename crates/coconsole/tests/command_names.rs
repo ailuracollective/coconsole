@@ -48,7 +48,7 @@ fn help(scope: &[CommandMetadata<'_>]) -> Vec<String> {
 #[test]
 fn registration_overrides_annotation_and_inference_without_creating_aliases() {
     let descriptor = build_project::COMMAND.__typed();
-    let declaration = *descriptor.declaration().meta();
+    let declaration = *descriptor.meta();
     // Exercise the real macro's inference, then apply explicit source and registration choices.
     assert_eq!(
         declaration.identity().effective_name().as_str(),
@@ -82,7 +82,7 @@ fn registration_overrides_annotation_and_inference_without_creating_aliases() {
 
 #[test]
 fn renaming_preserves_declared_aliases_without_creating_new_ones() {
-    let declaration = *build_project::COMMAND.__typed().declaration().meta();
+    let declaration = *build_project::COMMAND.__typed().meta();
     let aliases = [CommandName::new("b")];
     let annotated =
         declaration.resolve_names(Some(CommandName::new("build")), None, Some(&aliases));
@@ -95,8 +95,8 @@ fn renaming_preserves_declared_aliases_without_creating_new_ones() {
 
 #[test]
 fn collisions_fail_before_lookup_while_independent_scopes_can_reuse_names() {
-    let build = *build_project::COMMAND.__typed().declaration().meta();
-    let inspect = *inspect_project::COMMAND.__typed().declaration().meta();
+    let build = *build_project::COMMAND.__typed().meta();
+    let inspect = *inspect_project::COMMAND.__typed().meta();
     let renamed = build.resolve_names(None, Some(CommandName::new("inspect-project")), None);
     // Two canonical spellings cannot silently shadow one another.
     assert_eq!(

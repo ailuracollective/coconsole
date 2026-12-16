@@ -55,7 +55,7 @@ pub type AsyncHookAdapter =
 /// use coconsole::__internal::{ExecutionMode, HookDescriptor, HookMetadata};
 ///
 /// fn read(_: &()) -> HookMetadata<'static> { unreachable!() }
-/// let _ = HookDescriptor { declaration: (), read_metadata: read, sync_adapter: None, async_adapter: None, mode: ExecutionMode::Sync };
+/// let _ = HookDescriptor { declaration: (), read_metadata: read, sync_adapter: None, async_adapter: None };
 /// ```
 #[doc(hidden)]
 pub struct HookDescriptor<D> {
@@ -63,7 +63,6 @@ pub struct HookDescriptor<D> {
     read_metadata: fn(&D) -> HookMetadata<'static>,
     sync_adapter: Option<SyncHookAdapter>,
     async_adapter: Option<AsyncHookAdapter>,
-    mode: ExecutionMode,
 }
 
 impl<D> HookDescriptor<D> {
@@ -79,9 +78,14 @@ impl<D> HookDescriptor<D> {
         (self.read_metadata)(&self.declaration)
     }
 
-    /// The execution mode represented by the annotated hook function.
+    /// The execution mode represented by the annotated hook function,
+    /// derived from the populated generated adapter slot.
     pub const fn execution_mode(&self) -> ExecutionMode {
-        self.mode
+        match (self.sync_adapter, self.async_adapter) {
+            (Some(_), _) => ExecutionMode::Sync,
+            (None, Some(_)) => ExecutionMode::Async,
+            (None, None) => ExecutionMode::Sync,
+        }
     }
 }
 
@@ -100,14 +104,12 @@ pub const fn generated_hook<D>(
     read_metadata: fn(&D) -> HookMetadata<'static>,
     sync_adapter: Option<SyncHookAdapter>,
     async_adapter: Option<AsyncHookAdapter>,
-    mode: ExecutionMode,
 ) -> HookDescriptor<D> {
     HookDescriptor {
         declaration,
         read_metadata,
         sync_adapter,
         async_adapter,
-        mode,
     }
 }
 
@@ -118,7 +120,6 @@ pub const fn generated_hook<D>(
 pub struct HookEntry {
     declared_name: &'static str,
     kind: HookKind,
-    mode: ExecutionMode,
     sync_adapter: Option<SyncHookAdapter>,
     async_adapter: Option<AsyncHookAdapter>,
 }
@@ -134,9 +135,14 @@ impl HookEntry {
         self.kind
     }
 
-    /// The execution mode of the annotated hook function.
+    /// The execution mode of the annotated hook function, derived
+    /// from the populated generated adapter slot.
     pub const fn mode(&self) -> ExecutionMode {
-        self.mode
+        match (self.sync_adapter, self.async_adapter) {
+            (Some(_), _) => ExecutionMode::Sync,
+            (None, Some(_)) => ExecutionMode::Async,
+            (None, None) => ExecutionMode::Sync,
+        }
     }
 
     /// The generated sync adapter, present exactly on sync hooks.
@@ -198,7 +204,6 @@ impl Hooks {
         self.entries.push(HookEntry {
             declared_name: metadata.declared_name(),
             kind: metadata.kind(),
-            mode: descriptor.execution_mode(),
             sync_adapter: descriptor.sync_adapter(),
             async_adapter: descriptor.async_adapter(),
         });

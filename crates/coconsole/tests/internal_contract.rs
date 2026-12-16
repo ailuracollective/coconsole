@@ -6,16 +6,16 @@
 //! generated adapters. Naming them here makes a rename or signature
 //! change fail a focused test instead of a macro expansion elsewhere.
 
-use std::{cell::Cell, error::Error as _, io};
+use std::{cell::Cell, io};
 
 use coconsole::__internal::{
     CommandError, CommandIdentity, CommandMetadata, CommandName, CommandOutcome,
-    CommandSpellingCollision, FlagInput, FlagMode, FlagRules, InputKind, NativeValue, OutputMode,
-    PreparedValueFlag, PreservedNative, PublicInput, RenderOutcome, ResolveError, SchemaVersion,
-    Validation, invoke_native, invoke_native_async, invoke_native_async_erased,
-    invoke_native_async_with_mode, invoke_native_with_mode, missing_service_registry,
-    normalize_command_output_preserved, normalize_native_return, prepare_value_flag,
-    resolve_service_error, take_globals, validate_command_spellings,
+    CommandSpellingCollision, FlagInput, FlagMode, FlagRules, FlagSpec, InputKind, NativeValue,
+    OutputMode, PreparedValueFlag, PreservedNative, PublicInput, RenderOutcome, ResolveError,
+    SchemaVersion, ValidationRepresentability, invoke_native, invoke_native_async,
+    invoke_native_async_erased, invoke_native_async_with_mode, invoke_native_with_mode,
+    missing_service_registry, normalize_command_output_preserved, normalize_native_return,
+    prepare_value_flag, resolve_service_error, take_globals, validate_command_spellings,
 };
 use coconsole::CommandOutput;
 use coconsole_test_support::complete;
@@ -113,14 +113,8 @@ fn normalize_command_output_preserved_captures_json_only_when_capable() {
 fn count_option() -> PublicInput<'static> {
     PublicInput::new(
         CommandName::new("count"),
-        InputKind::Flag {
-            mode: FlagMode::Value,
-            short: None,
-            aliases: &[],
-            required: false,
-            repeatable: false,
-        },
-        Validation::None,
+        InputKind::Flag(FlagSpec::new(FlagMode::Value, None, &[], false, false)),
+        ValidationRepresentability::None,
     )
     .with_flag_rules(FlagRules::new(Some("7"), &[], &[]))
 }
@@ -151,7 +145,7 @@ fn prepared_value_flag_rejects_repeat_occurrence() {
         error.message(),
         "option '--count' cannot be used multiple times"
     );
-    assert_eq!(error.exit_code(), 2);
+    assert_eq!(coconsole::exit_code(&error), 2);
 }
 
 #[test]
@@ -179,14 +173,14 @@ fn missing_service_registry_reports_the_required_service() {
         "command requires service 'Reader' but the application supplied no frozen \
          service registry"
     );
-    assert_eq!(error.exit_code(), 1);
+    assert_eq!(coconsole::exit_code(&error), 1);
 }
 
 #[test]
 fn resolve_service_error_preserves_message_and_source() {
     let error = resolve_service_error::<io::Error>(ResolveError::Missing { name: "Reader" });
     assert_eq!(error.message(), "service 'Reader' is not registered");
-    assert_eq!(error.exit_code(), 1);
+    assert_eq!(coconsole::exit_code(&error), 1);
     assert!(error.source().is_some());
 }
 
@@ -289,7 +283,7 @@ fn secret_result_err_boxes_its_own_failure() {
 #[test]
 fn invalid_custom_code_is_reexported_by_name() {
     assert!(matches!(
-        coconsole::CommandError::custom(1, "clash"),
+        coconsole::custom_error(1, "clash"),
         Err(coconsole::InvalidCustomCode { .. })
     ));
 }
