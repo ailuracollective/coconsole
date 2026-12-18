@@ -1,25 +1,12 @@
 # Breaking change
 
-## Linked issue
-
-<!-- The issue must carry `status:ready`. Use a closing keyword on its own line; `Refs #N` does not close it. -->
-
-Closes #
-
 ## Summary
 
-<!-- What changed and why, in concise terms. -->
-
-## Changes
-
-<!-- The relevant implementation changes. -->
+<!-- What changed and why, in concise terms. Reference the primary issue with `Closes #N`; use `Refs #N` only for additional references. -->
 
 ## Verification
 
-<!-- Checks run against the linked issue and their results. For documentation
-or governance changes: the links, forms, or configuration verified. For code
-changes: commands that exist in this checkout. Anything that could not be
-verified. -->
+<!-- Concrete evidence that the acceptance criteria hold: the command and its result, or what you inspected and saw. A claim is not evidence. -->
 
 ## What breaks and for whom
 

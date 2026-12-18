@@ -144,10 +144,9 @@ reviews:
         it compiles in a fixture.
     - path: "*.md"
       instructions: |
-        `AGENTS.md` holds repository invariants and never restates the
-        organisation conventions in `.ailura/agents/organization-conventions.md`;
-        `README.md` is the human entry point. Prefer a link to the existing
-        rule over a duplicated paragraph.
+        `AGENTS.md` holds repository invariants; `README.md` is the human
+        entry point. Prefer a link to the existing rule over a duplicated
+        paragraph.
     - path: ".github/PULL_REQUEST_TEMPLATE/**"
       instructions: |
         The filenames are the allowed title types, read by `policy.yml` as

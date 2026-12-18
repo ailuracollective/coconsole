@@ -52,7 +52,6 @@ head ref when applicable.
 
 ## References
 
-- `.ailura/agents/organization-conventions.md` ## Pull requests.
-- `.ailura/standards/contract.toml` `[taxonomy]`.
+- AGENTS.md § Repository conventions.
 - `.github/PULL_REQUEST_TEMPLATE/` — canonical types.
 - `.agents/skills/pr-delivery/SKILL.md` — consuming workflow.

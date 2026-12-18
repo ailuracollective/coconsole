@@ -42,7 +42,8 @@ is out of scope — `pr-delivery` owns the approval gate after creation.
 
 ## Execution Steps
 
-1. Read `.ailura/standards/guides/issues.md`.
+1. Read the issue forms in `.github/ISSUE_TEMPLATE/` and AGENTS.md §
+   Repository conventions.
 2. Pick type → template → prefix → `type:*`; draft required sections (+ deltas).
 3. Apply one `type:*`, one `complexity:*`; confirm `status:needs-review`, no
    conflicting labels.
@@ -56,8 +57,5 @@ keeping it in `status:needs-review`.
 
 ## References
 
-- `.ailura/standards/guides/issues.md` — types, sections, principles.
-- `.ailura/agents/organization-conventions.md` ## Issues / ## Labels.
-- `.ailura/standards/contract.toml` — canonical contract (guide's
-  `CONTRACT.yml` link points here; no local validator).
+- AGENTS.md § Repository conventions.
 - `.github/ISSUE_TEMPLATE/` — forms; blank issues disabled.

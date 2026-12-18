@@ -46,7 +46,8 @@ precede the workspace work in 00.04.
   [`experiments/README.md`](../../experiments/README.md) for the closure
   format). Their code does not enter production by default; changes to contracts
   require the [ADR process](../decisions/change-process.md).
-- Use the [organization issue guide](../../.ailura/standards/guides/issues.md).
+- Use the
+  [issue-authoring skill](../../.agents/skills/issue-authoring/SKILL.md).
   New spikes enter review with an appropriate complexity classification, not
   `status:ready` or `ai:trigger`. Do not retroactively approve a closed issue
   solely to normalize its historical review state.

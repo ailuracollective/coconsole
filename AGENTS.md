@@ -1,101 +1,109 @@
-# AGENTS.md — instructions for agents working in this repository
+# AGENTS.md
 
 Coconsole is a declarative Rust console framework. This file is the baseline for
 agents working in the repository.
 
-## Organization standards
+## Agent instructions
 
-**Mandatory; read before anything else.**
+- Every repository has an `AGENTS.md` at its root. Read the nearest one above
+  the file you are editing; the deeper file wins for the paths it covers.
+- When unsure how to write something, you may consult the
+  [supplemental writing guidance](https://github.com/ailuracollective/standards/tree/main/todo);
+  it is optional advice, never contract. Essential rules live in this file and
+  the repository's templates, not only on an external page.
+- Open every pull request as a draft.
+- Run the repository's checks before pushing, not only before opening a pull
+  request.
+- Keep scratch files, logs and generated briefs outside the repository.
+- Record repository-specific rules, and every departure from the organization
+  standards, in this file with a reason.
 
-The conventions live in
-[.ailura/agents/organization-conventions.md](.ailura/agents/organization-conventions.md),
-not here. Do not paste or restate them: if a rule is not in that file, it is not
-an organisation rule. If the file is missing, search the repository and record
-the path in § Additional references; if it is nowhere, stop and say so.
-Standards apply unless this repository documents an exception in §
-Repository-specific conventions with its reason.
+## Security and workflows
 
----
+- Workflow permissions are minimal: each job declares only what it needs.
+- A workflow that executes code from a pull-request head never receives secrets,
+  and a policy check does not execute the code under review.
+- Every workflow job sets `timeout-minutes`.
+- Checkout sets `persist-credentials: false` unless credentials are required.
 
-## Additional references
+## Portable guidance and optional integrations
 
-- Organization conventions, found in this repository:
-  [.ailura/agents/organization-conventions.md](.ailura/agents/organization-conventions.md).
-- Upstream pr-delivery skill source:
-  [Standards `09e589b`](https://github.com/ailuracollective/standards/blob/09e589b3066ad410516c3845b830c434c10f9b40/.agents/skills/pr-delivery/SKILL.md).
-- Vendored skill provenance: `apollographql/skills@02e1fc5`, MIT license; see
-  [rust-best-practices](.agents/skills/rust-best-practices/SKILL.md).
-- Canonical Rust coding standard:
-  [references/coding-standard.md](references/coding-standard.md) (patterns,
-  error policy, enforcement classification).
-- Stage-level completion criteria: [project plan](plan/README.md).
+The rules outside this section are portable: they need no Ailura-specific tool,
+command or service. The integrations below are optional to that guidance and
+never prerequisites:
 
-## Repository-specific conventions
-
-None. Departures from the organization standards must be recorded here
-with their reason, or in the
-[standards overrides](.ailura/standards/overrides.toml) where that
-mechanism applies.
+- **Supplemental writing guidance** (`ailuracollective/standards/todo`):
+  advisory only; requires network access to GitHub; ignore it when unavailable.
+- **Issue and PR skills** (`.agents/skills/`): require an agent supporting
+  project-local skills and a GitHub repository; each `SKILL.md` states its
+  optional integrations' prerequisites and behavior when absent.
+- **Workflows** (`policy.yml` with `ailuracollective/actions`, `labels.yml`, and
+  the opt-in `standard-sync.yml`): require GitHub Actions; the policy gate
+  expects configured labels and `AILURA_PR_COMPLIANCE_TOKEN` for comments, label
+  sync reads the standard labels by URL, and standard sync needs
+  `AILURA_SYNC_TOKEN` and opens a draft pull request (`STANDARDS_REF` defaults
+  to `latest-release`; `STANDARDS_OPT_IN` is only needed to list installed
+  optional artifacts). When absent, rules remain conventions, labels are managed
+  by hand, and updates are copied with the adoption CLI.
 
 ## Defaults
 
-- [Contribution policy](.github/workflows/policy.yml) and [Rust CI](docs/ci.md)
-  run separately; reproduce Rust failures with
-  [local quality checks](docs/quality.md).
-- [The organization contract](.ailura/standards/contract.toml) and
-  [conventions](.ailura/agents/organization-conventions.md) govern issues and
-  PRs.
-- [Install the pinned development toolchain](docs/development.md). The pinned
-  toolchain is not the eventual consumer MSRV.
+Link these; do not restate them:
 
-## Repository scope and architecture
+- [.github/workflows/policy.yml](.github/workflows/policy.yml) — the
+  contribution gate.
+- [.github/workflows/ci.yml](.github/workflows/ci.yml),
+  [.github/workflows/portability.yml](.github/workflows/portability.yml),
+  [.github/workflows/qa.yml](.github/workflows/qa.yml) and
+  [.github/workflows/release.yml](.github/workflows/release.yml) — Rust CI,
+  portability, quality and release.
+- [.github/ISSUE_TEMPLATE/](.github/ISSUE_TEMPLATE/) and
+  [.github/PULL_REQUEST_TEMPLATE/](.github/PULL_REQUEST_TEMPLATE/) — the
+  standard artifacts.
 
-Use the [normative specification](docs/specifications/README.md) for approved
-requirements, the [ADRs](docs/decisions/README.md) for decisions and review
-history, and the [stage plan](plan/README.md) for delivery order. For the
-current task, check the linked GitHub issue, its blockers and acceptance
-criteria before editing. Follow deeper instructions if a subdirectory adds them.
-Normative specifications and ADRs bear requirements authority (Accepted ADRs
-as recorded in the specification); the plan and linked issues track workflow
-and delivery and do not override them — see
-[Precedence](docs/specifications/README.md#precedence).
+## Repository
 
-`crates/` contains seven Rust 2024 workspace packages plus
-`coconsole-internal-tools`, a tooling crate excluded from the workspace. Use the
-[crate graph](docs/architecture/crate-boundaries.md) to locate ownership before
-adding dependencies. The public component API stays declarative; do not
-introduce a parallel manual API or manual factories. Prefer normal Rust
-ownership, lazy DI and separate sync/async paths. Keep optional capabilities
-optional (no mandatory Tokio); do not introduce TUI, speculative abstractions
-or unused capability scaffolds. Do not confuse reserved JSON feature wiring
-with an implementation.
+- **Scope**: the workspace crates under `crates/`, the excluded
+  `coconsole-internal-tools`, `docs/`, `plan/`, `references/` and `scripts/`.
+  `target/` is scratch and never committed.
+- **Stack**: Rust 2024 workspace plus Python scripts for repository checks; the
+  public surface is declarative macros.
+- **Layout and authority**: the
+  [crate graph](docs/architecture/crate-boundaries.md) locates ownership before
+  new dependencies; [specifications](docs/specifications/README.md) hold
+  requirements, [ADRs](docs/decisions/README.md) decisions and the
+  [plan](plan/README.md) delivery order. Normative text wins over the plan and
+  issues ([Precedence](docs/specifications/README.md#precedence)).
+- **Public API**: declarative only, with no parallel manual API or factories.
+  Prefer normal ownership, lazy DI and separate sync/async paths.
+- **Optional capabilities**: keep them optional. No mandatory Tokio, no TUI, no
+  speculative abstractions or unused capability scaffolds. Reserved JSON feature
+  wiring is not an implementation.
+- **High-risk areas**: the public API and the hidden `__internal` generated-code
+  ABI, normative documents, exit-status and output precedence, and the
+  policy/release workflows.
+- **Documentation**: Rustdoc beside the code; behavior in `docs/`;
+  requirements in `docs/specifications/`; decisions in `docs/decisions/`.
+- **Deviations from the standard**, with their reason:
+  - `enable-status-comment = false` in `policy.yml`: policy results go to the
+    check summary without a dedicated write credential.
+  - `skip-actors: dependabot[bot]` in `policy.yml`: Dependabot rewrites
+    pull-request bodies on rebase and cannot carry template metadata.
+  - Action revisions are pinned to commits rather than major tags in the
+    installed policy workflow.
 
-## Issue skill
+## Skills
 
-- [issue-authoring](.agents/skills/issue-authoring/SKILL.md) for creating or
-  editing GitHub issues that meet the org contract (template, type, sections,
-  labels, `status:ready` requirements).
+Project skills live in `.agents/skills/`: `issue-authoring` (org-contract
+GitHub issues), `pr-delivery` (approval gate and PR checks), `branch-naming`
+(branch and fork head refs) and `rust-best-practices` (idiomatic Rust; detail in
+its `references/`). Read the matching `SKILL.md`; skills never replace the
+specification, ADRs or repository checks.
 
-## PR delivery skill
+## Commands
 
-- [pr-delivery](.agents/skills/pr-delivery/SKILL.md) for checking issue
-  approval, preparing a PR, and verifying the current head's applicable checks.
-- [branch-naming](.agents/skills/branch-naming/SKILL.md) for deriving and
-  validating branch names and fork head refs.
-
-## Rust agent skills
-
-- [rust-best-practices](.agents/skills/rust-best-practices/SKILL.md) for writing
-  and reviewing idiomatic Rust; detail in its
-  `references/chapter_01.md`–`chapter_09.md`.
-- Local verification lives in [docs/quality.md](docs/quality.md) and
-  [docs/ci.md](docs/ci.md); run the commands in § Development and verification.
-
-These skills do not replace the specification, ADRs, or repository checks.
-
-## Development and verification
-
-From the workspace root, after the documented toolchain setup:
+From the workspace root, after the documented toolchain setup
+([Development](docs/development.md)):
 
 ```sh
 cargo fmt --all -- --check
@@ -111,60 +119,25 @@ python3 scripts/check_test_organization.py --current-substage 00.08
 git diff --check
 ```
 
-Markdown prose is linted with [rumdl](https://rumdl.dev) as part of
-`make lint`/`make check`; `make check-md` and `make check-rs` split
-the Markdown and Rust halves, and `make check-md-full` gives the
-full report including the MD013 baseline. Config
-[.rumdl.toml](.rumdl.toml) excludes `.github/`, `.ailura/`, and the
-vendored `.agents/skills/`; see [docs/quality.md](docs/quality.md)
-and [docs/ci.md](docs/ci.md).
+Markdown is linted with [rumdl](https://rumdl.dev); see
+[docs/quality.md](docs/quality.md) and [docs/ci.md](docs/ci.md) for the halves
+and exclusions. The Python command may be `python3`. `coconsole-cli` is a stub;
+exercise declarative commands through the library and tests, and distinguish
+skipped, unavailable or pending checks from a pass.
 
-The Python command may be `python3` on some platforms. The `coconsole-cli`
-developer binary reports that developer tooling is unavailable and exits
-with failure; declarative commands are exercised through the library API
-and the test suite. For behavior changes add acceptance-focused tests
-where the behavior lives, including compile-pass/fail cases for macro surfaces
-and feature/OS cases where applicable. Verify checks for the current commit;
-distinguish any skipped, unavailable or pending check from a pass.
-
-## Evidence, public changes and documentation
+## Changing public behavior
 
 Treat example syntax as illustrative until it compiles in an approved fixture.
-The [open evidence register](docs/specifications/open-evidence.md) identifies
-pending experiments and decisions; keep POCs isolated from production code.
-If a requirement is incomplete, look for its authoritative source and report
-what is still missing instead of inventing a contract. If evidence contradicts
-an approved decision or requires changing a public contract, preserve current
-behavior until the proposed change is reviewed through the
-[ADR process](docs/decisions/change-process.md).
+The [open evidence register](docs/specifications/open-evidence.md) tracks
+pending experiments; keep POCs out of production code. Report a missing
+requirement instead of inventing a contract, and preserve current behavior
+until a public-contract change passes the
+[ADR process](docs/decisions/change-process.md). Keep Rustdoc, behavior and the
+specification aligned; link evidence in the PR.
 
-Keep Rustdoc, user-facing behavior, and the corresponding specification
-aligned. Link evidence in the PR, record any gaps, and leave implementation
-outside the issue scope for separate work. Project-specific policy deviations
-remain in the [standards overrides](.ailura/standards/overrides.toml); the
-policy summary uses no separate write credential.
+## Additional references
 
-## Completion requirements
-
-A repository's `AGENTS.md` is **valid** when every line below holds; this
-section is not deleted when the file is completed.
-
-- [x] No unresolved template markers remain.
-- [x] The organisation conventions reference resolves, or its found path is
-      recorded.
-- [x] Every linked file exists at the path given.
-- [x] Every section is true of this repository, with nothing left from the
-      template.
-- [x] Every departure from the standards appears in § Repository-specific
-      conventions with a reason.
-- [ ] The commands in § Development and verification run here as written.
-
-Check them by hand:
-
-```sh
-grep -n '[T]ODO' AGENTS.md                                    # expect no output
-git ls-files --full-name | grep -E '(^|/)organization-conventions\.md$'
-grep -oE '\]\([^)]+\)' AGENTS.md | tr -d ']()' | while read -r p; do
-  [ -e "${p%%#*}" ] || echo "MISSING: $p"
-done
-```
+- [references/coding-standard.md](references/coding-standard.md) — canonical
+  Rust coding standard (patterns, error policy, enforcement classification).
+- Vendored skill provenance: `apollographql/skills@02e1fc5`, MIT license; see
+  [rust-best-practices](.agents/skills/rust-best-practices/SKILL.md).
