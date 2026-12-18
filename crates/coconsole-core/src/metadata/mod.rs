@@ -11,8 +11,8 @@ mod schema;
 mod validation;
 
 pub use collision::{
-    InputCollision, InputCollisionKind, InputSpellingsIndex, all_inherited_input_collisions,
-    all_input_collisions, first_inherited_input_collision, first_input_collision,
+    InputCollision, InputCollisionKind, InputScope, first_input_collision,
+    inherited_input_collisions, input_collisions,
 };
 pub use command::CommandMetadata;
 pub use input::{
@@ -22,8 +22,8 @@ pub use input::{
 pub use name::{CommandIdentity, CommandName, CommandSpellingCollision, is_cli_token};
 pub use schema::SchemaVersion;
 pub use validation::{
-    validate_command_identities, validate_command_identities_all, validate_command_spellings,
-    validate_command_spellings_all,
+    command_identity_collisions, command_spelling_collisions, validate_command_identities,
+    validate_command_spellings,
 };
 
 #[cfg(test)]

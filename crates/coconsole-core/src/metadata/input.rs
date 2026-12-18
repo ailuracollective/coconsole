@@ -140,28 +140,18 @@ pub struct ValueShapeTag(&'static str);
 impl ValueShapeTag {
     /// Validates one static tag against the closed shape vocabulary.
     pub const fn from_static(value: &'static str) -> Option<Self> {
-        if str_eq("custom", value)
-            || str_eq("string", value)
-            || str_eq("bool", value)
-            || str_eq("u8", value)
-            || str_eq("u16", value)
-            || str_eq("u32", value)
-            || str_eq("u64", value)
-            || str_eq("u128", value)
-            || str_eq("usize", value)
-            || str_eq("i8", value)
-            || str_eq("i16", value)
-            || str_eq("i32", value)
-            || str_eq("i64", value)
-            || str_eq("i128", value)
-            || str_eq("isize", value)
-            || str_eq("f32", value)
-            || str_eq("f64", value)
-        {
-            Some(Self(value))
-        } else {
-            None
+        const SHAPES: &[&str] = &[
+            "custom", "string", "bool", "u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16",
+            "i32", "i64", "i128", "isize", "f32", "f64",
+        ];
+        let mut index = 0;
+        while index < SHAPES.len() {
+            if str_eq(SHAPES[index], value) {
+                return Some(Self(value));
+            }
+            index += 1;
         }
+        None
     }
 
     /// The validated tag text.

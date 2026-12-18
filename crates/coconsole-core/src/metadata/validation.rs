@@ -15,7 +15,7 @@ use super::name::{CommandIdentity, CommandName, CommandSpellingCollision};
 pub fn validate_command_spellings<'a>(
     commands: &[CommandMetadata<'a>],
 ) -> Result<(), CommandSpellingCollision<'a>> {
-    validate_command_spellings_all(commands)
+    command_spelling_collisions(commands)
         .into_iter()
         .next()
         .map_or(Ok(()), Err)
@@ -33,7 +33,7 @@ pub fn validate_command_identities<'a, 'm>(
 where
     'a: 'm,
 {
-    validate_command_identities_all(identities)
+    command_identity_collisions(identities)
         .into_iter()
         .next()
         .map_or(Ok(()), Err)
@@ -46,7 +46,7 @@ where
 /// first-collision form stays for contexts that need one error, while
 /// composition-time callers collect each conflicting occurrence once
 /// (hash-indexed by spelling) instead of stopping at the first.
-pub fn validate_command_identities_all<'a, 'm>(
+pub fn command_identity_collisions<'a, 'm>(
     identities: impl Iterator<Item = &'m CommandIdentity<'a>>,
 ) -> Vec<CommandSpellingCollision<'a>>
 where
@@ -73,9 +73,9 @@ where
 }
 
 /// Returns every spelling collision among commands that share a scope;
-/// see [`validate_command_identities_all`].
-pub fn validate_command_spellings_all<'a>(
+/// see [`command_identity_collisions`].
+pub fn command_spelling_collisions<'a>(
     commands: &[CommandMetadata<'a>],
 ) -> Vec<CommandSpellingCollision<'a>> {
-    validate_command_identities_all(commands.iter().map(CommandMetadata::identity))
+    command_identity_collisions(commands.iter().map(CommandMetadata::identity))
 }

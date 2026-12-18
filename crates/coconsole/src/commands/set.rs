@@ -2,7 +2,7 @@
 //! and the validated `CommandSet` scope it publishes.
 
 use crate::core_contracts::metadata::{
-    CommandIdentity, CommandMetadata, CommandName, PublicInput, all_inherited_input_collisions,
+    CommandIdentity, CommandMetadata, CommandName, InputScope, PublicInput,
 };
 
 use super::RegistrationError;
@@ -356,15 +356,19 @@ impl CommandSet {
         &self,
         globals: &[PublicInput<'_>],
     ) -> Result<(), RegistrationError> {
+        let inherited = InputScope::from_inputs(globals);
+        self.validate_inherited_against(&inherited)
+    }
+
+    fn validate_inherited_against(
+        &self,
+        inherited: &InputScope<'_>,
+    ) -> Result<(), RegistrationError> {
         for entry in &self.entries {
             match entry {
                 Entry::Command(command) => {
                     let metadata = &command.metadata;
-                    if let Some(collision) =
-                        all_inherited_input_collisions(metadata.inputs(), globals)
-                            .into_iter()
-                            .next()
-                    {
+                    if let Some(collision) = inherited.first_collision(metadata.inputs()) {
                         return Err(RegistrationError::GlobalOptionCollision {
                             command: Some(metadata.identity().effective_name().as_str()),
                             input: collision.name().to_owned(),
@@ -373,12 +377,12 @@ impl CommandSet {
                 }
                 Entry::Group {
                     identity, children, ..
-                } => children.validate_inherited(globals).map_err(|source| {
-                    RegistrationError::InGroup {
+                } => children
+                    .validate_inherited_against(inherited)
+                    .map_err(|source| RegistrationError::InGroup {
                         group: identity.effective_name().as_str(),
                         source: Box::new(source),
-                    }
-                })?,
+                    })?,
             }
         }
         Ok(())

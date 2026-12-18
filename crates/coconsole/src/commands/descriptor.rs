@@ -2,7 +2,7 @@
 //! validation against declared metadata.
 
 use crate::core_contracts::metadata::{
-    CommandMetadata, CommandName, all_input_collisions, validate_command_identities_all,
+    CommandMetadata, CommandName, command_identity_collisions, first_input_collision,
 };
 
 use super::RegistrationError;
@@ -60,7 +60,7 @@ impl<D> CommandDescriptor<D> {
 pub(crate) fn validate_inputs(
     metadata: &CommandMetadata<'static>,
 ) -> Result<(), RegistrationError> {
-    if let Some(collision) = all_input_collisions(metadata.inputs()).into_iter().next() {
+    if let Some(collision) = first_input_collision(metadata.inputs()) {
         return Err(RegistrationError::DuplicateInput {
             command: metadata.identity().effective_name().as_str(),
             input: collision.name(),
@@ -99,7 +99,7 @@ pub(crate) fn validate_command(
 pub(crate) fn validate_single_command(
     metadata: &CommandMetadata<'static>,
 ) -> Result<(), RegistrationError> {
-    if let Some(collision) = validate_command_identities_all(core::iter::once(metadata.identity()))
+    if let Some(collision) = command_identity_collisions(core::iter::once(metadata.identity()))
         .into_iter()
         .next()
     {

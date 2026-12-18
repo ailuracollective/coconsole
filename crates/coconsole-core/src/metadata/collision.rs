@@ -1,7 +1,7 @@
 //! Input-collision detection over public input declarations.
 //!
-//! One hash-indexed scan is the single source of truth: the
-//! first-collision helpers are thin views over the collect-all scans.
+//! One hash-indexed scan is the single source of truth: callers that
+//! need only the first collision take the first collected entry.
 //! Generated descriptors are validated when they are registered or
 //! composed, where these scans run.
 
@@ -44,56 +44,27 @@ impl<'a> InputCollision<'a> {
     }
 }
 
-/// Returns the first collision among the effective inputs of a command.
-///
-/// Group labels are structural; their members are scanned in place and
-/// share the enclosing CLI scope. Runtime view over
-/// [`all_input_collisions`]: generated descriptors are validated when
-/// they are registered, never in `const` context.
-pub fn first_input_collision<'a>(inputs: &'a [PublicInput<'a>]) -> Option<InputCollision<'a>> {
-    all_input_collisions(inputs).into_iter().next()
-}
-
-/// Returns the first collision between local inputs and inherited options.
-///
-/// The caller validates each set independently before calling this
-/// function. Local and inherited inputs share the same spelling
-/// channels and grouped-input rules as [`first_input_collision`].
-pub fn first_inherited_input_collision<'a>(
-    local: &'a [PublicInput<'a>],
-    inherited: &'a [PublicInput<'a>],
-) -> Option<InputCollision<'a>> {
-    all_inherited_input_collisions(local, inherited)
-        .into_iter()
-        .next()
-}
-
-/// Hash-indexed spellings of one input scope, reusable by validation
-/// and lookup: names, aliases, and short flags.
-pub struct InputSpellingsIndex<'a> {
+/// Hash-indexed spellings of one input scope: names, aliases, and short
+/// flags.
+struct InputSpellingsIndex<'a> {
     names: HashSet<&'a str>,
     aliases: HashSet<&'a str>,
     shorts: HashSet<char>,
 }
 
 impl<'a> InputSpellingsIndex<'a> {
-    /// Creates an empty index.
-    pub fn new() -> Self {
+    fn new(capacity: usize) -> Self {
         Self {
-            names: HashSet::new(),
-            aliases: HashSet::new(),
-            shorts: HashSet::new(),
+            names: HashSet::with_capacity(capacity),
+            aliases: HashSet::with_capacity(capacity),
+            shorts: HashSet::with_capacity(capacity),
         }
     }
 
-    /// Builds the index from all leaf inputs, flattening groups in place.
-    pub fn from_inputs(inputs: &'a [PublicInput<'a>]) -> Self {
-        let mut leaves = Vec::new();
-        flatten_inputs(inputs, &mut leaves);
-        let mut index = Self::new();
-        for leaf in &leaves {
-            index.insert_leaf(*leaf);
-        }
+    /// Builds the index from all leaf inputs, flattening groups.
+    fn from_inputs(inputs: &'a [PublicInput<'a>]) -> Self {
+        let mut index = Self::new(inputs.len());
+        for_each_leaf(inputs, &mut |leaf| index.insert_leaf(leaf));
         index
     }
 
@@ -109,25 +80,41 @@ impl<'a> InputSpellingsIndex<'a> {
         }
     }
 
-    /// Whether a name is present in the indexed scope.
-    pub fn contains_name(&self, name: &str) -> bool {
+    fn contains_name(&self, name: &str) -> bool {
         self.names.contains(name)
     }
 
-    /// Whether an alias is present in the indexed scope.
-    pub fn contains_alias(&self, alias: &str) -> bool {
+    fn contains_alias(&self, alias: &str) -> bool {
         self.aliases.contains(alias)
     }
 
-    /// Whether a short flag is present in the indexed scope.
-    pub fn contains_short(&self, short: char) -> bool {
+    fn contains_short(&self, short: char) -> bool {
         self.shorts.contains(&short)
     }
 }
 
-impl Default for InputSpellingsIndex<'_> {
-    fn default() -> Self {
-        Self::new()
+/// Reusable index of one input scope for repeated collision checks
+/// against the same spellings.
+pub struct InputScope<'a> {
+    index: InputSpellingsIndex<'a>,
+}
+
+impl<'a> InputScope<'a> {
+    /// Builds the scope from all leaf inputs, flattening groups.
+    pub fn from_inputs(inputs: &'a [PublicInput<'a>]) -> Self {
+        Self {
+            index: InputSpellingsIndex::from_inputs(inputs),
+        }
+    }
+
+    /// Returns the first collision between `inputs` and this scope.
+    ///
+    /// Checking never adds `inputs` to the scope, so repeated calls see
+    /// the same spellings.
+    pub fn first_collision<'b>(&self, inputs: &'b [PublicInput<'b>]) -> Option<InputCollision<'b>> {
+        let mut collisions = Vec::new();
+        check_against(inputs, &self.index, &mut collisions, Some(1));
+        collisions.into_iter().next()
     }
 }
 
@@ -138,36 +125,52 @@ impl Default for InputSpellingsIndex<'_> {
 /// share the enclosing CLI scope. One pass reports each conflicting
 /// occurrence once (linear in the number of spellings) instead of
 /// stopping at the first.
-pub fn all_input_collisions<'a>(inputs: &'a [PublicInput<'a>]) -> Vec<InputCollision<'a>> {
+pub fn input_collisions<'a>(inputs: &'a [PublicInput<'a>]) -> Vec<InputCollision<'a>> {
     let mut collisions = Vec::new();
-    let mut index = InputSpellingsIndex::new();
-    scan_inputs(inputs, &mut index, &mut collisions);
+    let mut index = InputSpellingsIndex::new(inputs.len());
+    scan_inputs(inputs, &mut index, &mut collisions, None);
     collisions
+}
+
+/// Returns the first collision among the effective inputs of a command.
+///
+/// Stops scanning once the first collision is found; see
+/// [`input_collisions`] for the full list and the grouping rules.
+pub fn first_input_collision<'a>(inputs: &'a [PublicInput<'a>]) -> Option<InputCollision<'a>> {
+    let mut collisions = Vec::new();
+    let mut index = InputSpellingsIndex::new(inputs.len());
+    scan_inputs(inputs, &mut index, &mut collisions, Some(1));
+    collisions.into_iter().next()
 }
 
 /// Returns every collision between local inputs and inherited options.
 ///
 /// The caller validates each set independently before calling this
 /// function. Local and inherited inputs share the same spelling
-/// channels and grouped-input rules as [`all_input_collisions`].
-pub fn all_inherited_input_collisions<'a>(
+/// channels and grouped-input rules as [`input_collisions`].
+pub fn inherited_input_collisions<'a>(
     local: &'a [PublicInput<'a>],
     inherited: &'a [PublicInput<'a>],
 ) -> Vec<InputCollision<'a>> {
     let mut index = InputSpellingsIndex::from_inputs(inherited);
     let mut collisions = Vec::new();
-    scan_inputs(local, &mut index, &mut collisions);
+    scan_inputs(local, &mut index, &mut collisions, None);
     collisions
 }
 
-/// Flattens grouped inputs to their leaf declarations, in place.
-fn flatten_inputs<'a>(inputs: &'a [PublicInput<'a>], out: &mut Vec<PublicInput<'a>>) {
+/// Visits grouped inputs' leaf declarations in declaration order.
+fn for_each_leaf<'a>(inputs: &[PublicInput<'a>], visit: &mut impl FnMut(PublicInput<'a>)) {
     for input in inputs {
         match input.kind() {
-            InputKind::Group { members, .. } => flatten_inputs(members, out),
-            _ => out.push(*input),
+            InputKind::Group { members, .. } => for_each_leaf(members, visit),
+            _ => visit(*input),
         }
     }
+}
+
+/// Whether a scan that wanted at most `limit` collisions has enough.
+fn reached_limit(collisions: &[InputCollision<'_>], limit: Option<usize>) -> bool {
+    limit.is_some_and(|limit| collisions.len() >= limit)
 }
 
 /// Scans inputs in declaration order against the index: a group's
@@ -178,27 +181,66 @@ fn scan_inputs<'a>(
     inputs: &[PublicInput<'a>],
     index: &mut InputSpellingsIndex<'a>,
     collisions: &mut Vec<InputCollision<'a>>,
+    limit: Option<usize>,
 ) {
     for input in inputs {
         match input.kind() {
             InputKind::Group { members, .. } => {
-                let mut internal = InputSpellingsIndex::new();
-                scan_inputs(members, &mut internal, collisions);
-                let mut leaves = Vec::new();
-                flatten_inputs(members, &mut leaves);
-                for leaf in &leaves {
-                    scan_leaf(*leaf, index, collisions, false);
+                let mut internal = InputSpellingsIndex::new(members.len());
+                scan_inputs(members, &mut internal, collisions, limit);
+                if reached_limit(collisions, limit) {
+                    return;
                 }
-                for leaf in &leaves {
-                    index.insert_leaf(*leaf);
+                for_each_leaf(members, &mut |leaf| {
+                    scan_leaf(leaf, index, collisions, false)
+                });
+                if reached_limit(collisions, limit) {
+                    return;
                 }
+                for_each_leaf(members, &mut |leaf| index.insert_leaf(leaf));
             }
             _ => {
                 scan_leaf(*input, index, collisions, true);
                 index.insert_leaf(*input);
             }
         }
+        if reached_limit(collisions, limit) {
+            return;
+        }
     }
+}
+
+/// Checks inputs against a scope without adding them to it: the same
+/// grouping rules as [`scan_inputs`], read-only against `index`.
+fn check_against<'a>(
+    inputs: &[PublicInput<'a>],
+    index: &InputSpellingsIndex<'_>,
+    collisions: &mut Vec<InputCollision<'a>>,
+    limit: Option<usize>,
+) {
+    for input in inputs {
+        match input.kind() {
+            InputKind::Group { members, .. } => {
+                let mut internal = InputSpellingsIndex::new(members.len());
+                scan_inputs(members, &mut internal, collisions, limit);
+                if reached_limit(collisions, limit) {
+                    return;
+                }
+                for_each_leaf(members, &mut |leaf| {
+                    scan_leaf(leaf, index, collisions, false)
+                });
+            }
+            _ => scan_leaf(*input, index, collisions, true),
+        }
+        if reached_limit(collisions, limit) {
+            return;
+        }
+    }
+}
+
+/// Records one collision.
+fn report<'a>(collisions: &mut Vec<InputCollision<'a>>, kind: InputCollisionKind, name: &'a str) {
+    collisions.push(InputCollision { kind, name });
 }
 
 /// Scans one leaf against the index, reporting every conflicting
@@ -208,7 +250,7 @@ fn scan_inputs<'a>(
 /// short flag. Insertion into the index is the caller's step.
 fn scan_leaf<'a>(
     leaf: PublicInput<'a>,
-    index: &InputSpellingsIndex<'a>,
+    index: &InputSpellingsIndex<'_>,
     collisions: &mut Vec<InputCollision<'a>>,
     check_self: bool,
 ) {
@@ -225,52 +267,39 @@ fn scan_leaf<'a>(
                 .iter()
                 .any(|earlier| earlier.as_str() == alias)
             {
-                collisions.push(InputCollision {
-                    kind: InputCollisionKind::DuplicateAlias,
-                    name: alias,
-                });
+                report(collisions, InputCollisionKind::DuplicateAlias, alias);
             }
             if alias == name {
-                collisions.push(InputCollision {
-                    kind: InputCollisionKind::NameConflictsWithAlias,
-                    name: alias,
-                });
+                report(
+                    collisions,
+                    InputCollisionKind::NameConflictsWithAlias,
+                    alias,
+                );
             }
         }
     }
     if index.contains_name(name) {
-        collisions.push(InputCollision {
-            kind: InputCollisionKind::DuplicateName,
-            name,
-        });
+        report(collisions, InputCollisionKind::DuplicateName, name);
     } else if index.contains_alias(name) {
-        collisions.push(InputCollision {
-            kind: InputCollisionKind::NameConflictsWithAlias,
-            name,
-        });
+        report(collisions, InputCollisionKind::NameConflictsWithAlias, name);
     }
     if let InputKind::Flag(spec) = leaf.kind() {
         for alias in spec.aliases() {
             let alias = alias.as_str();
             if index.contains_name(alias) {
-                collisions.push(InputCollision {
-                    kind: InputCollisionKind::NameConflictsWithAlias,
-                    name: alias,
-                });
+                report(
+                    collisions,
+                    InputCollisionKind::NameConflictsWithAlias,
+                    alias,
+                );
             } else if index.contains_alias(alias) {
-                collisions.push(InputCollision {
-                    kind: InputCollisionKind::DuplicateAlias,
-                    name: alias,
-                });
+                report(collisions, InputCollisionKind::DuplicateAlias, alias);
             }
         }
         if let Some(short) = spec.short()
             && index.contains_short(short.get())
         {
-            collisions.push(InputCollision {
-                kind: InputCollisionKind::DuplicateShort,
-                name,
-            });
+            report(collisions, InputCollisionKind::DuplicateShort, name);
         }
     }
 }
@@ -278,10 +307,23 @@ fn scan_leaf<'a>(
 #[cfg(test)]
 mod tests {
     use super::super::{
-        CommandName, FlagMode, FlagSpec, InputCollisionKind, InputKind, PublicInput, ShortFlag,
-        ValidationRepresentability, first_inherited_input_collision, first_input_collision,
+        CommandName, FlagMode, FlagSpec, InputCollision, InputCollisionKind, InputKind,
+        PublicInput, ShortFlag, ValidationRepresentability,
     };
     use crate::test_support::{flag_input, pos_input};
+
+    fn first<'a>(inputs: &'a [PublicInput<'a>]) -> Option<InputCollision<'a>> {
+        super::first_input_collision(inputs)
+    }
+
+    fn first_inherited<'a>(
+        local: &'a [PublicInput<'a>],
+        inherited: &'a [PublicInput<'a>],
+    ) -> Option<InputCollision<'a>> {
+        super::inherited_input_collisions(local, inherited)
+            .into_iter()
+            .next()
+    }
 
     fn short_input(name: &'static str, short: char) -> PublicInput<'static> {
         PublicInput::new(
@@ -302,20 +344,18 @@ mod tests {
         let local = [pos_input("name")];
         let name_alias = [CommandName::new("name")];
         let inherited = [flag_input("verbose", &name_alias)];
-        let collision =
-            first_inherited_input_collision(&local, &inherited).expect("alias collision");
+        let collision = first_inherited(&local, &inherited).expect("alias collision");
         assert_eq!(collision.kind(), InputCollisionKind::NameConflictsWithAlias);
         assert_eq!(collision.name(), "name");
 
         let local = [flag_input("mode", &[])];
         let inherited = [flag_input("mode", &[])];
-        let collision =
-            first_inherited_input_collision(&local, &inherited).expect("direct duplicate");
+        let collision = first_inherited(&local, &inherited).expect("direct duplicate");
         assert_eq!(collision.kind(), InputCollisionKind::DuplicateName);
 
         let local = [pos_input("a")];
         let inherited = [pos_input("b")];
-        assert_eq!(first_inherited_input_collision(&local, &inherited), None);
+        assert_eq!(first_inherited(&local, &inherited), None);
     }
 
     #[test]
@@ -331,11 +371,11 @@ mod tests {
         );
         let three = pos_input("three");
         let inputs = [grouped, three];
-        let dup = first_input_collision(&inputs).expect("group-a member 3");
+        let dup = first(&inputs).expect("group-a member 3");
         assert_eq!(dup.kind(), InputCollisionKind::DuplicateName);
         assert_eq!(dup.name(), "three");
         let inputs = [three, grouped];
-        let dup = first_input_collision(&inputs).expect("group-b member 3");
+        let dup = first(&inputs).expect("group-b member 3");
         assert_eq!(dup.kind(), InputCollisionKind::DuplicateName);
 
         let aliases = [
@@ -346,20 +386,20 @@ mod tests {
         let flagged = flag_input("mode", &aliases);
         let target = pos_input("target");
         let inputs = [flagged, target];
-        let hit = first_input_collision(&inputs).expect("alias loop reaches 3rd");
+        let hit = first(&inputs).expect("alias loop reaches 3rd");
         assert_eq!(hit.kind(), InputCollisionKind::NameConflictsWithAlias);
         assert_eq!(hit.name(), "target");
         let inputs = [target, flagged];
-        let hit = first_input_collision(&inputs).expect("alias loop reaches 3rd");
+        let hit = first(&inputs).expect("alias loop reaches 3rd");
         assert_eq!(hit.kind(), InputCollisionKind::NameConflictsWithAlias);
 
         let pair = [pos_input("x"), pos_input("y")];
-        assert_eq!(first_input_collision(&pair), None);
+        assert_eq!(first(&pair), None);
         let missing = pos_input("missing");
         let inputs = [grouped, missing];
-        assert_eq!(first_input_collision(&inputs), None);
+        assert_eq!(first(&inputs), None);
         let inputs = [missing, grouped];
-        assert_eq!(first_input_collision(&inputs), None);
+        assert_eq!(first(&inputs), None);
     }
 
     #[test]
@@ -367,27 +407,27 @@ mod tests {
         let dup_aliases = [CommandName::new("ship"), CommandName::new("ship")];
         let dup = flag_input("mode", &dup_aliases);
         let inputs = [dup];
-        let collision = first_input_collision(&inputs).expect("duplicate alias");
+        let collision = first(&inputs).expect("duplicate alias");
         assert_eq!(collision.kind(), InputCollisionKind::DuplicateAlias);
         assert_eq!(collision.name(), "ship");
 
         let own_aliases = [CommandName::new("loud"), CommandName::new("verbose")];
         let own = flag_input("verbose", &own_aliases);
         let inputs = [own];
-        let collision = first_input_collision(&inputs).expect("alias equals own name");
+        let collision = first(&inputs).expect("alias equals own name");
         assert_eq!(collision.kind(), InputCollisionKind::NameConflictsWithAlias);
         assert_eq!(collision.name(), "verbose");
 
         let clean_aliases = [CommandName::new("loud"), CommandName::new("quiet")];
         let clean = flag_input("verbose", &clean_aliases);
         let inputs = [clean];
-        assert_eq!(first_input_collision(&inputs), None);
+        assert_eq!(first(&inputs), None);
     }
 
     #[test]
-    fn first_input_collision_reports_the_first_duplicate() {
+    fn first_reported_collision_is_the_first_duplicate() {
         fn check(inputs: &[PublicInput<'_>], kind: InputCollisionKind, name: &str) {
-            let collision = first_input_collision(inputs).expect("collision");
+            let collision = first(inputs).expect("collision");
             assert_eq!(collision.kind(), kind);
             assert_eq!(collision.name(), name);
         }
@@ -406,7 +446,7 @@ mod tests {
             "name",
         );
         let inputs = [short_input("verbose", 'v'), short_input("version", 'v')];
-        let collision = first_input_collision(&inputs).expect("short-flag collision");
+        let collision = first(&inputs).expect("short-flag collision");
         assert_eq!(collision.kind(), InputCollisionKind::DuplicateShort);
 
         let members = [pos_input("x"), pos_input("x")];
@@ -436,9 +476,9 @@ mod tests {
     }
 
     #[test]
-    fn all_input_collisions_collects_every_conflict_in_order() {
+    fn input_collisions_collect_every_conflict_in_order() {
         let inputs = [pos_input("x"), pos_input("x"), pos_input("x")];
-        let collisions = super::all_input_collisions(&inputs);
+        let collisions = super::input_collisions(&inputs);
         assert_eq!(collisions.len(), 2);
         assert!(collisions.iter().all(|collision| collision.kind()
             == InputCollisionKind::DuplicateName
@@ -450,7 +490,7 @@ mod tests {
             pos_input("name"),
             pos_input("name"),
         ];
-        let collisions = super::all_input_collisions(&inputs);
+        let collisions = super::input_collisions(&inputs);
         let kinds: Vec<_> = collisions
             .iter()
             .map(|collision| (collision.kind(), collision.name()))
@@ -474,21 +514,21 @@ mod tests {
             ValidationRepresentability::None,
         );
         let inputs = [grouped, direct];
-        let collisions = super::all_input_collisions(&inputs);
+        let collisions = super::input_collisions(&inputs);
         assert_eq!(collisions.len(), 1);
         assert_eq!(collisions[0].kind(), InputCollisionKind::DuplicateName);
         assert_eq!(collisions[0].name(), "jobs");
 
         let dup_aliases = [CommandName::new("ship"), CommandName::new("ship")];
         let inputs = [flag_input("mode", &dup_aliases)];
-        let collisions = super::all_input_collisions(&inputs);
+        let collisions = super::input_collisions(&inputs);
         assert_eq!(collisions.len(), 1);
         assert_eq!(collisions[0].kind(), InputCollisionKind::DuplicateAlias);
         assert_eq!(collisions[0].name(), "ship");
 
         let own_aliases = [CommandName::new("loud"), CommandName::new("verbose")];
         let inputs = [flag_input("verbose", &own_aliases)];
-        let collisions = super::all_input_collisions(&inputs);
+        let collisions = super::input_collisions(&inputs);
         assert_eq!(collisions.len(), 1);
         assert_eq!(
             collisions[0].kind(),
@@ -497,20 +537,20 @@ mod tests {
         assert_eq!(collisions[0].name(), "verbose");
 
         let inputs = [short_input("verbose", 'v'), short_input("version", 'v')];
-        let collisions = super::all_input_collisions(&inputs);
+        let collisions = super::input_collisions(&inputs);
         assert_eq!(collisions.len(), 1);
         assert_eq!(collisions[0].kind(), InputCollisionKind::DuplicateShort);
         assert_eq!(collisions[0].name(), "version");
 
-        assert!(super::all_input_collisions(&[pos_input("a"), flag_input("b", &[])]).is_empty());
+        assert!(super::input_collisions(&[pos_input("a"), flag_input("b", &[])]).is_empty());
     }
 
     #[test]
-    fn all_inherited_collisions_collect_local_against_inherited() {
+    fn inherited_collisions_collect_local_against_inherited() {
         let name_alias = [CommandName::new("name")];
         let inherited = [flag_input("verbose", &name_alias), flag_input("mode", &[])];
         let local = [pos_input("name"), flag_input("mode", &[])];
-        let collisions = super::all_inherited_input_collisions(&local, &inherited);
+        let collisions = super::inherited_input_collisions(&local, &inherited);
         let kinds: Vec<_> = collisions
             .iter()
             .map(|collision| (collision.kind(), collision.name()))
@@ -524,11 +564,31 @@ mod tests {
         );
         let clean_local = [pos_input("a")];
         let clean_inherited = [pos_input("b")];
-        assert!(super::all_inherited_input_collisions(&clean_local, &clean_inherited).is_empty());
+        assert!(super::inherited_input_collisions(&clean_local, &clean_inherited).is_empty());
     }
 
     #[test]
-    fn all_first_matches_const_first_for_grouped_inputs() {
+    fn reusable_scope_checks_without_absorbing_local_inputs() {
+        let inherited = [flag_input("mode", &[])];
+        let scope = super::InputScope::from_inputs(&inherited);
+
+        let colliding = [pos_input("mode")];
+        assert_eq!(
+            scope.first_collision(&colliding).map(|hit| hit.kind()),
+            Some(InputCollisionKind::DuplicateName)
+        );
+
+        let clean = [pos_input("other")];
+        assert_eq!(scope.first_collision(&clean), None);
+        // The first check did not add the colliding set to the scope.
+        assert_eq!(
+            scope.first_collision(&colliding).map(|hit| hit.kind()),
+            Some(InputCollisionKind::DuplicateName)
+        );
+    }
+
+    #[test]
+    fn first_matches_first_of_all_for_grouped_inputs() {
         let members_alias = [CommandName::new("x")];
         let members = [flag_input("a", &members_alias), pos_input("a")];
         let grouped = PublicInput::new(
@@ -541,8 +601,8 @@ mod tests {
         );
         let inputs = [pos_input("x"), grouped];
         assert_eq!(
-            super::all_input_collisions(&inputs).first().copied(),
-            first_input_collision(&inputs)
+            super::input_collisions(&inputs).first().copied(),
+            first(&inputs)
         );
     }
 }

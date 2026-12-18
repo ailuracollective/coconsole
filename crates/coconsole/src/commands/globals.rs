@@ -1,6 +1,6 @@
 //! Parser-facing projection of declared global options onto scopes.
 
-use crate::core_contracts::metadata::{InputKind, PublicInput, all_input_collisions};
+use crate::core_contracts::metadata::{InputKind, PublicInput, first_input_collision};
 
 use super::RegistrationError;
 use super::set::CommandSet;
@@ -40,7 +40,7 @@ pub fn project_global_options<'a>(
             input: input.name().as_str().to_owned(),
         });
     }
-    if let Some(collision) = all_input_collisions(globals).into_iter().next() {
+    if let Some(collision) = first_input_collision(globals) {
         return Err(RegistrationError::GlobalOptionCollision {
             command: None,
             input: collision.name().to_owned(),

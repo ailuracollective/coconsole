@@ -1,7 +1,5 @@
 use super::{CommandIdentity, CommandMetadata, CommandName};
-use super::{
-    validate_command_identities, validate_command_identities_all, validate_command_spellings,
-};
+use super::{command_identity_collisions, validate_command_identities, validate_command_spellings};
 use crate::test_support::SCHEMA_V1;
 
 #[test]
@@ -71,7 +69,7 @@ fn validate_all_collects_self_and_cross_identity_collisions() {
         CommandName::new("deploy"),
         &[],
     );
-    let collisions = validate_command_identities_all([&self_dup, &second, &third].iter().copied());
+    let collisions = command_identity_collisions([&self_dup, &second, &third].iter().copied());
     let found: Vec<_> = collisions
         .iter()
         .map(|collision| {
@@ -92,5 +90,5 @@ fn validate_all_collects_self_and_cross_identity_collisions() {
     );
 
     let clean = CommandIdentity::new(CommandName::new("build"), CommandName::new("build"), &[]);
-    assert!(validate_command_identities_all([&clean].iter().copied()).is_empty());
+    assert!(command_identity_collisions([&clean].iter().copied()).is_empty());
 }
