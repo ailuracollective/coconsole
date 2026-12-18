@@ -163,7 +163,7 @@ Scoped baseline (2026-12, `cargo-mutants 27.1.0`):
 --summary-only` (one-off, 2026-12): **lines 90.47%, functions 82.49%,
 regions 89.58%** (4850 lines, 611 functions). Caveats: per-crate
 invocations understate cross-crate coverage (e.g. core
-`lifecycle/hooks.rs` reads 0% here because it is exercised through
+`lifecycle.rs` reads 0% here because it is exercised through
 facade tests), and coverage is not correctness evidence. Every run
 (pull request, scheduled, dispatch) publishes the summary and lcov
 artifact and uploads the report to Codecov. The Codecov project
