@@ -1,94 +1,40 @@
 # coconsole-container
 
-> [!NOTE]
-> Coconsole is under active development; APIs, configuration, and
-> documentation are subject to change without notice.
+Parser-neutral dependency-injection registry: generated service descriptors
+are recorded without constructing anything, frozen into an immutable registry,
+and resolved through typed and erased invokers.
+Status: experimental
 
-Parser-neutral dependency-injection registry: generated service
-descriptors are recorded without constructing anything, frozen into
-an immutable registry, and resolved through typed and erased
-invokers. The declared dependency graph is validated before any
-construction — missing, mistyped, or ownership-mismatched
-dependencies, sync-to-async chains, and cycles are errors with
-deterministic paths.
-
-## What's inside
-
-| Module | Responsibility |
-| --- | --- |
-| `registry` | Composition (`Services`), frozen `Registry`, borrowed `Resolver`, explicit replacement, graph validation entry points |
-| `registry::graph` | Declared-graph projection, cycle and sync/async validation with deterministic paths |
-| `descriptor` | Constructor modes, lifetimes, and service descriptors |
-| `identity` | Typed service identities |
-| `request` | Dependency requests and ownership |
-| `invocation` | Typed/erased sync and async invoker contracts and error channels |
-| `binding` | Generated trait bindings and constructor-failure capture |
-| `erased_error` | Erased error payloads preserving sources where supported |
-| `registry::singleton_slot` | Lazy singleton slots: lease, handoff, waiter wakeup |
-| `registry::wait_edges` | Wait-for graph coordination and cross-task cycle detection |
-
-## Example
-
-```rust
-use coconsole_container::{
-    ConstructorMode, GeneratedServiceDescriptor, ServiceIdentity, ServiceLifetime,
-    Services,
-};
-
-struct Answer(u32);
-
-fn build_answer() -> Answer {
-    Answer(42)
-}
-
-const ANSWER_ID: ServiceIdentity<Answer> = ServiceIdentity::new("answer");
-
-let mut services = Services::new();
-services
-    .register(GeneratedServiceDescriptor::generated(
-        ANSWER_ID,
-        ServiceLifetime::Transient,
-        ConstructorMode::Sync,
-        &[],
-        build_answer as fn() -> Answer,
-    ))
-    .unwrap();
-
-let registry = services.freeze().unwrap();
-assert_eq!(
-    registry
-        .resolver()
-        .resolve_transient::<Answer, fn() -> Answer>(ANSWER_ID)
-        .unwrap()
-        .0,
-    42
-);
-```
-
-## Boundaries
-
-- **Generated declarations only**: manual descriptors are inspection-only
-  and cannot reach `register`; services are declared by the `#[service]` /
-  `#[singleton]` macros in the facade.
-- **Freeze seals the registry**: duplicate keys and invalid erased-invoker
-  contracts are rejected at composition, explicit replacement is atomic
-  before freeze, freeze validates the declared graph, and a frozen registry
-  cannot be mutated or re-registered into.
-- **No construction during validation**: graph validation and
-  `validate_sync_handler` inspect declarations only.
-- **No parsing or execution**: CLI concerns belong to the facade;
-  this crate only resolves services.
-
-## Verification
-
-From the repository root, with the pinned toolchain:
+## Quick start
 
 ```sh
-cargo test -p coconsole-container --locked
-cargo clippy -p coconsole-container --all-targets --locked -- -D warnings
+cargo test -p coconsole-container --tests --locked
 ```
 
-See the [crate boundaries](../../docs/architecture/crate-boundaries.md)
-for the allowed dependency graph and the
-[normative specifications](../../docs/specifications/README.md) for
-the requirements this registry implements.
+## Where to look
+
+- [Crate design notes](docs/design.md) — module map, invariants and
+  verification.
+- [Dependency-injection specification](../../docs/specifications/dependency-injection.md)
+  — requirements; open before changing registry behavior.
+- [ADRs 08–12](../../docs/decisions/README.md) — ownership, validation,
+  freeze and singleton decisions.
+- [Crate boundaries](../../docs/architecture/crate-boundaries.md) — allowed
+  dependency graph.
+- [Local quality checks](../../docs/quality.md) — commands CI runs.
+
+## What this crate does not do
+
+- **No manual declarations**: services are declared by the facade macros;
+  manual descriptors are inspection-only and cannot reach `register`.
+- **No construction during validation**: graph validation and
+  `validate_sync_handler` inspect declarations only.
+- **No mutation after freeze**: a frozen registry cannot be re-registered
+  into; replacement happens atomically before freeze.
+- **No parsing or execution**: CLI concerns belong to the facade; this crate
+  only resolves services.
+
+## License
+
+MIT OR Apache-2.0, at your option: [MIT](../../LICENSE-MIT) or
+[Apache-2.0](../../LICENSE-APACHE).
