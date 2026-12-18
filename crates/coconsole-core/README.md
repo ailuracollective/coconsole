@@ -5,10 +5,11 @@
 > documentation are subject to change without notice.
 
 Parser- and runtime-neutral contracts for composing a console
-application: typed command and hook declarations, their metadata,
-and the outcomes they produce. This crate decides no parsing,
-scheduling, rendering, or dependency-resolution behaviour — those
-live in the facade (`coconsole`), the DI container
+application: typed metadata, lifecycle phases and hook declaration
+metadata, application identity, and the outcomes commands produce.
+This crate decides no parsing, scheduling, rendering,
+execution-mode or dependency-resolution behaviour — those live in
+the facade (`coconsole`), the DI container
 (`coconsole-container`), and the macro generators
 (`coconsole-macros`), which build on the types defined here.
 
@@ -16,22 +17,20 @@ live in the facade (`coconsole`), the DI container
 
 | Module | Responsibility |
 | --- | --- |
-| `application` | Application identity and the root-vs-composed choice |
-| `command` | Command declarations and sync/async invokers |
-| `capability` | Optional capability classes and availability boundaries |
+| `identity` | Application identity and the root-vs-composed choice |
 | `error` | Classified failures and per-platform custom exit codes |
-| `lifecycle` | Dispatch phases, hook contracts, invocation context, cancellation, planned execution |
+| `lifecycle` | Dispatch phases and hook declaration metadata |
 | `metadata` | Command naming, public inputs, and input-collision rules |
 | `outcome` | Normalized command outcomes and secondary failures |
 
-The `lifecycle` module is split by responsibility: `hooks` (hook
-contracts), `context` (per-invocation state), `cancellation`
-(cooperative tokens and waiting), and `planned` (the runtime-owned
-prepare/authorize/apply decision). The `metadata` module likewise
-splits into `name` (identity and spelling validation), `input`
-(public input declarations), and `collision` (collision detection);
-its root keeps the schema version and the `CommandMetadata`
-aggregate. Every type is also re-exported at its module root.
+The `lifecycle` module is split by responsibility: `phase`
+(dispatch phase boundaries) and `hooks` (hook kind and declaration
+metadata). The `metadata` module splits into `name` (identity and
+spelling validation), `input` (public input declarations),
+`collision` (collision detection), `command` (the aggregate),
+`schema` (the independent schema version) and `validation`
+(scope-wide checks). Every type is also re-exported at its module
+root.
 
 ## Example
 
@@ -53,9 +52,9 @@ assert_eq!(*application.command(), "greet-command");
 
 - **No parsing**: metadata here is declaration only; the facade
   projects it onto its parser.
-- **No runtime**: no executors, async runtimes, or I/O. Async is
-  described by the `Invoker`/`HookInvoker` contracts and driven
-  by the caller's executor.
+- **No runtime**: no executors, runtimes, I/O, or invocation
+  state. Execution modes, the invocation context and dispatch
+  belong to the facade.
 - **No resolution**: injected services are named by parameter, not
   resolved here; `coconsole-container` owns the registry.
 - **No persistence**: configuration loading and storage belong to

@@ -5,6 +5,7 @@
 
 mod abi;
 mod cancellation;
+mod context;
 mod fold;
 mod nested;
 mod tree;
@@ -18,6 +19,7 @@ pub use abi::{
     validate_sync_handler,
 };
 pub use cancellation::{CancellationSource, CancellationToken};
+pub use context::{CommandPath, ExecutionContext};
 pub(crate) use fold::{ExecOutcome, execute_full, execute_full_async, parse, plain_result};
 #[cfg(feature = "tokio")]
 pub use nested::execute_nested_tokio;

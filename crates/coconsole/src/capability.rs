@@ -1,8 +1,8 @@
 //! Optional capability boundaries.
 //!
 //! These contracts describe which optional capabilities are available without
-//! pulling parser, runtime, or serialization implementations into core. A
-//! reserved capability is not proof of availability.
+//! pulling parser, runtime, or serialization implementations into the contract
+//! layer. A reserved capability is not proof of availability.
 
 /// Optional capability classes.
 ///

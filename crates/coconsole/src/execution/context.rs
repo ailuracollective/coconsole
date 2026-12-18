@@ -8,26 +8,8 @@ use core::fmt;
 
 use std::sync::Arc;
 
-use crate::ApplicationIdentity;
-use crate::command::ExecutionMode;
-
-/// Dispatch phase boundaries.
-///
-/// Ordering rules are defined by the runtime contract (before hooks in
-/// registration order; after/finally in reverse). This enum names the phases
-/// without implementing dispatch.
-#[non_exhaustive]
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
-pub enum LifecyclePhase {
-    /// Before hooks run before the handler.
-    Before,
-    /// The command handler executes.
-    Handler,
-    /// After hooks observe the handler result.
-    After,
-    /// Finalization runs cleanup/finally work.
-    Finally,
-}
+use crate::commands::ExecutionMode;
+use crate::core_contracts::ApplicationIdentity;
 
 /// Canonical command path segments for one invocation.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -52,7 +34,7 @@ impl CommandPath {
 ///
 /// Execution-mode availability is not stored on the context: validation
 /// derives it from [`mode`](Self::mode) via
-/// [`ExecutionMode::async_availability`](crate::command::ExecutionMode::async_availability).
+/// [`ExecutionMode::async_availability`](crate::commands::invoker::ExecutionMode::async_availability).
 ///
 /// The context is not a service locator: it holds no registry and does
 /// no lookup by type or name — injected services resolve through the
@@ -124,11 +106,11 @@ impl fmt::Debug for ExecutionContext {
 
 #[cfg(test)]
 mod tests {
-    use crate::ApplicationIdentity;
     use crate::capability::Availability;
-    use crate::command::ExecutionMode;
+    use crate::commands::ExecutionMode;
+    use crate::core_contracts::ApplicationIdentity;
 
-    use crate::lifecycle::{CommandPath, ExecutionContext};
+    use super::{CommandPath, ExecutionContext};
 
     fn make_context(name: &str, path: &[&str], mode: ExecutionMode) -> ExecutionContext {
         ExecutionContext::new(

@@ -16,6 +16,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
+use crate::commands::Invoker;
 use crate::core_contracts::command::ExecutionMode;
 use crate::core_contracts::error::CommandError;
 use crate::core_contracts::lifecycle::{HookKind, HookMetadata};
@@ -285,4 +286,34 @@ pub enum HookRegistrationError {
         /// The disputed Rust function name.
         name: &'static str,
     },
+}
+
+/// A typed hook invoker: the single [`Invoker`] contract shared with
+/// commands.
+pub type HookInvoker<H> = Invoker<H>;
+
+/// A hook contract: static declaration metadata plus typed invoker.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Hook<M, H> {
+    /// The author-declared metadata payload.
+    meta: M,
+    /// The typed invoker for the hook.
+    invoker: HookInvoker<H>,
+}
+
+impl<M, H> Hook<M, H> {
+    /// Creates a hook from declaration metadata and a typed invoker.
+    pub const fn new(meta: M, invoker: HookInvoker<H>) -> Self {
+        Self { meta, invoker }
+    }
+
+    /// The preserved declaration metadata.
+    pub const fn meta(&self) -> &M {
+        &self.meta
+    }
+
+    /// The typed invoker.
+    pub const fn invoker(&self) -> &HookInvoker<H> {
+        &self.invoker
+    }
 }

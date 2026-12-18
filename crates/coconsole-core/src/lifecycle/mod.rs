@@ -8,8 +8,8 @@
 //! Panics retain natural Rust behavior and are not represented as command
 //! errors here.
 
-mod context;
 mod hooks;
+mod phase;
 
-pub use context::{CommandPath, ExecutionContext, LifecyclePhase};
-pub use hooks::{Hook, HookInvoker, HookKind, HookMetadata};
+pub use hooks::{HookKind, HookMetadata};
+pub use phase::LifecyclePhase;

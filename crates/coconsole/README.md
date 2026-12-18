@@ -20,14 +20,15 @@ Stable Rust 1.91 or newer (the declared MSRV, proven by CI).
 | Module | Responsibility |
 | --- | --- |
 | `application` | Composition (`Application`, `RootApplication`, `CommandApplication`) and process entry points |
-| `commands` | Command registration, the validated `CommandSet`, and generated descriptors |
+| `capability` | Optional capability classes and availability boundaries |
+| `commands` | Command registration, typed invokers (`Command`, `Invoker`, `ExecutionMode`), the validated `CommandSet`, and generated descriptors |
 | `dispatch` | Leaf invocation: phase ordering, hooks, cancellation gates (sync and async) |
-| `execution` | Parse-result folding and root/tree execution (sync, caller-polled async, optional Tokio) |
+| `execution` | Parse-result folding, the invocation context, and root/tree execution (sync, caller-polled async, optional Tokio) |
 | `parser` | Projection of declared inputs onto Clap and invocation normalization |
 | `console` | Injectable streams, styling, terminal capabilities, diagnostics |
 | `output` | The single output pipeline: rendering, machine mode ironing, secondary reporting |
 | `input` | Secret handling, signals bridge, flag rules |
-| `hooks` | Lifecycle hook registration (`Hooks`, `HookSet`) |
+| `hooks` | Lifecycle hook registration (`Hooks`, `HookSet`) and hook contracts (`Hook`, `HookInvoker`) |
 
 Macros are re-exported from `coconsole-macros` (`command`, `service`,
 `singleton`, `before`/`after`/`finally`, `cli`, `app!`, `Args`, …);

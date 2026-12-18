@@ -1,56 +1,8 @@
-use super::{
-    CommandIdentity, CommandMetadata, CommandName, FlagMode, FlagSpec, InputKind, PublicInput,
-    ShortFlag, ValidationRepresentability,
-};
+use super::{CommandIdentity, CommandMetadata, CommandName};
 use super::{
     validate_command_identities, validate_command_identities_all, validate_command_spellings,
 };
-use crate::command::{Command, Invoker, SyncInvoker};
 use crate::test_support::SCHEMA_V1;
-
-#[test]
-fn metadata_can_be_carried_as_command_declaration() {
-    const INPUTS: &[PublicInput<'static>] = &[PublicInput::new(
-        CommandName::new("tag"),
-        InputKind::Flag(FlagSpec::new(
-            FlagMode::Value,
-            Some(match ShortFlag::new('t') {
-                Some(value) => value,
-                None => panic!("valid short"),
-            }),
-            &[],
-            true,
-            false,
-        )),
-        ValidationRepresentability::CustomUnrepresentable,
-    )];
-    static META: CommandMetadata<'static> = CommandMetadata::new(
-        CommandIdentity::new(
-            CommandName::new("render-declaration"),
-            CommandName::new("render"),
-            &[CommandName::new("r")],
-        ),
-        SCHEMA_V1,
-        INPUTS,
-    );
-    fn handler() {}
-    static COMMAND: Command<CommandMetadata<'static>, fn()> =
-        Command::new(META, Invoker::Sync(SyncInvoker::new(handler)));
-
-    assert_eq!(
-        COMMAND.meta().identity().declared_name().as_str(),
-        "render-declaration"
-    );
-    assert_eq!(
-        COMMAND.meta().identity().effective_name().as_str(),
-        "render"
-    );
-    assert_eq!(COMMAND.meta().inputs()[0].name().as_str(), "tag");
-    assert_eq!(
-        COMMAND.meta().inputs()[0].validation(),
-        ValidationRepresentability::CustomUnrepresentable
-    );
-}
 
 #[test]
 fn validate_identities_rejects_self_and_cross_identity_collisions() {

@@ -1,9 +1,6 @@
-//! Lifecycle hook contract types: metadata, declaration, and the
-//! synchronous/asynchronous hook contracts.
+//! Lifecycle hook declaration metadata: kind and declared name.
 
-use crate::command::Invoker;
-
-use super::context::LifecyclePhase;
+use super::phase::LifecyclePhase;
 
 /// Kind of lifecycle hook declared by an annotated function.
 ///
@@ -73,35 +70,5 @@ impl<'a> HookMetadata<'a> {
     /// The lifecycle kind declared for this hook.
     pub const fn kind(&self) -> HookKind {
         self.kind
-    }
-}
-
-/// A typed hook invoker: the single [`Invoker`] contract shared with
-/// commands.
-pub type HookInvoker<H> = Invoker<H>;
-
-/// A hook contract: static declaration metadata plus typed invoker.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct Hook<M, H> {
-    /// The author-declared metadata payload.
-    meta: M,
-    /// The typed invoker for the hook.
-    invoker: HookInvoker<H>,
-}
-
-impl<M, H> Hook<M, H> {
-    /// Creates a hook from declaration metadata and a typed invoker.
-    pub const fn new(meta: M, invoker: HookInvoker<H>) -> Self {
-        Self { meta, invoker }
-    }
-
-    /// The preserved declaration metadata.
-    pub const fn meta(&self) -> &M {
-        &self.meta
-    }
-
-    /// The typed invoker.
-    pub const fn invoker(&self) -> &HookInvoker<H> {
-        &self.invoker
     }
 }

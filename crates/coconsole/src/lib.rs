@@ -43,12 +43,12 @@ pub use coconsole_macros::singleton;
 pub use commands::{CommandSet, Commands, RegistrationError};
 pub use hooks::{HookEntry, HookRegistrationError, HookSet, Hooks};
 
-pub use crate::execution::{CancellationSource, CancellationToken};
+pub use crate::capability::{Availability, Capability, CapabilityBoundary};
+pub use crate::execution::{CancellationSource, CancellationToken, ExecutionContext};
 pub use crate::exit_policy::{CommandErrorExitCode, InvalidCustomCode, custom_error, exit_code};
-pub use coconsole_core::capability::{Availability, Capability, CapabilityBoundary};
 pub use coconsole_core::error::CommandError;
 pub use coconsole_core::identity::InvalidApplicationName;
-pub use coconsole_core::lifecycle::{ExecutionContext, HookKind, LifecyclePhase};
+pub use coconsole_core::lifecycle::{HookKind, LifecyclePhase};
 pub use coconsole_core::outcome::SecondaryFailure;
 
 pub use application::{Application, CommandApplication, ProcessOutcome, RootApplication};
@@ -104,6 +104,7 @@ pub use output::OutputMode;
 pub use parser::ValueKind;
 
 mod application;
+mod capability;
 mod commands;
 mod compose;
 mod composition_error;
@@ -139,6 +140,7 @@ pub mod __internal {
 
     pub use crate::application::root_descriptor;
     pub use crate::commands::declare_console_globals;
+    pub use crate::commands::{AsyncInvoker, Command, ExecutionMode, Invoker, SyncInvoker};
     pub use crate::commands::{
         CommandDescriptor, ProjectedOptions, generated_command, generated_registration,
         project_global_options,
@@ -160,7 +162,6 @@ pub mod __internal {
         validate_flag_rules,
     };
     pub use crate::parser::{Invocation, ParseOutcome, Parser, ValueKind};
-    pub use coconsole_core::command::{AsyncInvoker, Command, ExecutionMode, Invoker, SyncInvoker};
     pub use coconsole_core::error::CommandError;
     pub use coconsole_core::metadata::{
         CommandIdentity, CommandMetadata, CommandName, CommandSpellingCollision, FlagMode,
@@ -168,9 +169,12 @@ pub mod __internal {
         ValidationRepresentability, ValueShapeTag, validate_command_spellings,
     };
 
+    pub use crate::capability::{Availability, Capability, CapabilityBoundary};
     #[cfg(feature = "json")]
     pub use crate::commands::command_output::serialize_json;
     pub use crate::execution::{CancellationSource, CancellationToken};
+    pub use crate::execution::{CommandPath, ExecutionContext};
+    pub use crate::hooks::{Hook, HookInvoker};
     pub use crate::output::{
         MachineCapable, NativeReturn, NativeValue, OutputMode, PreservedNative, RenderOutcome,
         invoke_native, invoke_native_async, invoke_native_async_erased,
@@ -192,10 +196,7 @@ pub mod __internal {
         Registry, RegistryError, ResolveError, Resolver, ServiceDescriptor, ServiceIdentity,
         ServiceIdentityRef, ServiceLifetime, TypedInvokeError,
     };
-    pub use coconsole_core::capability::{Availability, Capability, CapabilityBoundary};
-    pub use coconsole_core::lifecycle::{
-        ExecutionContext, Hook, HookInvoker, HookKind, HookMetadata, LifecyclePhase,
-    };
+    pub use coconsole_core::lifecycle::{HookKind, HookMetadata, LifecyclePhase};
     pub use coconsole_core::outcome::{CommandOutcome, SecondaryFailure};
 
     pub(crate) use crate::input::flag_bindings::parse_required;

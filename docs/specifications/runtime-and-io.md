@@ -97,7 +97,7 @@ The context is an owned value with no global or thread-local state, no
 registry, and no lookup by type or name, so it is not a service locator:
 injected services keep resolving through the frozen registry adapters already
 receive, and concurrent invocations cannot observe or mutate each other's
-context state. Verify with `cargo test -p coconsole-core --locked lifecycle` and
+context state. Verify with
 `cargo test -p coconsole --test execution_context --locked`.
 
 ### SPEC-14

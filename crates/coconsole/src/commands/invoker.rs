@@ -1,4 +1,4 @@
-//! Parser-neutral command contracts.
+//! Parser-neutral command invoker contracts.
 //!
 //! These types preserve static declaration information and keep typed invoker
 //! construction separate from parsing, execution, I/O and registration.
@@ -134,6 +134,8 @@ impl<M, H> Command<M, H> {
 #[cfg(test)]
 mod tests {
     use super::{AsyncInvoker, Command, Invoker, SyncInvoker};
+    use crate::core_contracts::metadata::SchemaVersion;
+    use crate::core_contracts::metadata::{CommandIdentity, CommandMetadata, CommandName};
     use core::future::{Future, Ready, ready};
 
     #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -180,5 +182,30 @@ mod tests {
         fn assert_future<F: Future<Output = String>>(_: &F) {}
         assert_future(&future);
         drop(future);
+    }
+
+    #[test]
+    fn metadata_can_be_carried_as_command_declaration() {
+        static META: CommandMetadata<'static> = CommandMetadata::new(
+            CommandIdentity::new(
+                CommandName::new("render-declaration"),
+                CommandName::new("render"),
+                &[CommandName::new("r")],
+            ),
+            SchemaVersion::new(1),
+            &[],
+        );
+        fn handler() {}
+        static COMMAND: Command<CommandMetadata<'static>, fn()> =
+            Command::new(META, Invoker::Sync(SyncInvoker::new(handler)));
+
+        assert_eq!(
+            COMMAND.meta().identity().declared_name().as_str(),
+            "render-declaration"
+        );
+        assert_eq!(
+            COMMAND.meta().identity().effective_name().as_str(),
+            "render"
+        );
     }
 }
