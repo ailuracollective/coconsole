@@ -1,7 +1,7 @@
-//! Parser- and runtime-neutral application composition contracts.
+//! Parser- and runtime-neutral application contracts.
 //!
-//! Application identity and the choice between a root command and explicitly
-//! composed commands live here. Persistent configuration loading and storage
+//! The validated application identity shared with configuration path
+//! resolution lives here. Persistent configuration loading and storage
 //! remain the responsibility of `coconsole-config`.
 
 pub mod error;
@@ -14,6 +14,4 @@ pub mod identity;
 #[cfg(test)]
 pub(crate) mod test_support;
 
-pub use identity::{
-    Application, ApplicationIdentity, CommandApplication, InvalidApplicationName, RootApplication,
-};
+pub use identity::{ApplicationIdentity, InvalidApplicationName};

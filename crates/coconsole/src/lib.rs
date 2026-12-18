@@ -47,7 +47,7 @@ pub use crate::capability::{Availability, Capability, CapabilityBoundary};
 pub use crate::execution::{CancellationSource, CancellationToken, ExecutionContext};
 pub use crate::exit_policy::{CommandErrorExitCode, InvalidCustomCode, custom_error, exit_code};
 pub use coconsole_core::error::CommandError;
-pub use coconsole_core::identity::InvalidApplicationName;
+pub use coconsole_core::identity::{ApplicationIdentity, InvalidApplicationName};
 pub use coconsole_core::lifecycle::{HookKind, LifecyclePhase};
 pub use coconsole_core::outcome::SecondaryFailure;
 
