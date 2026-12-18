@@ -16,6 +16,7 @@ pub(crate) fn invoke(dispatch: SyncDispatch<'_>) -> DispatchOutcome {
     // Secondary failures.
     let SyncDispatch {
         context,
+        cancellation,
         input,
         globals,
         services,
@@ -29,7 +30,6 @@ pub(crate) fn invoke(dispatch: SyncDispatch<'_>) -> DispatchOutcome {
     // close all of them. After hooks run only where a handler outcome
     // exists, inside this computation, and their failures are captured
     // here in execution order.
-    let cancellation = context.cancellation_source();
     // Dispatcher-owned phase state: the context carries no phase.
     let mut phase = LifecyclePhase::Before;
     let mut after_failures = Vec::new();

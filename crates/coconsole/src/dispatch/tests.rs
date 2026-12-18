@@ -13,10 +13,11 @@ use std::task::{Context, Poll, Waker};
 
 use crate::CancellationToken;
 use crate::core_contracts::command::ExecutionMode;
-use crate::core_contracts::lifecycle::{CancellationSource, HookMetadata, LifecyclePhase};
+use crate::core_contracts::lifecycle::{HookMetadata, LifecyclePhase};
 use crate::core_contracts::metadata::{
     CommandIdentity, CommandMetadata, CommandName, SchemaVersion,
 };
+use crate::execution::{CancellationSource, generated_invocation_cancellation};
 use coconsole_test_support::complete;
 use std::sync::Arc;
 
@@ -29,6 +30,13 @@ use crate::core_contracts::lifecycle::HookKind;
 use crate::execution::SyncOutcome;
 use crate::execution::{TreeExec, generated_globals, generated_invocation_context};
 use crate::hooks::{Hooks, SyncHookAdapter, generated_hook};
+use crate::{
+    HookSet,
+    core_contracts::lifecycle::ExecutionContext,
+    execution::{AsyncAdapter, GlobalFlags, SyncAdapter},
+    parser::Invocation,
+};
+use coconsole_container::Registry;
 
 // Each libtest test runs on its own thread, so a thread-local recorder
 // isolates the two tests' recording state without any lock to hold
@@ -49,13 +57,14 @@ fn sync_dispatch<'a>(
     context: &'a mut ExecutionContext,
     input: &'a Invocation,
     globals: Option<&'a GlobalFlags>,
-    services: Option<&'a FrozenServices>,
+    services: Option<&'a Registry>,
     hooks: Option<&'a HookSet>,
     sync_adapter: Option<SyncAdapter>,
     mode_rejection: Option<String>,
 ) -> SyncDispatch<'a> {
     SyncDispatch {
         context,
+        cancellation: generated_invocation_cancellation(),
         input,
         globals,
         services,
@@ -67,16 +76,15 @@ fn sync_dispatch<'a>(
 }
 
 fn async_dispatch<'a>(
-    context: &'a mut ExecutionContext,
     input: &'a Invocation,
     globals: Option<&'a GlobalFlags>,
-    services: Option<&'a FrozenServices>,
+    services: Option<&'a Registry>,
     hooks: Option<&'a HookSet>,
     sync_adapter: Option<SyncAdapter>,
     async_adapter: Option<AsyncAdapter>,
 ) -> AsyncDispatch<'a> {
     AsyncDispatch {
-        context,
+        cancellation: generated_invocation_cancellation(),
         input,
         globals,
         services,
@@ -90,7 +98,7 @@ fn async_dispatch<'a>(
 fn ok_sync(
     _input: &Invocation,
     _bound: Option<Box<dyn Any>>,
-    _services: Option<&FrozenServices>,
+    _services: Option<&Registry>,
     _cancellation: Arc<dyn CancellationSource>,
     _output_mode: crate::output::OutputMode,
 ) -> Result<Box<dyn Any>, CommandError> {
@@ -102,7 +110,7 @@ fn bind_fails(_input: &Invocation) -> Result<Box<dyn Any>, CommandError> {
 }
 
 fn record_sync_after(
-    _services: Option<&FrozenServices>,
+    _services: Option<&Registry>,
     _cancellation: Arc<dyn CancellationSource>,
 ) -> Result<(), CommandError> {
     record_call("sync_after");
@@ -110,7 +118,7 @@ fn record_sync_after(
 }
 
 fn record_async_after<'a>(
-    _services: Option<&'a FrozenServices>,
+    _services: Option<&'a Registry>,
     _cancellation: Arc<dyn CancellationSource>,
 ) -> Pin<Box<dyn Future<Output = Result<(), CommandError>> + Send + 'a>> {
     Box::pin(async {
@@ -120,7 +128,7 @@ fn record_async_after<'a>(
 }
 
 fn record_sync_finally(
-    _services: Option<&FrozenServices>,
+    _services: Option<&Registry>,
     _cancellation: Arc<dyn CancellationSource>,
 ) -> Result<(), CommandError> {
     record_call("sync_finally");
@@ -128,7 +136,7 @@ fn record_sync_finally(
 }
 
 fn failing_sync_finally(
-    _services: Option<&FrozenServices>,
+    _services: Option<&Registry>,
     _cancellation: Arc<dyn CancellationSource>,
 ) -> Result<(), CommandError> {
     record_call("failing_sync_finally");
@@ -136,7 +144,7 @@ fn failing_sync_finally(
 }
 
 fn failing_async_finally<'a>(
-    _services: Option<&'a FrozenServices>,
+    _services: Option<&'a Registry>,
     _cancellation: Arc<dyn CancellationSource>,
 ) -> Pin<Box<dyn Future<Output = Result<(), CommandError>> + Send + 'a>> {
     Box::pin(async {
@@ -146,7 +154,7 @@ fn failing_async_finally<'a>(
 }
 
 fn record_sync_finally_b(
-    _services: Option<&FrozenServices>,
+    _services: Option<&Registry>,
     _cancellation: Arc<dyn CancellationSource>,
 ) -> Result<(), CommandError> {
     record_call("sync_finally_b");
@@ -351,9 +359,7 @@ fn globals_binding_failure_runs_no_after_hooks_but_finalizes_async() {
         ));
     })
     .unwrap();
-    let mut context = generated_invocation_context("tool", &input, ExecutionMode::Async);
     let (primary, secondary) = complete(invoke_async(async_dispatch(
-        &mut context,
         &input,
         Some(&flags),
         None,
@@ -596,7 +602,7 @@ fn read_sync_before(_: &()) -> HookMetadata<'static> {
 }
 
 fn record_sync_before(
-    _services: Option<&FrozenServices>,
+    _services: Option<&Registry>,
     _token: Arc<dyn CancellationSource>,
 ) -> Result<(), CommandError> {
     record_call("before");
@@ -604,7 +610,7 @@ fn record_sync_before(
 }
 
 fn cancelling_sync_before(
-    _services: Option<&FrozenServices>,
+    _services: Option<&Registry>,
     token: Arc<dyn CancellationSource>,
 ) -> Result<(), CommandError> {
     record_call("before");
@@ -615,7 +621,7 @@ fn cancelling_sync_before(
 fn record_sync_handler(
     _input: &Invocation,
     _bound: Option<Box<dyn Any>>,
-    _services: Option<&FrozenServices>,
+    _services: Option<&Registry>,
     _token: Arc<dyn CancellationSource>,
     _output_mode: crate::output::OutputMode,
 ) -> Result<Box<dyn Any>, CommandError> {
@@ -629,7 +635,7 @@ type HandlerFuture<'a> =
 fn cancelling_async_handler<'a>(
     _input: &'a Invocation,
     _bound: Option<Box<dyn Any>>,
-    _services: Option<&'a FrozenServices>,
+    _services: Option<&'a Registry>,
     token: Arc<dyn CancellationSource>,
     _output_mode: crate::output::OutputMode,
 ) -> HandlerFuture<'a> {
@@ -663,10 +669,9 @@ fn before_and_finally_set(before: SyncHookAdapter) -> HookSet {
 fn pre_cancelled_invocation_skips_before_hooks_and_handler_but_finalizes() {
     let input = Invocation::default();
     let mut context = generated_invocation_context("tool", &input, ExecutionMode::Sync);
-    context.cancellation_source().cancel();
     let hooks = before_and_finally_set(record_sync_before as SyncHookAdapter);
 
-    let (primary, secondary) = invoke(sync_dispatch(
+    let dispatch = sync_dispatch(
         &mut context,
         &input,
         None,
@@ -674,7 +679,9 @@ fn pre_cancelled_invocation_skips_before_hooks_and_handler_but_finalizes() {
         Some(&hooks),
         Some(record_sync_handler),
         None,
-    ));
+    );
+    dispatch.cancellation.cancel();
+    let (primary, secondary) = invoke(dispatch);
 
     let error = primary.unwrap_err();
     assert_eq!(error.message(), "invocation cancelled");
@@ -706,18 +713,17 @@ fn before_hook_cancellation_skips_handler_but_finalizes() {
 #[test]
 fn async_handler_wakes_on_cancellation_during_await_and_drops_its_guard() {
     let input = Invocation::default();
-    let mut context = generated_invocation_context("tool", &input, ExecutionMode::Async);
-    let source = context.cancellation_source();
     let hooks = before_and_finally_set(record_sync_before as SyncHookAdapter);
-    let mut future = Box::pin(invoke_async(async_dispatch(
-        &mut context,
+    let dispatch = async_dispatch(
         &input,
         None,
         None,
         Some(&hooks),
         None,
         Some(cancelling_async_handler),
-    )));
+    );
+    let source = dispatch.cancellation.clone();
+    let mut future = Box::pin(invoke_async(dispatch));
 
     let mut waker_context = Context::from_waker(Waker::noop());
     assert!(matches!(
@@ -742,7 +748,7 @@ fn async_handler_wakes_on_cancellation_during_await_and_drops_its_guard() {
 fn record_async_handler<'a>(
     _input: &'a Invocation,
     _bound: Option<Box<dyn Any>>,
-    _services: Option<&'a FrozenServices>,
+    _services: Option<&'a Registry>,
     _token: Arc<dyn CancellationSource>,
     _output_mode: crate::output::OutputMode,
 ) -> HandlerFuture<'a> {
@@ -755,19 +761,18 @@ fn record_async_handler<'a>(
 #[test]
 fn pre_cancelled_async_invocation_skips_before_hooks_and_handler_but_finalizes() {
     let input = Invocation::default();
-    let mut context = generated_invocation_context("tool", &input, ExecutionMode::Async);
-    context.cancellation_source().cancel();
     let hooks = before_and_finally_set(record_sync_before as SyncHookAdapter);
 
-    let (primary, secondary) = complete(invoke_async(async_dispatch(
-        &mut context,
+    let dispatch = async_dispatch(
         &input,
         None,
         None,
         Some(&hooks),
         None,
         Some(record_async_handler),
-    )));
+    );
+    dispatch.cancellation.cancel();
+    let (primary, secondary) = complete(invoke_async(dispatch));
 
     let error = primary.unwrap_err();
     assert_eq!(error.message(), "invocation cancelled");

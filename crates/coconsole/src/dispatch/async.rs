@@ -19,7 +19,7 @@ use super::{AsyncDispatch, DispatchOutcome};
 /// rather than silently switching modes.
 pub(crate) async fn invoke_async(dispatch: AsyncDispatch<'_>) -> DispatchOutcome {
     let AsyncDispatch {
-        context,
+        cancellation,
         input,
         globals,
         services,
@@ -28,7 +28,6 @@ pub(crate) async fn invoke_async(dispatch: AsyncDispatch<'_>) -> DispatchOutcome
         async_adapter,
         output_mode,
     } = dispatch;
-    let cancellation = context.cancellation_source();
     // Dispatcher-owned phase state: the context carries no phase.
     let mut phase = LifecyclePhase::Before;
     // Same structure as the synchronous path: the primary outcome covers

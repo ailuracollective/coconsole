@@ -10,13 +10,15 @@ use crate::core_contracts::metadata::PublicInput;
 use crate::dispatch::{AsyncDispatch, SyncDispatch, invoke, invoke_async};
 use crate::output::OutputMode;
 use crate::parser::{Invocation, ParseOutcome, Parser, ParserCache, cached_parser_lock};
-use coconsole_container::FrozenServices;
+use coconsole_container::Registry;
 
 use crate::{CommandSet, HookSet};
 
 #[cfg(feature = "tokio")]
 use super::abi::TokioFlavor;
-use super::abi::{generated_invocation_context, resolve_output_mode};
+use super::abi::{
+    generated_invocation_cancellation, generated_invocation_context, resolve_output_mode,
+};
 use super::fold::{ExecOutcome, execute_full, execute_full_async, missing_descriptor, parse};
 use super::globals::GlobalFlags;
 #[cfg(feature = "tokio")]
@@ -30,7 +32,7 @@ pub(crate) struct TreeExec<'a> {
     commands: &'a CommandSet,
     inputs: &'static [PublicInput<'static>],
     globals: Option<&'a GlobalFlags>,
-    services: Option<&'a FrozenServices>,
+    services: Option<&'a Registry>,
     hooks: Option<&'a HookSet>,
     version: Option<&'a str>,
     per_call_mode: Option<OutputMode>,
@@ -47,7 +49,7 @@ impl<'a> TreeExec<'a> {
         commands: &'a CommandSet,
         inputs: &'static [PublicInput<'static>],
         globals: Option<&'a GlobalFlags>,
-        services: Option<&'a FrozenServices>,
+        services: Option<&'a Registry>,
         hooks: Option<&'a HookSet>,
         version: Option<&'a str>,
         per_call_mode: Option<OutputMode>,
@@ -75,7 +77,7 @@ impl<'a> TreeExec<'a> {
         name: &'a str,
         commands: &'a CommandSet,
         globals: Option<&'a GlobalFlags>,
-        services: Option<&'a FrozenServices>,
+        services: Option<&'a Registry>,
         hooks: Option<&'a HookSet>,
         version: Option<&'a str>,
         per_call_mode: Option<OutputMode>,
@@ -146,6 +148,7 @@ impl<'a> TreeExec<'a> {
             let _capture_guard = capture.enter();
             let (result, secondary) = invoke(SyncDispatch {
                 context: &mut context,
+                cancellation: generated_invocation_cancellation(),
                 input,
                 globals: self.globals,
                 services: self.services,
@@ -165,7 +168,6 @@ impl<'a> TreeExec<'a> {
     {
         execute_full_async(self.parse_with(args), |input| async move {
             invoke_tree_async(
-                self.name,
                 self.commands,
                 &input,
                 self.globals,
@@ -195,7 +197,6 @@ impl<'a> TreeExec<'a> {
             },
             |input| async move {
                 invoke_tree_async(
-                    self.name,
                     self.commands,
                     &input,
                     self.globals,
@@ -210,11 +211,10 @@ impl<'a> TreeExec<'a> {
 }
 
 async fn invoke_tree_async(
-    name: &str,
     commands: &CommandSet,
     input: &Invocation,
     globals: Option<&GlobalFlags>,
-    services: Option<&FrozenServices>,
+    services: Option<&Registry>,
     hooks: Option<&HookSet>,
     per_call_mode: Option<OutputMode>,
 ) -> ExecOutcome {
@@ -222,14 +222,13 @@ async fn invoke_tree_async(
         return missing_descriptor();
     };
     let output_mode = resolve_output_mode(per_call_mode, input, command.machine_disabled);
-    let mut context = generated_invocation_context(name, input, ExecutionMode::Async);
     // Handler diagnostic capture: entered per poll segment by
     // the wrapper future when machine.
     let capture = DiagnosticCapture::for_mode(output_mode);
     let (result, secondary) = DiagnosticCaptureFuture::new(
         capture.clone(),
         invoke_async(AsyncDispatch {
-            context: &mut context,
+            cancellation: generated_invocation_cancellation(),
             input,
             globals,
             services,

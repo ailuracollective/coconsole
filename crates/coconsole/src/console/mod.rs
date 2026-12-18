@@ -7,9 +7,6 @@
 //! Noninteractive reads fail closed with the classified outcome before
 //! reading; interactive reads may block.
 
-/// Fixed message of the classified unavailable-input outcome.
-const INPUT_UNAVAILABLE_MESSAGE: &str = "input unavailable: noninteractive mode";
-
 mod diagnostic_capture;
 
 pub(crate) use diagnostic_capture::{

@@ -82,7 +82,7 @@ pub(super) fn adapter(
         return Ok(quote_spanned! {handler.span()=>
             #[doc(hidden)]
             pub fn __invoke_async<'a>(
-                #services: ::core::option::Option<&'a #facade::__internal::FrozenServices>,
+                #services: ::core::option::Option<&'a #facade::__internal::Registry>,
                 #cancellation: ::std::sync::Arc<dyn #facade::__internal::CancellationSource>,
             ) -> ::core::pin::Pin<::std::boxed::Box<dyn ::core::future::Future<
                 Output = #result,
@@ -101,7 +101,7 @@ pub(super) fn adapter(
     Ok(quote_spanned! {handler.span()=>
         #[doc(hidden)]
         pub fn __invoke_sync(
-            #services: ::core::option::Option<&#facade::__internal::FrozenServices>,
+            #services: ::core::option::Option<&#facade::__internal::Registry>,
             #cancellation: ::std::sync::Arc<dyn #facade::__internal::CancellationSource>,
         ) -> #result {
             #(#assertions)*

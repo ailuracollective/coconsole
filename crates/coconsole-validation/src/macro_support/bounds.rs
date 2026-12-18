@@ -104,7 +104,7 @@ pub(super) fn check_length_ordering(length: &LengthState, rule: &str) -> Result<
 /// entry-point module under `types` (for generation). Per-type
 /// rule modules contain only their descriptor — no duplicated
 /// bound logic to drift apart.
-pub(super) struct BoundsState {
+pub(crate) struct BoundsState {
     rule: &'static str,
     target: &'static str,
     pub min: Option<Expr>,
@@ -184,7 +184,7 @@ impl RuleState for BoundsState {
 /// carries garde's alternate length modes (`bytes`, `utf16`,
 /// `graphemes`) as prefixed bounds; collections rejects them
 /// at parse time.
-pub(super) struct LengthState {
+pub(crate) struct LengthState {
     rule: &'static str,
     target: &'static str,
     pub min_length: Option<Expr>,

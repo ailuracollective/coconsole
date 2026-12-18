@@ -1,5 +1,5 @@
 use crate::common::{ConstructorMode, ServiceDescriptor, ServiceIdentity, ServiceLifetime};
-use coconsole::{ServiceRegistrationError, Services};
+use coconsole::Services;
 mod common;
 
 use std::{
@@ -80,7 +80,7 @@ fn registers_only_generated_declarations_without_constructing_services() {
 }
 
 #[test]
-fn handwritten_descriptors_cannot_be_registered() {
+fn manual_descriptor_is_inspection_only() {
     fn constructor() -> Handwritten {
         Handwritten
     }
@@ -93,15 +93,10 @@ fn handwritten_descriptors_cannot_be_registered() {
         &[],
         constructor as fn() -> Handwritten,
     );
-    let mut services = Services::new();
-
-    assert_eq!(
-        services.register(descriptor),
-        Err(ServiceRegistrationError::NotGenerated {
-            name: "handwritten"
-        })
-    );
-    assert!(services.is_empty());
+    assert_eq!(descriptor.identity().name(), "handwritten");
+    assert_eq!(descriptor.lifetime(), ServiceLifetime::Transient);
+    assert_eq!(descriptor.constructor_mode(), ConstructorMode::Sync);
+    assert!(descriptor.dependencies().is_empty());
 }
 
 #[test]
@@ -130,18 +125,24 @@ fn freeze_preserves_generated_descriptors_without_constructing_services() {
         .register(declarations::singleton_store::SERVICE)
         .unwrap();
 
-    let registry = services.freeze();
+    let registry = services.freeze().unwrap();
 
     assert_eq!(registry.len(), 2);
     assert!(registry.contains("transient_cache"));
     assert!(registry.contains("singleton_store"));
     assert_eq!(
-        registry.descriptor(declarations::transient_cache::SERVICE.identity()),
-        Some(&declarations::transient_cache::SERVICE)
+        registry
+            .descriptor::<declarations::Cache>(declarations::transient_cache::SERVICE.identity())
+            .expect("transient descriptor preserved")
+            .name(),
+        declarations::transient_cache::SERVICE.identity().name()
     );
     assert_eq!(
-        registry.descriptor(declarations::singleton_store::SERVICE.identity()),
-        Some(&declarations::singleton_store::SERVICE)
+        registry
+            .descriptor::<declarations::Store>(declarations::singleton_store::SERVICE.identity())
+            .expect("singleton descriptor preserved")
+            .name(),
+        declarations::singleton_store::SERVICE.identity().name()
     );
     assert_eq!(CONSTRUCTIONS.load(Ordering::SeqCst), 0);
 }
@@ -171,17 +172,17 @@ fn resolves_fallible_generated_transient_and_propagates_constructor_error() {
     let mut services = Services::new();
     services.register(fallible::ok_thing::SERVICE).unwrap();
     services.register(fallible::broken_thing::SERVICE).unwrap();
-    let registry = services.freeze();
+    let registry = services.freeze().unwrap();
 
     let ok = registry
-        .resolve_transient::<fallible::Thing, fn() -> Result<fallible::Thing, crate::common::MessageError>>(
+        .resolver().resolve_transient::<fallible::Thing, fn() -> Result<fallible::Thing, crate::common::MessageError>>(
             fallible::ok_thing::SERVICE.identity(),
         )
         .expect("ok_thing resolves");
     assert_eq!(ok.id, 7);
 
     let Err(err) = registry
-        .resolve_transient::<fallible::Thing, fn() -> Result<fallible::Thing, crate::common::MessageError>>(
+        .resolver().resolve_transient::<fallible::Thing, fn() -> Result<fallible::Thing, crate::common::MessageError>>(
             fallible::broken_thing::SERVICE.identity(),
         )
     else {
@@ -199,9 +200,10 @@ fn resolves_infallible_generated_transient() {
     services
         .register(declarations::counter_free_cache::SERVICE)
         .unwrap();
-    let registry = services.freeze();
+    let registry = services.freeze().unwrap();
 
     let _cache = registry
+        .resolver()
         .resolve_transient::<declarations::Cache, fn() -> declarations::Cache>(
             declarations::counter_free_cache::SERVICE.identity(),
         )
@@ -216,10 +218,10 @@ fn resolves_typed_service_whose_error_type_has_no_display() {
     services
         .register(declarations::unit_config::SERVICE)
         .unwrap();
-    let registry = services.freeze();
+    let registry = services.freeze().unwrap();
 
     let config = registry
-        .resolve_transient::<
+        .resolver().resolve_transient::<
             declarations::UnitConfig,
             fn() -> Result<declarations::UnitConfig, ()>,
         >(declarations::unit_config::SERVICE.identity())
@@ -227,6 +229,7 @@ fn resolves_typed_service_whose_error_type_has_no_display() {
     assert_eq!(config.0, 5);
 
     let erased = registry
+        .resolver()
         .resolve_transient_erased(declarations::unit_config::SERVICE.identity())
         .expect("unit_config resolves erased");
     assert_eq!(erased.0, 5);
@@ -283,13 +286,15 @@ fn typed_transitive_dependency_failure_propagates_without_panic() {
         .register(transitive_failure::middle::SERVICE)
         .unwrap();
     services.register(transitive_failure::top::SERVICE).unwrap();
-    let registry = services.freeze();
+    let registry = services.freeze().unwrap();
 
     let result =
-        registry.resolve_transient::<transitive_failure::Top, crate::common::TypedServiceInvoker<
-            transitive_failure::Top,
-            crate::common::MessageError,
-        >>(transitive_failure::top::SERVICE.identity());
+        registry
+            .resolver()
+            .resolve_transient::<transitive_failure::Top, crate::common::TypedServiceInvoker<
+                transitive_failure::Top,
+                crate::common::MessageError,
+            >>(transitive_failure::top::SERVICE.identity());
     assert!(
         matches!(
             &result,
@@ -312,7 +317,9 @@ fn typed_transitive_dependency_failure_propagates_without_panic() {
     assert_eq!(transitive_failure::TOP_BUILDS.load(Ordering::SeqCst), 0);
 
     // The erased path reports the same failure through its Dependency variant.
-    let erased = registry.resolve_transient_erased(transitive_failure::top::SERVICE.identity());
+    let erased = registry
+        .resolver()
+        .resolve_transient_erased(transitive_failure::top::SERVICE.identity());
     assert!(matches!(
         erased,
         Err(coconsole::ResolveError::Dependency(_))
@@ -354,9 +361,10 @@ fn typed_present_optional_dependency_failure_propagates_without_panic() {
     services
         .register(optional_failure::needs_optional::SERVICE)
         .unwrap();
-    let registry = services.freeze();
+    let registry = services.freeze().unwrap();
 
     let result = registry
+        .resolver()
         .resolve_transient::<optional_failure::NeedsOptional, crate::common::TypedServiceInvoker<
             optional_failure::NeedsOptional,
             std::convert::Infallible,
@@ -411,10 +419,11 @@ fn typed_absent_optional_dependency_resolves_to_none() {
     services
         .register(optional_absent::with_absent::SERVICE)
         .unwrap();
-    let registry = services.freeze();
+    let registry = services.freeze().unwrap();
 
     let resolved =
         registry
+            .resolver()
             .resolve_transient::<optional_absent::WithAbsent, crate::common::TypedServiceInvoker<
                 optional_absent::WithAbsent,
                 std::convert::Infallible,
@@ -460,9 +469,10 @@ fn typed_dependent_constructor_error_stays_a_constructor_failure() {
     services
         .register(dependent_constructor_error::failing_top::SERVICE)
         .unwrap();
-    let registry = services.freeze();
+    let registry = services.freeze().unwrap();
 
     let result = registry
+        .resolver()
         .resolve_transient::<dependent_constructor_error::Top, crate::common::TypedServiceInvoker<
             dependent_constructor_error::Top,
             crate::common::MessageError,
@@ -521,10 +531,11 @@ fn typed_singleton_dependency_failure_propagates_without_panic() {
     services
         .register(singleton_failure::shared_top::SERVICE)
         .unwrap();
-    let registry = services.freeze();
+    let registry = services.freeze().unwrap();
 
     let result =
         registry
+            .resolver()
             .resolve_singleton::<singleton_failure::SharedTop, crate::common::TypedServiceInvoker<
                 singleton_failure::SharedTop,
                 std::convert::Infallible,
@@ -558,6 +569,7 @@ fn typed_singleton_dependency_failure_propagates_without_panic() {
     // or remembering the failed attempt.
     let retry =
         registry
+            .resolver()
             .resolve_singleton::<singleton_failure::SharedTop, crate::common::TypedServiceInvoker<
                 singleton_failure::SharedTop,
                 std::convert::Infallible,
@@ -623,10 +635,10 @@ fn typed_dependent_accepts_dependency_error_without_display() {
     services
         .register(dependent_no_display::after_silent::SERVICE)
         .unwrap();
-    let registry = services.freeze();
+    let registry = services.freeze().unwrap();
 
     let result = registry
-        .resolve_transient::<dependent_no_display::Top, crate::common::TypedServiceInvoker<
+        .resolver().resolve_transient::<dependent_no_display::Top, crate::common::TypedServiceInvoker<
             dependent_no_display::Top,
             std::convert::Infallible,
         >>(dependent_no_display::after_silent::SERVICE.identity());
@@ -695,11 +707,11 @@ fn typed_failure_attributes_the_failing_dependency_key() {
         .register(two_dependencies::second::SERVICE)
         .unwrap();
     services.register(two_dependencies::both::SERVICE).unwrap();
-    let registry = services.freeze();
+    let registry = services.freeze().unwrap();
 
     let typed =
         registry
-            .resolve_transient::<two_dependencies::Top, crate::common::TypedServiceInvoker<
+            .resolver().resolve_transient::<two_dependencies::Top, crate::common::TypedServiceInvoker<
                 two_dependencies::Top,
                 std::convert::Infallible,
             >>(two_dependencies::both::SERVICE.identity());
@@ -723,7 +735,9 @@ fn typed_failure_attributes_the_failing_dependency_key() {
     assert_eq!(two_dependencies::TOP_BUILDS.load(Ordering::SeqCst), 0);
 
     // Erased resolution attributes the same key with the same rendered message.
-    let erased = registry.resolve_transient_erased(two_dependencies::both::SERVICE.identity());
+    let erased = registry
+        .resolver()
+        .resolve_transient_erased(two_dependencies::both::SERVICE.identity());
     assert!(matches!(
         &erased,
         Err(coconsole::ResolveError::Dependency(_))
@@ -890,11 +904,12 @@ fn erased_constructor_error_source_survives_direct_and_transitive_paths() {
     services
         .register(source_preservation::boxed_leaf::SERVICE)
         .unwrap();
-    let registry = services.freeze();
+    let registry = services.freeze().unwrap();
 
     // Direct: the concrete error (and its own source) stays inspectable
     // after erasure, with the user-facing message unchanged.
     let direct = registry
+        .resolver()
         .resolve_transient_erased(source_preservation::leaf::SERVICE.identity())
         .unwrap_err();
     assert!(
@@ -917,6 +932,7 @@ fn erased_constructor_error_source_survives_direct_and_transitive_paths() {
     // Transitive: the dependency path stays in the message and the leaf
     // error stays inspectable at the end of the chain.
     let transitive = registry
+        .resolver()
         .resolve_transient_erased(source_preservation::top::SERVICE.identity())
         .unwrap_err();
     assert!(
@@ -946,6 +962,7 @@ fn erased_constructor_error_source_survives_direct_and_transitive_paths() {
     // Singleton erased direct: the shared cache slot reports the same
     // preserved source, and the failure is not cached as an instance.
     let shared = registry
+        .resolver()
         .resolve_singleton_erased(source_preservation::shared_leaf::SERVICE.identity())
         .unwrap_err();
     assert!(
@@ -960,6 +977,7 @@ fn erased_constructor_error_source_survives_direct_and_transitive_paths() {
     // Optional erased: a registered failing constructor is an error
     // carrying the source, never `None`.
     let optional = registry
+        .resolver()
         .resolve_optional_transient_erased(source_preservation::leaf::SERVICE.identity())
         .unwrap_err();
     assert!(
@@ -974,6 +992,7 @@ fn erased_constructor_error_source_survives_direct_and_transitive_paths() {
     // A declared `Box<dyn Error + Send + Sync>` error type keeps its
     // message and the boxed error as the erased source.
     let boxed = registry
+        .resolver()
         .resolve_transient_erased(source_preservation::boxed_leaf::SERVICE.identity())
         .unwrap_err();
     assert_eq!(
@@ -992,6 +1011,7 @@ fn erased_constructor_error_source_survives_direct_and_transitive_paths() {
     // Message-only fallbacks: Display-only, opaque, and unit errors compile
     // and erase to a message with no source.
     let display_only = registry
+        .resolver()
         .resolve_transient_erased(source_preservation::display_leaf::SERVICE.identity())
         .unwrap_err();
     assert_eq!(
@@ -1009,6 +1029,7 @@ fn erased_constructor_error_source_survives_direct_and_transitive_paths() {
     // An Error without Send + Sync uses the explicitly documented
     // message-only fallback across erased resolution.
     let local_only = registry
+        .resolver()
         .resolve_transient_erased(source_preservation::local_only_leaf::SERVICE.identity())
         .unwrap_err();
     assert_eq!(
@@ -1026,6 +1047,7 @@ fn erased_constructor_error_source_survives_direct_and_transitive_paths() {
     // Equality uses the immutable source-message snapshot captured at
     // erasure, even if the retained source's Display output later changes.
     let changing = registry
+        .resolver()
         .resolve_transient_erased(source_preservation::changing_leaf::SERVICE.identity())
         .unwrap_err();
     let coconsole::ResolveError::Constructor(erased) = &changing else {
@@ -1039,7 +1061,10 @@ fn erased_constructor_error_source_survives_direct_and_transitive_paths() {
         source_preservation::opaque_leaf::SERVICE.identity(),
         source_preservation::unit_leaf::SERVICE.identity(),
     ] {
-        let failure = registry.resolve_transient_erased(identity).unwrap_err();
+        let failure = registry
+            .resolver()
+            .resolve_transient_erased(identity)
+            .unwrap_err();
         assert_eq!(
             format!("{failure}"),
             "service constructor failed: constructor returned an error",

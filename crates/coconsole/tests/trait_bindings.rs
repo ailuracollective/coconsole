@@ -1,6 +1,7 @@
 //! Public declaration and resolution of singleton trait bindings.
 
 mod common;
+use coconsole::RegistryError;
 use std::{error::Error, io, sync::Arc};
 
 use coconsole::{ResolveError, ServiceRegistrationError, Services, service, singleton};
@@ -73,15 +74,17 @@ fn declarative_trait_and_concrete_share_the_same_allocation_in_both_orders() {
     for trait_first in [true, false] {
         let mut services = Services::new();
         services.register(local::SERVICE).unwrap();
-        let registry = services.freeze();
+        let registry = services.freeze().unwrap();
 
         let concrete = || {
             registry
+                .resolver()
                 .resolve_singleton::<_, fn() -> Local>(local::SERVICE.identity())
                 .unwrap()
         };
         let binding = || {
             registry
+                .resolver()
                 .resolve_singleton_trait::<dyn Read>("reader")
                 .unwrap()
         };
@@ -97,6 +100,7 @@ fn declarative_trait_and_concrete_share_the_same_allocation_in_both_orders() {
         assert!(Arc::ptr_eq(
             &view,
             &registry
+                .resolver()
                 .resolve_optional_singleton_trait::<dyn Read>("reader")
                 .unwrap()
                 .unwrap()
@@ -128,7 +132,7 @@ fn aliases_share_one_namespace_and_failed_registration_is_atomic() {
         assert!(!services.contains(name));
     }
     assert_eq!(services.len(), 2);
-    let registry = services.freeze();
+    let registry = services.freeze().unwrap();
     assert_eq!(registry.len(), 2);
     assert!(registry.contains("reader"));
 
@@ -147,13 +151,15 @@ fn replacing_a_bound_singleton_replaces_concrete_and_trait_view_together() {
     services.register(local::SERVICE).unwrap();
     services.replace(bound_replacement::local::SERVICE).unwrap();
 
-    let registry = services.freeze();
+    let registry = services.freeze().unwrap();
     assert_eq!(registry.len(), 2);
     let view = registry
+        .resolver()
         .resolve_singleton_trait::<dyn Read>("reader")
         .unwrap();
     assert_eq!(view.value(), 9, "the trait view sees the replacement");
     let concrete: Arc<dyn Read> = registry
+        .resolver()
         .resolve_singleton::<_, fn() -> Local>(local::SERVICE.identity())
         .unwrap();
     assert_eq!(
@@ -172,11 +178,12 @@ fn replacement_without_bindings_removes_the_stale_trait_view() {
         .replace(unbound_replacement::local::SERVICE)
         .unwrap();
 
-    let registry = services.freeze();
+    let registry = services.freeze().unwrap();
     assert_eq!(registry.len(), 1);
     assert!(!registry.contains("reader"));
     assert_eq!(
         registry
+            .resolver()
             .resolve_singleton::<_, fn() -> Local>(local::SERVICE.identity())
             .unwrap()
             .0
@@ -184,8 +191,12 @@ fn replacement_without_bindings_removes_the_stale_trait_view() {
         &11
     );
     assert!(matches!(
-        registry.resolve_singleton_trait::<dyn Read>("reader"),
-        Err(ResolveError::Missing { name: "reader" })
+        registry
+            .resolver()
+            .resolve_singleton_trait::<dyn Read>("reader"),
+        Err(ResolveError::Structural(RegistryError::Missing {
+            name: "reader"
+        }))
     ));
 }
 
@@ -200,9 +211,10 @@ fn replacing_through_a_binding_key_is_rejected_and_the_view_survives() {
         "a binding key names a view, not a concrete service"
     );
 
-    let registry = services.freeze();
+    let registry = services.freeze().unwrap();
     assert_eq!(registry.len(), 2);
     let view = registry
+        .resolver()
         .resolve_singleton_trait::<dyn Read>("reader")
         .unwrap();
     assert_eq!(view.value(), 7, "the original declaration is untouched");
@@ -212,41 +224,56 @@ fn replacing_through_a_binding_key_is_rejected_and_the_view_survives() {
 fn optional_resolution_distinguishes_absent_and_incompatible_registered_keys() {
     let mut services = Services::new();
     services.register(local::SERVICE).unwrap();
-    let registry = services.freeze();
+    let registry = services.freeze().unwrap();
     assert!(
         registry
+            .resolver()
             .resolve_optional_singleton_trait::<dyn Read>("absent")
             .unwrap()
             .is_none()
     );
     assert!(matches!(
-        registry.resolve_singleton_trait::<dyn Read>("absent"),
-        Err(ResolveError::Missing { name: "absent" })
+        registry
+            .resolver()
+            .resolve_singleton_trait::<dyn Read>("absent"),
+        Err(ResolveError::Structural(RegistryError::Missing {
+            name: "absent"
+        }))
     ));
     assert!(matches!(
-        registry.resolve_optional_singleton_trait::<dyn Read + Send + Sync>("reader"),
-        Err(ResolveError::TypeMismatch { name: "reader" })
+        registry
+            .resolver()
+            .resolve_optional_singleton_trait::<dyn Read + Send + Sync>("reader"),
+        Err(ResolveError::Structural(RegistryError::TypeMismatch {
+            name: "reader"
+        }))
     ));
     assert!(matches!(
-        registry.resolve_optional_singleton_trait::<dyn Read>("local"),
-        Err(ResolveError::TypeMismatch { name: "local" })
+        registry
+            .resolver()
+            .resolve_optional_singleton_trait::<dyn Read>("local"),
+        Err(ResolveError::Structural(RegistryError::TypeMismatch {
+            name: "local"
+        }))
     ));
 
     // Existing optional owned/shared lookup must see the registered trait key too.
     let alias = crate::common::ServiceIdentity::<Local>::new("reader");
     for error in [
         registry
+            .resolver()
             .resolve_optional_singleton::<_, fn() -> Local>(alias)
             .err()
             .unwrap(),
         registry
+            .resolver()
             .resolve_optional_transient::<_, fn() -> Local>(alias)
             .err()
             .unwrap(),
     ] {
         assert!(matches!(
             error,
-            ResolveError::TypeMismatch { name: "reader" }
+            ResolveError::Structural(RegistryError::TypeMismatch { name: "reader" })
         ));
     }
 }
@@ -262,6 +289,8 @@ fn registered_constructor_failure_remains_an_error_with_its_original_cause() {
     services.register(broken::SERVICE).unwrap();
     match services
         .freeze()
+        .unwrap()
+        .resolver()
         .resolve_optional_singleton_trait::<dyn Read>("fail")
     {
         Err(ResolveError::Constructor(failure)) => {
@@ -295,6 +324,8 @@ fn explicit_thread_safe_view_does_not_require_a_thread_safe_registry() {
     services.register(thread_safe::SERVICE).unwrap();
     let value = services
         .freeze()
+        .unwrap()
+        .resolver()
         .resolve_singleton_trait::<dyn Read + Send + Sync>("thread_reader")
         .unwrap();
     assert_eq!(std::thread::spawn(move || value.value()).join().unwrap(), 9);
@@ -316,16 +347,20 @@ fn bindings_stay_lazy_and_retry_through_the_shared_cache() {
 
     let mut services = Services::new();
     services.register(retry::SERVICE).unwrap();
-    let registry = services.freeze();
+    let registry = services.freeze().unwrap();
     assert_eq!(ATTEMPTS.load(Ordering::Relaxed), 0);
     assert!(matches!(
-        registry.resolve_singleton_trait::<dyn Read>("retry_reader"),
+        registry
+            .resolver()
+            .resolve_singleton_trait::<dyn Read>("retry_reader"),
         Err(ResolveError::Constructor(_))
     ));
     let view = registry
+        .resolver()
         .resolve_singleton_trait::<dyn Read>("retry_reader")
         .unwrap();
     let concrete: Arc<dyn Read> = registry
+        .resolver()
         .resolve_singleton::<_, fn() -> Result<Local, &'static str>>(retry::SERVICE.identity())
         .unwrap();
     assert!(Arc::ptr_eq(&view, &concrete));
@@ -388,9 +423,10 @@ fn nonsync_trait_error_still_compiles_and_keeps_its_source() {
     // the erased/command boundary falls back to the message for them.
     let mut services = Services::new();
     services.register(nonsync_reader::SERVICE).unwrap();
-    let registry = services.freeze();
+    let registry = services.freeze().unwrap();
 
     let failure = registry
+        .resolver()
         .resolve_singleton_trait::<dyn Read>("nonsync_view")
         .err()
         .unwrap();
@@ -414,11 +450,11 @@ fn dependent_trait_failure_keeps_its_source_on_typed_and_erased_paths() {
     let mut services = Services::new();
     services.register(failing_reader::SERVICE).unwrap();
     services.register(after_reader::SERVICE).unwrap();
-    let registry = services.freeze();
+    let registry = services.freeze().unwrap();
 
     let typed =
         registry
-            .resolve_transient::<AfterReader, crate::common::TypedServiceInvoker<
+            .resolver().resolve_transient::<AfterReader, crate::common::TypedServiceInvoker<
                 AfterReader,
                 std::convert::Infallible,
             >>(after_reader::SERVICE.identity());
@@ -441,7 +477,9 @@ fn dependent_trait_failure_keeps_its_source_on_typed_and_erased_paths() {
         .expect("typed trait failure must retain the original io error");
     assert_eq!(cause.kind(), io::ErrorKind::NotFound);
 
-    let erased = registry.resolve_transient_erased(after_reader::SERVICE.identity());
+    let erased = registry
+        .resolver()
+        .resolve_transient_erased(after_reader::SERVICE.identity());
     assert!(
         matches!(erased, Err(ResolveError::Dependency(_))),
         "erased resolution must propagate the trait dependency failure, got {erased:?}"

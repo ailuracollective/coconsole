@@ -18,7 +18,7 @@ use super::{Family, GenCtx, RuleState};
 /// supplies only its validation and generation functions —
 /// NameValue extraction, counting, and span lookup are
 /// inherited from here.
-pub(super) struct ExprListState {
+pub(crate) struct ExprListState {
     option: &'static str,
     validate: fn(&Expr) -> Result<()>,
     generate: fn(&GenCtx, &[Expr]) -> Vec<TokenStream>,
@@ -74,7 +74,7 @@ impl RuleState for ExprListState {
 /// Shared state for flag rules (`ascii`, `alphanumeric`,
 /// `ip`): one bare option name, generating a call to the
 /// named `types::string` entry point.
-pub(super) struct FlagState {
+pub(crate) struct FlagState {
     rule: &'static str,
     target_fn: &'static str,
     present: bool,
@@ -145,7 +145,7 @@ impl RuleState for FlagState {
 /// Shared state for literal-pattern rules (`contains`,
 /// `prefix`, `suffix`): one string-literal pattern parsed
 /// from the rule's parenthesized argument.
-pub(super) struct PatternState {
+pub(crate) struct PatternState {
     rule: &'static str,
     target_fn: &'static str,
     pattern: Option<LitStr>,

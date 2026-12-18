@@ -75,7 +75,7 @@ fn root_mixed_cli_and_transitive_injected_services_are_lazy_and_shared() {
     services.register(declarations::repo::SERVICE).unwrap();
     services.register(declarations::store::SERVICE).unwrap();
     let app = Application::new("tool")
-        .services(services.freeze())
+        .services(services.freeze().unwrap())
         .root(show::COMMAND)
         .unwrap();
 
@@ -191,12 +191,12 @@ fn trait_optional_and_error_paths_resolve_before_handler_effects() {
         label.unwrap_or_default()
     }
 
-    fn registry() -> coconsole::FrozenServices {
+    fn registry() -> coconsole::Registry {
         let mut services = Services::new();
         services.register(declarations::local::SERVICE).unwrap();
         services.register(declarations::broken::SERVICE).unwrap();
         services.register(declarations::label::SERVICE).unwrap();
-        services.freeze()
+        services.freeze().unwrap()
     }
 
     let app = Application::new("tool")
@@ -347,7 +347,7 @@ fn fallible_custom_errors_surface_before_handler_effects() {
         "ran".to_owned()
     }
 
-    fn registry() -> coconsole::FrozenServices {
+    fn registry() -> coconsole::Registry {
         let mut services = Services::new();
         services
             .register(declarations::broken_thing::SERVICE)
@@ -355,7 +355,7 @@ fn fallible_custom_errors_surface_before_handler_effects() {
         services.register(declarations::leaf_cfg::SERVICE).unwrap();
         services.register(declarations::mid_repo::SERVICE).unwrap();
         services.register(declarations::appdep::SERVICE).unwrap();
-        services.freeze()
+        services.freeze().unwrap()
     }
 
     // A custom error type keeps its Display message across erased resolution.
@@ -471,7 +471,7 @@ fn command_constructor_failures_preserve_the_source_chain() {
         format!("{}", reader.value())
     }
 
-    fn registry() -> coconsole::FrozenServices {
+    fn registry() -> coconsole::Registry {
         let mut services = Services::new();
         services.register(declarations::leaf::SERVICE).unwrap();
         services.register(declarations::mid::SERVICE).unwrap();
@@ -479,7 +479,7 @@ fn command_constructor_failures_preserve_the_source_chain() {
         services
             .register(declarations::trait_broken::SERVICE)
             .unwrap();
-        services.freeze()
+        services.freeze().unwrap()
     }
 
     // Direct: stable message, and the original error (with its nested
@@ -592,10 +592,10 @@ fn dependency_named_services_does_not_shadow_the_registry() {
     services
         .register(declarations::uses_registry::SERVICE)
         .unwrap();
-    let registry = services.freeze();
+    let registry = services.freeze().unwrap();
 
     let typed = registry
-        .resolve_transient::<declarations::UsesRegistry, crate::common::TypedServiceInvoker<
+        .resolver().resolve_transient::<declarations::UsesRegistry, crate::common::TypedServiceInvoker<
             declarations::UsesRegistry,
             std::convert::Infallible,
         >>(declarations::uses_registry::SERVICE.identity())

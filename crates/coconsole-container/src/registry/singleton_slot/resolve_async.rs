@@ -7,7 +7,6 @@ use std::sync::Arc;
 use std::task::Poll;
 
 use crate::registry::ResolveError;
-use crate::registry::graph;
 use crate::registry::wait_edges::{
     Coordinator, InstalledAttempt, LeaseKey, WaitEdge, WaitError, current_attempt,
     enter_constructor, in_constructor,
@@ -78,12 +77,11 @@ where
                     Poll::Ready(Ok(value)) => {
                         let arc = value.clone();
                         let mut guard = cache.lock_state();
-                        debug_assert!(
-                            guard.building
-                                && lease_guard
-                                    .as_ref()
-                                    .is_some_and(|lease| lease.token == guard.owner_token)
-                        );
+                        debug_assert!(lease_guard.as_ref().is_some_and(|lease| {
+                            guard
+                                .building()
+                                .is_some_and(|attempt| attempt.token == lease.token)
+                        }));
                         let wakers = cache.publish(
                             &mut guard,
                             Box::new(value) as Box<dyn core::any::Any + Send + Sync>,
@@ -110,7 +108,7 @@ where
             }
 
             let mut guard = cache.lock_state();
-            if let Some(existing) = guard.value.as_ref() {
+            if let Some(existing) = guard.ready() {
                 let arc = existing
                     .downcast_ref::<V>()
                     .expect("singleton cache type matches descriptor")
@@ -130,36 +128,37 @@ where
                 finished = true;
                 return Poll::Ready(Err(ResolveError::Cancelled { name }));
             }
-            if guard.building {
+            if let Some(attempt) = guard.building().cloned() {
                 // Self-wait only when this poll is nested inside the
                 // owner's constructor poll (its frame is on this thread's
                 // constructor stack). Sibling branches share the parent
                 // chain identity but poll sequentially after the owner's
                 // frame popped, so they wait instead of falsely cycling.
-                if guard.owner_attempt.as_ref().is_some_and(|owner| {
+                if attempt.attempt.as_ref().is_some_and(|owner| {
                     owner.is_same(&identity)
-                        && in_constructor(std::ptr::from_ref(cache) as usize, guard.owner_token)
+                        && in_constructor(std::ptr::from_ref(cache) as usize, attempt.token)
                 }) {
                     drop(guard);
                     waiter = None;
                     edge = None;
                     finished = true;
-                    return Poll::Ready(Err(ResolveError::Graph {
-                        error: graph::DependencyGraphError::Cycle { path: vec![name] },
-                    }));
+                    return Poll::Ready(Err(ResolveError::Reentrant { name }));
                 }
                 if waiter.is_none() {
                     waiter = Some(cache.register_waiter(&mut guard));
                 }
                 let token = waiter.as_ref().expect("waiter registered").token;
                 guard.waiters.insert(token, Some(cx.waker().clone()));
-                if let Some(owner_attempt) = guard.owner_attempt.clone()
+                if let Some(owner_attempt) = attempt.attempt.clone()
                     && !owner_attempt.is_same(&identity)
                 {
                     // Refresh a stale edge when the waited-on lease
                     // changes token: track the lease, not just the
                     // attempt, or cycle detection misses this live wait.
-                    let current_lease = cache.lease_key(&guard);
+                    let current_lease = LeaseKey {
+                        slot: std::ptr::from_ref(cache) as usize,
+                        token: attempt.token,
+                    };
                     if edge_lease.is_some_and(|lease| lease != current_lease) {
                         edge = None;
                         edge_lease = None;
@@ -176,9 +175,7 @@ where
                                 edge = None;
                                 edge_lease = None;
                                 finished = true;
-                                return Poll::Ready(Err(ResolveError::Graph {
-                                    error: graph::DependencyGraphError::Cycle { path },
-                                }));
+                                return Poll::Ready(Err(ResolveError::WaitCycle { path }));
                             }
                             Err(WaitError::Foreign) => {}
                         }

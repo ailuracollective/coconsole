@@ -15,7 +15,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use coconsole_container::{
-    ConstructorMode, DependencyOwnership, DependencyRequest, FrozenServices, ServiceDescriptor,
+    ConstructorMode, DependencyOwnership, DependencyRequest, GeneratedServiceDescriptor, Registry,
     ServiceIdentity, ServiceIdentityRef, ServiceLifetime, Services,
 };
 
@@ -51,11 +51,13 @@ fn build_root(left: Left, right: Arc<Right>) -> Root {
     }
 }
 
-fn build_root_entry(services: &coconsole_container::FrozenServices) -> Root {
+fn build_root_entry(services: &coconsole_container::Registry) -> Root {
     let left = services
+        .resolver()
         .resolve_transient::<Left, fn() -> Left>(LEFT_ID)
         .expect("left resolves");
     let right = services
+        .resolver()
         .resolve_singleton::<Right, fn() -> Right>(RIGHT_ID)
         .expect("right resolves");
     build_root(left, right)
@@ -83,10 +85,10 @@ const ROOT_DEPS: &[DependencyRequest] = &[
     ),
 ];
 
-fn lazy_services() -> FrozenServices {
+fn lazy_services() -> Registry {
     let mut services = Services::new();
     services
-        .register(ServiceDescriptor::generated(
+        .register(GeneratedServiceDescriptor::generated(
             LEFT_ID,
             ServiceLifetime::Transient,
             ConstructorMode::Sync,
@@ -95,7 +97,7 @@ fn lazy_services() -> FrozenServices {
         ))
         .unwrap();
     services
-        .register(ServiceDescriptor::generated(
+        .register(GeneratedServiceDescriptor::generated(
             RIGHT_ID,
             ServiceLifetime::Singleton,
             ConstructorMode::Sync,
@@ -104,7 +106,7 @@ fn lazy_services() -> FrozenServices {
         ))
         .unwrap();
     services
-        .register(ServiceDescriptor::generated(
+        .register(GeneratedServiceDescriptor::generated(
             UNUSED_ID,
             ServiceLifetime::Transient,
             ConstructorMode::Sync,
@@ -113,16 +115,16 @@ fn lazy_services() -> FrozenServices {
         ))
         .unwrap();
     services
-        .register(ServiceDescriptor::generated(
+        .register(GeneratedServiceDescriptor::generated(
             ROOT_ID,
             ServiceLifetime::Singleton,
             ConstructorMode::Sync,
             ROOT_DEPS,
-            build_root_entry as fn(&coconsole_container::FrozenServices) -> Root,
+            build_root_entry as fn(&coconsole_container::Registry) -> Root,
         ))
         .unwrap();
 
-    services.freeze()
+    services.freeze().unwrap()
 }
 
 #[test]
@@ -140,13 +142,15 @@ fn resolving_reachable_dependencies_constructs_only_them() {
 
     // Absent optional resolves to None without construction.
     let optional = registry
+        .resolver()
         .resolve_optional_transient::<OptionalDep, fn() -> OptionalDep>(OPTIONAL_ID)
         .unwrap();
     assert!(optional.is_none());
 
     // Resolving the root constructs it and only its reachable dependencies.
     let _root = registry
-        .resolve_singleton::<Root, fn(&coconsole_container::FrozenServices) -> Root>(ROOT_ID)
+        .resolver()
+        .resolve_singleton::<Root, fn(&coconsole_container::Registry) -> Root>(ROOT_ID)
         .expect("root resolves");
 
     assert_eq!(ROOT_BUILDS.load(Ordering::SeqCst), 1);

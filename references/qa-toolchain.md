@@ -89,12 +89,12 @@ Implemented in `scripts/check_architecture.py` (with unit fixtures in
 | Facade core-contract funnel | Checker import scan (`lib.rs`/`core_contracts.rs` only) | Fully verified |
 | No `Box::leak` in production code | cargo-strata `[[forbid]]` pattern with `lint_skip_cfg_test`; one precise exempt for the unit-test hit in `descriptor.rs` | Fully verified (strata) |
 | Execution does not depend on the application model | cargo-strata forbid on `RootApplication`/`CommandApplication` under `src/execution` | Fully verified (strata) |
-| Graph does not depend on the frozen registry type | cargo-strata forbid on `FrozenServices` under `src/registry/graph` | Fully verified (strata) |
+| Graph does not depend on the frozen registry type | cargo-strata forbid on `Registry` under `src/registry/graph` | Fully verified (strata) |
 | Generated sync builder must not filter hooks | cargo-strata forbid on the `sync_only` token under `coconsole-macros/src` | Fully verified (strata) |
 | QA crates stay out of production deps | Checker metadata scan over normal/build edges (strata's allow lists judge workspace crates, and its layer `deny_normal` matches member edges only — verified in review); dev edges remain the sanctioned place | Fully verified (checker) |
 | Optional dependency edges follow the allowlist | Checker metadata scan over declared optional deps (strata judges resolved edges only) | Fully verified (checker) |
 | Declarative-only public API / no parallel manual API | trybuild pass/fail fixtures, compile-fail doctests on manual registration, doc(hidden) generated-code surface | Partially — intent is also enforced by review and the deferred API snapshots |
-| Registry freezing is one-way | Compile-fail doctest (`FrozenServices` has no `register`) + lifecycle tests | Fully verified |
+| Registry freezing is one-way | Compile-fail doctest (`Registry` has no `register`) + lifecycle tests | Fully verified |
 | Circular dependencies are detected with exact paths | Unit graph tests + proptest cycle property | Fully verified |
 | Deterministic validation/resolution | proptest determinism property over arbitrary declared graphs | Fully verified for validation; resolution determinism covered by existing concurrent-resolution tests (partial) |
 | Explicit replacement of duplicates | `service_replacement` behavioral suite (atomicity, precedence) | Fully verified |

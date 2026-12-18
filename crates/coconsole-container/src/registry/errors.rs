@@ -1,13 +1,14 @@
-//! Resolution and registration failures.
+//! Resolution, registration, and composition failures.
 
 use thiserror::Error;
 
 use crate::registry::graph;
 use crate::{ConstructorMode, ServiceLifetime};
 
-/// Error returned when a service cannot be resolved through the frozen registry.
+/// Structural lookup/shape failure against a concrete registry entry.
 #[derive(Clone, Debug, Eq, Error, PartialEq)]
-pub enum ResolveError<E> {
+#[non_exhaustive]
+pub enum RegistryError {
     /// No declaration with this name is registered.
     #[error("service '{name}' is not registered")]
     Missing { name: &'static str },
@@ -34,6 +35,15 @@ pub enum ResolveError<E> {
         /// Constructor mode found on the registered descriptor.
         found: ConstructorMode,
     },
+}
+
+/// Error returned when a service cannot be resolved through the frozen registry.
+#[derive(Clone, Debug, Eq, Error, PartialEq)]
+#[non_exhaustive]
+pub enum ResolveError<E> {
+    /// Structural lookup or descriptor-shape failure.
+    #[error("{0}")]
+    Structural(RegistryError),
     /// The declared dependency graph is invalid.
     #[error("invalid declared dependency graph: {error}")]
     Graph {
@@ -46,40 +56,44 @@ pub enum ResolveError<E> {
     /// The constructor ran and returned an error; no fallback instance exists.
     #[error("service constructor failed: {0}")]
     Constructor(#[source] E),
-    /// A caller waiting on an in-progress singleton attempt was cancelled
+    /// A caller waiting on an in-progress singleton attempt was cancelled.
     #[error("service '{name}' resolution was cancelled while waiting for initialization")]
     Cancelled { name: &'static str },
+    /// Resolution re-entered itself directly or exceeded the depth budget.
+    #[error("reentrant resolution of service '{name}' is not permitted")]
+    Reentrant { name: &'static str },
+    /// Resolution waits closed a runtime wait-for cycle across tasks.
+    #[error("resolution wait cycle: {}", path.join(" -> "))]
+    WaitCycle { path: Vec<&'static str> },
+}
+
+impl<E> From<RegistryError> for ResolveError<E> {
+    fn from(error: RegistryError) -> Self {
+        Self::Structural(error)
+    }
 }
 
 impl<E> ResolveError<E> {
-    /// Maps only the constructor/dependency payload, leaving the
-    /// resolution variant (and its name) unchanged.
+    /// Maps only the constructor/dependency payload, leaving structural and
+    /// resolution metadata unchanged.
     #[doc(hidden)]
     pub fn map_constructor<F>(self, map: impl FnOnce(E) -> F) -> ResolveError<F> {
         match self {
-            Self::Missing { name } => ResolveError::Missing { name },
-            Self::TypeMismatch { name } => ResolveError::TypeMismatch { name },
-            Self::LifetimeMismatch { name, found } => {
-                ResolveError::LifetimeMismatch { name, found }
-            }
-            Self::ModeMismatch { name, found } => ResolveError::ModeMismatch { name, found },
+            Self::Structural(error) => ResolveError::Structural(error),
             Self::Graph { error } => ResolveError::Graph { error },
             Self::Dependency(error) => ResolveError::Dependency(map(error)),
             Self::Constructor(error) => ResolveError::Constructor(map(error)),
             Self::Cancelled { name } => ResolveError::Cancelled { name },
+            Self::Reentrant { name } => ResolveError::Reentrant { name },
+            Self::WaitCycle { path } => ResolveError::WaitCycle { path },
         }
     }
 }
 
 /// Error returned when a service descriptor cannot be registered.
 #[derive(Clone, Copy, Debug, Eq, Error, PartialEq)]
+#[non_exhaustive]
 pub enum ServiceRegistrationError {
-    /// The descriptor was created manually instead of by a service attribute.
-    #[error("service '{name}' is not generated")]
-    NotGenerated {
-        /// Rejected declaration name.
-        name: &'static str,
-    },
     /// A declaration with the same key is already registered.
     #[error("service '{name}' is already registered")]
     Duplicate {
@@ -99,29 +113,42 @@ pub enum ServiceRegistrationError {
         /// Binding key that was targeted instead of its concrete service.
         name: &'static str,
     },
+    /// The erased invoker contract conflicts with the declared constructor mode.
+    #[error("service '{name}' has an invalid erased invoker contract for its constructor mode")]
+    InvalidInvokerContract {
+        /// Rejected declaration name.
+        name: &'static str,
+    },
 }
 
 impl ServiceRegistrationError {
     /// Name of the rejected service declaration.
     pub const fn name(&self) -> &'static str {
         match self {
-            Self::NotGenerated { name }
-            | Self::Duplicate { name }
+            Self::Duplicate { name }
             | Self::Missing { name }
-            | Self::Binding { name } => name,
+            | Self::Binding { name }
+            | Self::InvalidInvokerContract { name } => name,
         }
     }
 }
 
-/// Alias for the registration/replacement error type.
-pub type ServiceReplacementError = ServiceRegistrationError;
+/// Error returned when composing a service registry.
+#[derive(Clone, Debug, Eq, Error, PartialEq)]
+#[non_exhaustive]
+pub enum ServiceCompositionError {
+    /// Registration failed while a declaration was being registered.
+    #[error(transparent)]
+    Registration(#[from] ServiceRegistrationError),
+    /// The completed composition failed declared-graph validation.
+    #[error(transparent)]
+    Graph(#[from] graph::DependencyGraphError),
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    // The waiter-cancellation variant has no synchronous trigger yet; pin
-    // its rendered contract here for the async plumbing to inherit.
     #[test]
     fn cancelled_display_names_the_service_and_has_no_source() {
         use std::error::Error as _;
@@ -133,5 +160,25 @@ mod tests {
             "service 'cache' resolution was cancelled while waiting for initialization"
         );
         assert!(waiter.source().is_none());
+    }
+
+    #[test]
+    fn reentrant_display_names_the_service_and_has_no_source() {
+        use std::error::Error as _;
+
+        let error = ResolveError::<crate::ErasedConstructorError>::Reentrant { name: "cache" };
+        assert_eq!(
+            format!("{error}"),
+            "reentrant resolution of service 'cache' is not permitted"
+        );
+        assert!(error.source().is_none());
+    }
+
+    #[test]
+    fn wait_cycle_display_joins_the_runtime_path() {
+        let error = ResolveError::<crate::ErasedConstructorError>::WaitCycle {
+            path: vec!["a", "b", "a"],
+        };
+        assert_eq!(format!("{error}"), "resolution wait cycle: a -> b -> a");
     }
 }

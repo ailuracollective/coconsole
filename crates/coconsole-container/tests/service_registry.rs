@@ -7,8 +7,8 @@ use std::any::TypeId;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use coconsole_container::{
-    ConstructorMode, DependencyRequest, ServiceDescriptor, ServiceIdentity, ServiceLifetime,
-    ServiceRegistrationError, Services,
+    ConstructorMode, DependencyRequest, GeneratedServiceDescriptor, ServiceDescriptor,
+    ServiceIdentity, ServiceLifetime, ServiceRegistrationError, Services,
 };
 
 struct Cache;
@@ -34,14 +34,14 @@ fn freeze_seals_lookups_and_preserves_the_same_descriptors_without_running_const
     const DB_ID: ServiceIdentity<Db> = ServiceIdentity::new("db");
     const DB_DEPS: &[DependencyRequest] = &[required_dep(CACHE_ID.as_ref(), TypeId::of::<Cache>())];
 
-    let cache = ServiceDescriptor::generated(
+    let cache = GeneratedServiceDescriptor::generated(
         CACHE_ID,
         ServiceLifetime::Transient,
         ConstructorMode::Sync,
         &[],
         build_cache as fn() -> Cache,
     );
-    let db = ServiceDescriptor::generated(
+    let db = GeneratedServiceDescriptor::generated(
         DB_ID,
         ServiceLifetime::Singleton,
         ConstructorMode::Sync,
@@ -53,32 +53,25 @@ fn freeze_seals_lookups_and_preserves_the_same_descriptors_without_running_const
     services.register(cache).unwrap();
     services.register(db).unwrap();
 
-    let registry = services.freeze();
+    let registry = services.freeze().unwrap();
 
     assert_eq!(registry.len(), 2);
     assert!(registry.contains("cache"));
     assert!(registry.contains("db"));
     assert!(!registry.contains("missing"));
 
-    assert_eq!(
-        registry.descriptor::<Cache, fn() -> Cache>(CACHE_ID),
-        Some(&cache)
-    );
-    assert_eq!(registry.descriptor::<Db, fn() -> Db>(DB_ID), Some(&db));
-    assert_eq!(
-        registry
-            .descriptor::<Db, fn() -> Db>(DB_ID)
-            .unwrap()
-            .dependencies(),
-        DB_DEPS
-    );
-    assert_eq!(
-        registry
-            .descriptor::<Db, fn() -> Db>(DB_ID)
-            .unwrap()
-            .lifetime(),
-        ServiceLifetime::Singleton
-    );
+    let preserved_cache = registry
+        .descriptor::<Cache>(CACHE_ID)
+        .expect("cache descriptor preserved");
+    assert_eq!(preserved_cache.name(), CACHE_ID.name());
+    assert_eq!(preserved_cache.lifetime(), ServiceLifetime::Transient);
+    let preserved_db = registry
+        .descriptor::<Db>(DB_ID)
+        .expect("db descriptor preserved");
+    assert_eq!(preserved_db.name(), DB_ID.name());
+    assert_eq!(preserved_db.dependencies(), DB_DEPS);
+    assert_eq!(preserved_db.lifetime(), ServiceLifetime::Singleton);
+    assert_eq!(preserved_db.constructor_mode(), ConstructorMode::Sync);
 
     // Freeze and sealed lookups must not construct services.
     assert_eq!(CTOR_CALLS.load(Ordering::SeqCst), 0);
@@ -90,14 +83,7 @@ fn builder_errors_remain_distinct_from_a_usable_frozen_registry() {
         Cache
     }
 
-    let not_generated = ServiceDescriptor::new(
-        ServiceIdentity::<Cache>::new("manual"),
-        ServiceLifetime::Transient,
-        ConstructorMode::Sync,
-        &[],
-        build as fn() -> Cache,
-    );
-    let generated = ServiceDescriptor::generated(
+    let generated = GeneratedServiceDescriptor::generated(
         ServiceIdentity::<Cache>::new("cache"),
         ServiceLifetime::Transient,
         ConstructorMode::Sync,
@@ -106,27 +92,27 @@ fn builder_errors_remain_distinct_from_a_usable_frozen_registry() {
     );
 
     let mut services = Services::new();
-    let err = services.register(not_generated).unwrap_err();
-    assert_eq!(
-        err,
-        ServiceRegistrationError::NotGenerated { name: "manual" }
-    );
-    assert!(services.is_empty());
-
     services.register(generated).unwrap();
     let dup = services.register(generated).unwrap_err();
     assert_eq!(dup, ServiceRegistrationError::Duplicate { name: "cache" });
 
     // A registration error does not poison the builder; freezing produces a
     // usable registry with the accepted declarations.
-    let registry = services.freeze();
+    let registry = services.freeze().unwrap();
     assert_eq!(registry.len(), 1);
-    assert_eq!(
-        registry.descriptor::<Cache, fn() -> Cache>(ServiceIdentity::<Cache>::new("cache")),
-        Some(&generated)
+    let preserved = registry
+        .descriptor::<Cache>(ServiceIdentity::<Cache>::new("cache"))
+        .expect("accepted descriptor remains inspectable");
+    assert_eq!(preserved.name(), "cache");
+    let manual = ServiceDescriptor::new(
+        ServiceIdentity::<Cache>::new("manual"),
+        ServiceLifetime::Transient,
+        ConstructorMode::Sync,
+        &[],
+        build as fn() -> Cache,
     );
+    assert_eq!(manual.identity().name(), "manual");
 }
-
 const NO_DEPS: &[DependencyRequest] = &[];
 
 fn build_one() -> u32 {
@@ -139,20 +125,21 @@ fn descriptor(
     mode: ConstructorMode,
     deps: &'static [DependencyRequest],
     invocation: fn() -> u32,
-    generated: bool,
-) -> ServiceDescriptor<u32, fn() -> u32> {
-    if generated {
-        ServiceDescriptor::generated(ServiceIdentity::new(name), lifetime, mode, deps, invocation)
-    } else {
-        ServiceDescriptor::new(ServiceIdentity::new(name), lifetime, mode, deps, invocation)
-    }
+) -> GeneratedServiceDescriptor<u32, fn() -> u32> {
+    GeneratedServiceDescriptor::generated(
+        ServiceIdentity::new(name),
+        lifetime,
+        mode,
+        deps,
+        invocation,
+    )
 }
 
 #[test]
 fn registries_report_emptiness_and_names() {
     let empty = Services::new();
     assert!(empty.is_empty());
-    let empty_frozen = empty.freeze();
+    let empty_frozen = empty.freeze().unwrap();
     assert!(empty_frozen.is_empty());
     assert!(empty_frozen.dependency_graph().is_empty());
     assert!(empty_frozen.dependency_graph().nodes().is_empty());
@@ -165,11 +152,10 @@ fn registries_report_emptiness_and_names() {
             ConstructorMode::Sync,
             NO_DEPS,
             build_one,
-            true,
         ))
         .unwrap();
     assert!(!services.is_empty());
-    let frozen = services.freeze();
+    let frozen = services.freeze().unwrap();
     assert!(!frozen.is_empty());
     let graph = frozen.dependency_graph();
     assert!(!graph.is_empty());
@@ -181,6 +167,6 @@ fn registries_report_emptiness_and_names() {
 fn registry_debug_formats_name_the_registry() {
     let services = Services::new();
     assert!(format!("{services:?}").contains("Services"));
-    let frozen = services.freeze();
-    assert!(format!("{frozen:?}").contains("FrozenServices"));
+    let frozen = services.freeze().unwrap();
+    assert!(format!("{frozen:?}").contains("Registry"));
 }

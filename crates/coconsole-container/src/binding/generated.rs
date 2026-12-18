@@ -7,15 +7,16 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use super::failure::TraitResolveError;
-use crate::{BindingEntry, Entry, EntryPayload, FrozenServices};
+use crate::registry::Registry;
+use crate::registry::{BindingEntry, Entry, EntryPayload};
 
 /// Erased synchronous trait-binding resolver stored by generated bindings.
-pub(crate) type ResolveBinding<T> = fn(&FrozenServices) -> Result<Arc<T>, TraitResolveError>;
+pub(crate) type ResolveBinding<T> = fn(&Registry) -> Result<Arc<T>, TraitResolveError>;
 
 /// Erased asynchronous trait-binding resolver stored by generated bindings.
 pub(crate) type AsyncResolveBinding<T> =
     for<'a> fn(
-        &'a FrozenServices,
+        &'a Registry,
     ) -> Pin<Box<dyn Future<Output = Result<Arc<T>, TraitResolveError>> + Send + 'a>>;
 
 /// Erased resolver placeholder for bindings without a resolver of this mode.
@@ -43,6 +44,26 @@ pub struct GeneratedBinding {
 }
 
 impl GeneratedBinding {
+    /// Trait or alias key this binding answers to.
+    pub(crate) const fn name(&self) -> &'static str {
+        self.name
+    }
+
+    /// Concrete service the binding resolves to.
+    pub(crate) const fn target(&self) -> &'static str {
+        self.target
+    }
+
+    /// Type identity of the trait view.
+    pub(crate) const fn type_id(&self) -> TypeId {
+        self.type_id
+    }
+
+    /// Resolution mode of the targeted concrete service.
+    pub(crate) const fn constructor_mode(&self) -> crate::ConstructorMode {
+        self.mode
+    }
+
     /// Builds the frozen entry for this binding, running its erasures once.
     pub(crate) fn entry(binding: &'static Self) -> Entry {
         Entry {
@@ -95,40 +116,6 @@ pub const fn generated_binding_with_async(
     }
 }
 
-impl crate::ServiceDescriptorMetadata for GeneratedBinding {
-    fn as_any(&self) -> &dyn core::any::Any {
-        self
-    }
-
-    fn type_id(&self) -> TypeId {
-        self.type_id
-    }
-
-    fn lifetime(&self) -> crate::ServiceLifetime {
-        crate::ServiceLifetime::Singleton
-    }
-
-    fn constructor_mode(&self) -> crate::ConstructorMode {
-        self.mode
-    }
-
-    fn dependencies(&self) -> &'static [crate::DependencyRequest] {
-        &[]
-    }
-
-    fn generated(&self) -> bool {
-        true
-    }
-
-    fn bindings(&self) -> &'static [GeneratedBinding] {
-        &[]
-    }
-
-    fn binding_target(&self) -> Option<&'static str> {
-        Some(self.target)
-    }
-}
-
 /// Stores the macro's typed resolver, not an instance of the service.
 #[doc(hidden)]
 pub fn erase_binding<T: ?Sized + 'static>(
@@ -148,20 +135,13 @@ pub fn erase_binding_async<T: ?Sized + 'static>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ServiceDescriptorMetadata as _;
 
     #[test]
-    fn generated_binding_reports_generated_metadata() {
+    fn generated_binding_exposes_metadata_fields() {
         let binding = generated_binding("reader", "svc", TypeId::of::<u32>(), erase_binding_none);
-        assert!(binding.generated());
-        assert!(binding.dependencies().is_empty());
-        assert!(binding.bindings().is_empty());
-        assert_eq!(binding.binding_target(), Some("svc"));
-        assert_eq!(
-            crate::ServiceDescriptorMetadata::type_id(&binding),
-            TypeId::of::<u32>()
-        );
-        assert!(!binding.supports_erased_invoker());
-        assert!(!binding.supports_erased_async_invoker());
+        assert_eq!(binding.name(), "reader");
+        assert_eq!(binding.target(), "svc");
+        assert_eq!(binding.type_id(), TypeId::of::<u32>());
+        assert_eq!(binding.constructor_mode(), crate::ConstructorMode::Sync);
     }
 }

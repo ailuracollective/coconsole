@@ -264,7 +264,7 @@ fn the_root_composes_generated_services_without_a_manual_factory() {
     let mut services = Services::new();
     services.register(label::SERVICE).unwrap();
     let app = Application::new("tool")
-        .services(services.freeze())
+        .services(services.freeze().unwrap())
         .root(show::COMMAND)
         .unwrap();
     let outcome = execute_root(&app, None, ["tool"]).unwrap();

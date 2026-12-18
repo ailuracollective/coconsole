@@ -16,7 +16,7 @@ deterministic paths.
 
 | Module | Responsibility |
 | --- | --- |
-| `registry` | Composition (`Services`), freeze, explicit replacement, graph validation entry points |
+| `registry` | Composition (`Services`), frozen `Registry`, borrowed `Resolver`, explicit replacement, graph validation entry points |
 | `registry::graph` | Declared-graph projection, cycle and sync/async validation with deterministic paths |
 | `descriptor` | Constructor modes, lifetimes, and service descriptors |
 | `identity` | Typed service identities |
@@ -31,7 +31,8 @@ deterministic paths.
 
 ```rust
 use coconsole_container::{
-    ConstructorMode, ServiceDescriptor, ServiceIdentity, ServiceLifetime, Services,
+    ConstructorMode, GeneratedServiceDescriptor, ServiceIdentity, ServiceLifetime,
+    Services,
 };
 
 struct Answer(u32);
@@ -44,7 +45,7 @@ const ANSWER_ID: ServiceIdentity<Answer> = ServiceIdentity::new("answer");
 
 let mut services = Services::new();
 services
-    .register(ServiceDescriptor::generated(
+    .register(GeneratedServiceDescriptor::generated(
         ANSWER_ID,
         ServiceLifetime::Transient,
         ConstructorMode::Sync,
@@ -53,9 +54,10 @@ services
     ))
     .unwrap();
 
-let registry = services.freeze();
+let registry = services.freeze().unwrap();
 assert_eq!(
     registry
+        .resolver()
         .resolve_transient::<Answer, fn() -> Answer>(ANSWER_ID)
         .unwrap()
         .0,
@@ -65,12 +67,13 @@ assert_eq!(
 
 ## Boundaries
 
-- **Generated declarations only**: `register` rejects handwritten
-  descriptors; services are declared by the `#[service]` /
+- **Generated declarations only**: manual descriptors are inspection-only
+  and cannot reach `register`; services are declared by the `#[service]` /
   `#[singleton]` macros in the facade.
-- **Freeze seals the registry**: duplicate keys are rejected at
-  composition, explicit replacement is atomic before freeze, and a
-  frozen registry cannot be mutated or re-registered into.
+- **Freeze seals the registry**: duplicate keys and invalid erased-invoker
+  contracts are rejected at composition, explicit replacement is atomic
+  before freeze, freeze validates the declared graph, and a frozen registry
+  cannot be mutated or re-registered into.
 - **No construction during validation**: graph validation and
   `validate_sync_handler` inspect declarations only.
 - **No parsing or execution**: CLI concerns belong to the facade;

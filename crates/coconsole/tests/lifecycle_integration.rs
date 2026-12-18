@@ -25,8 +25,8 @@ use std::{
 
 use crate::common::{SyncOutcome, execute_root_async};
 use coconsole::{
-    Application, CancellationToken, CommandError, Commands, FrozenServices, HookSet, Hooks,
-    Services, after, before, command, finally,
+    Application, CancellationToken, CommandError, Commands, HookSet, Hooks, Registry, Services,
+    after, before, command, finally,
 };
 use coconsole_test_support::complete_immediately;
 
@@ -46,10 +46,10 @@ mod declarations {
     }
 }
 
-fn frozen_config() -> FrozenServices {
+fn frozen_config() -> Registry {
     let mut services = Services::new();
     services.register(declarations::config::SERVICE).unwrap();
-    services.freeze()
+    services.freeze().unwrap()
 }
 
 fn config_builds() -> usize {

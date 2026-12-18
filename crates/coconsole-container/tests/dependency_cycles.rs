@@ -4,16 +4,16 @@ mod common;
 use common::required_dep;
 
 use coconsole_container::{
-    ConstructorMode, DependencyGraphError, DependencyRequest, ServiceDescriptor, ServiceIdentity,
-    ServiceIdentityRef, ServiceLifetime, Services,
+    ConstructorMode, DependencyGraphError, DependencyRequest, GeneratedServiceDescriptor,
+    ServiceCompositionError, ServiceIdentity, ServiceIdentityRef, ServiceLifetime, Services,
 };
 
 /// Freeze and validate `services`, returning the reported cycle path.
 fn cycle_path(services: Services) -> Vec<&'static str> {
-    match services.freeze().validate() {
-        Err(DependencyGraphError::Cycle { path }) => path,
+    match services.freeze() {
+        Err(ServiceCompositionError::Graph(DependencyGraphError::Cycle { path })) => path,
         Err(other) => panic!("unexpected: {other:?}"),
-        Ok(()) => panic!("expected a dependency cycle, validation passed"),
+        Ok(_) => panic!("expected a dependency cycle, freeze passed"),
     }
 }
 
@@ -26,7 +26,7 @@ fn node<T: 'static>(
     build: fn() -> T,
 ) {
     services
-        .register(ServiceDescriptor::generated(
+        .register(GeneratedServiceDescriptor::generated(
             identity,
             ServiceLifetime::Transient,
             ConstructorMode::Sync,
@@ -87,16 +87,12 @@ fn transitive_declared_cycle_is_reported_with_path() {
     node(&mut services, A_ID, A_DEPS, || A);
     node(&mut services, B_ID, B_DEPS, || B);
     node(&mut services, C_ID, C_DEPS, || C);
-    let registry = services.freeze();
-    let err = registry.validate().unwrap_err();
+    let err = match services.freeze() {
+        Err(ServiceCompositionError::Graph(error)) => error,
+        Err(other) => panic!("unexpected: {other:?}"),
+        Ok(_) => panic!("expected a dependency cycle, freeze passed"),
+    };
     assert_eq!(format!("{err}"), "dependency cycle: a -> b -> c -> a");
-    let resolve_err = registry
-        .resolve_transient::<A, fn() -> A>(A_ID)
-        .unwrap_err();
-    assert_eq!(
-        format!("{resolve_err}"),
-        "invalid declared dependency graph: dependency cycle: a -> b -> c -> a"
-    );
 }
 
 #[test]
@@ -125,9 +121,14 @@ fn alias_cycle_is_reported() {
     fn erase() -> Box<dyn std::any::Any + Send + Sync> {
         Box::new(())
     }
-    const BINDING: coconsole_container::GeneratedBinding =
-        coconsole_container::generated_binding("r", "b", std::any::TypeId::of::<B>(), erase);
-    static BINDINGS: &[coconsole_container::GeneratedBinding] = &[BINDING];
+    const BINDING: coconsole_container::__macro_support::GeneratedBinding =
+        coconsole_container::__macro_support::generated_binding(
+            "r",
+            "b",
+            std::any::TypeId::of::<B>(),
+            erase,
+        );
+    static BINDINGS: &[coconsole_container::__macro_support::GeneratedBinding] = &[BINDING];
 
     const B_DEPS: &[DependencyRequest] =
         &[DependencyRequest::required(ServiceIdentityRef::new("r"))];
@@ -135,7 +136,7 @@ fn alias_cycle_is_reported() {
     let mut services = Services::new();
     services
         .register(
-            ServiceDescriptor::generated(
+            GeneratedServiceDescriptor::generated(
                 A_ID,
                 ServiceLifetime::Singleton,
                 ConstructorMode::Sync,
@@ -146,7 +147,7 @@ fn alias_cycle_is_reported() {
         )
         .unwrap();
     services
-        .register(ServiceDescriptor::generated(
+        .register(GeneratedServiceDescriptor::generated(
             B_ID,
             ServiceLifetime::Transient,
             ConstructorMode::Sync,

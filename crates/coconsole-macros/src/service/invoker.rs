@@ -80,7 +80,7 @@ pub(super) fn typed_wrapper(
         #(#gates)*
         #[doc(hidden)]
         #[allow(non_snake_case)]
-        fn #wrapper(#registry: &#facade::FrozenServices) #return_ty {
+        fn #wrapper(#registry: &#facade::__internal::Registry) #return_ty {
             #wrapped_body
         }
     }
@@ -156,7 +156,7 @@ pub(super) fn erased_invoker(
         #[doc(hidden)]
         #[allow(non_snake_case, unused_variables)]
         fn #wrapper(
-            #registry: &#facade::FrozenServices,
+            #registry: &#facade::__internal::Registry,
         ) -> #return_ty {
             use #facade::__internal::EraseErrorMessage as _;
             use #facade::__internal::EraseErrorPayload as _;
@@ -266,7 +266,7 @@ pub(super) fn select_invocation(
         );
         let value = quote!(
             #facade::__internal::TypedServiceInvoker(
-                #wrapper as fn(&#facade::FrozenServices) -> ::core::result::Result<
+                #wrapper as fn(&#facade::__internal::Registry) -> ::core::result::Result<
                     #service_identity_ty,
                     #facade::__internal::TypedInvokeError<#error_ty>,
                 >

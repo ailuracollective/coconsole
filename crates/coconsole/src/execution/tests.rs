@@ -9,14 +9,14 @@
 use super::*;
 use std::any::Any;
 
-use coconsole_container::FrozenServices;
+use coconsole_container::Registry;
 
 use crate::console::surface_dropped_diagnostics;
 use crate::core_contracts::command::ExecutionMode;
 use crate::core_contracts::error::CommandError;
-use crate::core_contracts::lifecycle::CancellationSource;
 use crate::core_contracts::lifecycle::ExecutionContext;
 use crate::dispatch::{AsyncDispatch, SyncDispatch, invoke, invoke_async};
+use crate::execution::{CancellationSource, generated_invocation_cancellation};
 use crate::machine_error::MachineDiagnostic;
 use crate::output::OutputMode;
 use crate::parser::Invocation;
@@ -28,7 +28,7 @@ use coconsole_test_support::complete;
 fn ok_sync(
     _input: &Invocation,
     _bound: Option<Box<dyn Any>>,
-    _services: Option<&FrozenServices>,
+    _services: Option<&Registry>,
     _cancellation: Arc<dyn CancellationSource>,
     _output_mode: OutputMode,
 ) -> Result<Box<dyn Any>, CommandError> {
@@ -38,7 +38,7 @@ fn ok_sync(
 fn failing_sync(
     _input: &Invocation,
     _bound: Option<Box<dyn Any>>,
-    _services: Option<&FrozenServices>,
+    _services: Option<&Registry>,
     _cancellation: Arc<dyn CancellationSource>,
     _output_mode: OutputMode,
 ) -> Result<Box<dyn Any>, CommandError> {
@@ -54,7 +54,7 @@ type OkFuture<'a> = Pin<Box<dyn Future<Output = Result<Box<dyn Any>, CommandErro
 fn ok_async<'a>(
     _input: &'a Invocation,
     _bound: Option<Box<dyn Any>>,
-    _services: Option<&'a FrozenServices>,
+    _services: Option<&'a Registry>,
     _cancellation: Arc<dyn CancellationSource>,
     _output_mode: OutputMode,
 ) -> OkFuture<'a> {
@@ -68,6 +68,7 @@ fn sync_dispatch<'a>(
 ) -> SyncDispatch<'a> {
     SyncDispatch {
         context,
+        cancellation: generated_invocation_cancellation(),
         input,
         globals: None,
         services: None,
@@ -79,13 +80,12 @@ fn sync_dispatch<'a>(
 }
 
 fn async_dispatch<'a>(
-    context: &'a mut ExecutionContext,
     input: &'a Invocation,
     sync_adapter: Option<SyncAdapter>,
     async_adapter: Option<AsyncAdapter>,
 ) -> AsyncDispatch<'a> {
     AsyncDispatch {
-        context,
+        cancellation: generated_invocation_cancellation(),
         input,
         globals: None,
         services: None,
@@ -142,42 +142,24 @@ fn sync_missing_adapter_or_failed_binding_finalizes() {
 fn async_adapter_and_sync_fallback_advance_and_finalize() {
     let input = Invocation::default();
 
-    let mut context = invocation_context(&input, ExecutionMode::Async);
-    let outcome = complete(invoke_async(async_dispatch(
-        &mut context,
-        &input,
-        None,
-        Some(ok_async),
-    )))
-    .0
-    .unwrap();
+    let outcome = complete(invoke_async(async_dispatch(&input, None, Some(ok_async))))
+        .0
+        .unwrap();
     assert!(matches!(outcome, SyncOutcome::Returned(_)));
 
-    let mut context = invocation_context(&input, ExecutionMode::Async);
-    let outcome = complete(invoke_async(async_dispatch(
-        &mut context,
-        &input,
-        Some(ok_sync),
-        None,
-    )))
-    .0
-    .unwrap();
+    let outcome = complete(invoke_async(async_dispatch(&input, Some(ok_sync), None)))
+        .0
+        .unwrap();
     assert!(matches!(outcome, SyncOutcome::Returned(_)));
 }
 
 #[test]
 fn async_without_adapter_finalizes() {
     let input = Invocation::default();
-    let mut context = invocation_context(&input, ExecutionMode::Async);
 
-    let error = complete(invoke_async(async_dispatch(
-        &mut context,
-        &input,
-        None,
-        None,
-    )))
-    .0
-    .unwrap_err();
+    let error = complete(invoke_async(async_dispatch(&input, None, None)))
+        .0
+        .unwrap_err();
     assert_eq!(
         error.message(),
         "command requires an execution path beyond the minimal async executor"
@@ -215,8 +197,7 @@ fn before_hook_failure_finalizes_and_skips_handler() {
 
     // Async: same boundary through the awaited hook runner.
     let set = Hooks::compose(|hooks| hooks.register(failing_hooks::boom_async::HOOK)).unwrap();
-    let mut context = invocation_context(&input, ExecutionMode::Async);
-    let mut async_case = async_dispatch(&mut context, &input, Some(failing_sync), None);
+    let mut async_case = async_dispatch(&input, Some(failing_sync), None);
     async_case.hooks = Some(&set);
     let error = complete(invoke_async(async_case)).0.unwrap_err();
     assert_eq!(error.message(), "async before hook failed");

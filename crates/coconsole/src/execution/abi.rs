@@ -6,14 +6,14 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
-use super::cancellation::CancellationToken;
+use super::cancellation::{CancellationSource, CancellationToken};
 use crate::core_contracts::ApplicationIdentity;
 use crate::core_contracts::command::ExecutionMode;
 use crate::core_contracts::error::CommandError;
-use crate::core_contracts::lifecycle::{CancellationSource, CommandPath, ExecutionContext};
+use crate::core_contracts::lifecycle::{CommandPath, ExecutionContext};
 use crate::output::OutputMode;
 use crate::parser::Invocation;
-use coconsole_container::{FrozenServices, ResolveError};
+use coconsole_container::{Registry, ResolveError};
 
 /// Tokio runtime flavor selected declaratively before running.
 ///
@@ -46,7 +46,7 @@ pub enum TokioFlavor {
 pub type SyncAdapter = fn(
     &Invocation,
     Option<Box<dyn Any>>,
-    Option<&FrozenServices>,
+    Option<&Registry>,
     Arc<dyn CancellationSource>,
     OutputMode,
 ) -> Result<Box<dyn Any>, CommandError>;
@@ -62,7 +62,7 @@ pub type SyncAdapter = fn(
 pub type AsyncAdapter = for<'a> fn(
     &'a Invocation,
     Option<Box<dyn Any>>,
-    Option<&'a FrozenServices>,
+    Option<&'a Registry>,
     Arc<dyn CancellationSource>,
     OutputMode,
 ) -> Pin<
@@ -95,34 +95,39 @@ pub(crate) fn resolve_output_mode(
 /// Dispatch calls this once per invocation, after parsing has selected a
 /// leaf and before any adapter runs, so help/version display requests
 /// never create one. The context owns the application identity, the
-/// selected command path, and the mode selected for this invocation; its
-/// capability snapshot marks asynchronous execution available exactly on
-/// the asynchronous path. The dispatcher owns phase state starting at
-/// `Before` and advances it independently of this context: before
-/// hooks run first, and only once every before hook has succeeded does
-/// dispatch advance to `Handler`; a failed before hook therefore
-/// prevents the handler from running. The value is released when the
-/// invocation returns and is never shared between invocations.
+/// selected command path, and the mode selected for this invocation;
+/// execution availability is derived from the mode at validation. The
+/// dispatcher owns phase state starting at `Before` and advances it
+/// independently of this context: before hooks run first, and only once
+/// every before hook has succeeded does dispatch advance to `Handler`;
+/// a failed before hook therefore prevents the handler from running.
+/// The value is released when the invocation returns and is never
+/// shared between invocations.
 #[doc(hidden)]
 pub fn generated_invocation_context(
     name: &str,
     input: &Invocation,
     mode: ExecutionMode,
 ) -> ExecutionContext {
-    let token = CancellationToken::new();
-    let source: Arc<dyn CancellationSource> = Arc::new(token.clone());
-    let context = ExecutionContext::new(
+    ExecutionContext::new(
         ApplicationIdentity::try_new(name).expect("application name validated at composition"),
         mode,
         CommandPath::new(input.path().to_vec()),
-        source,
-    );
-    // When the application opted into signal bridging, the
-    // installed handler cancels this invocation's token; a signal that
-    // arrived before registration pre-cancels it here. No-op otherwise.
+    )
+}
+
+/// Creates the invocation's cooperative cancellation handle.
+///
+/// One per invocation, created alongside the invocation context. When
+/// the application opted into signal bridging, the installed handler
+/// cancels this invocation's token; a signal that arrived before
+/// registration pre-cancels it here. No-op otherwise.
+#[doc(hidden)]
+pub fn generated_invocation_cancellation() -> Arc<dyn CancellationSource> {
+    let token = CancellationToken::new();
     #[cfg(feature = "signals")]
     crate::input::signals::register(&token);
-    context
+    Arc::new(token)
 }
 
 /// Failure for a required injected parameter when no registry was supplied.
@@ -140,7 +145,7 @@ pub fn missing_service_registry(service: &'static str) -> CommandError {
 /// resolution keeps reporting the missing registry as before.
 #[doc(hidden)]
 pub fn validate_sync_handler(
-    services: Option<&FrozenServices>,
+    services: Option<&Registry>,
     handler: &'static str,
     roots: &[&'static str],
 ) -> Result<(), CommandError> {

@@ -240,7 +240,7 @@ fn after_hook_dispatch_contract() {
 mod regressions {
 
     use crate::common::execute_root_async;
-    use coconsole::{Application, FrozenServices, Hooks, command};
+    use coconsole::{Application, Hooks, Registry, command};
     use coconsole_test_support::complete;
 
     use crate::common::{record, returned, take_calls};
@@ -279,7 +279,7 @@ mod regressions {
         "async-out".to_string()
     }
 
-    fn registry() -> FrozenServices {
+    fn registry() -> Registry {
         crate::common::registry_with(|services| {
             services.register(hook_fns::token::SERVICE).unwrap();
         })

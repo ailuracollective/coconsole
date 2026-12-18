@@ -83,17 +83,17 @@ without the feature, which contains no Tokio.
 Each invocation that selects a handler builds one invocation-scoped execution
 context at dispatch and releases it when the invocation ends; help and version
 create none. The context carries the application identity, the selected command
-path, the execution mode selected for that invocation (asynchronous execution
+path, and the execution mode selected for that invocation (asynchronous execution
 availability derives from the mode at validation; no capability snapshot is
-stored on the context), and the dispatch phase reached so far. Internal dispatch
-threads it through the sync and asynchronous invoke functions, and only the
-dispatcher advances its phase, forward only: it starts at `Before`, advances to
-`Handler` once every before hook has succeeded (#206), to `After` once the
-handler outcome exists (#207), and to `Finally` at the end of every initiated
-invocation (#208). Cancellation consumes this same context rather than adding a
-parallel one (#211): the context owns the invocation's `CancellationToken`, and
-clones of one context share that token while keeping independent metadata and
-phase. The context is an owned value with no global or thread-local state, no
+stored on the context). Internal dispatch threads it through the sync and
+asynchronous invoke functions, and only the dispatcher advances its phase,
+forward only: it starts at `Before`, advances to `Handler` once every before hook
+has succeeded (#206), to `After` once the handler outcome exists (#207), and to
+`Finally` at the end of every initiated invocation (#208). Cancellation is
+carried alongside the context, not on it (#211): the facade owns the
+`CancellationSource` contract and the invocation's `CancellationToken`, so
+context clones copy metadata only while token clones share cancellation state.
+The context is an owned value with no global or thread-local state, no
 registry, and no lookup by type or name, so it is not a service locator:
 injected services keep resolving through the frozen registry adapters already
 receive, and concurrent invocations cannot observe or mutate each other's
@@ -108,12 +108,13 @@ Panics retain natural Rust behavior and MUST NOT be converted into ordinary
 business errors. Do not promise hook execution after abrupt termination.
 
 **Cancellation primitives (implemented, #211).** `CancellationToken`
-(`coconsole-core::lifecycle`, re-exported by the facade) is a cloneable,
-std-only handle whose clones share one state: `cancel()` requests
-cancellation idempotently, `is_cancelled()` observes it synchronously, and
-`cancelled().await` resolves once any clone has requested it. Each
-`ExecutionContext` owns one token; generated adapters receive a clone of
-it, never the context. Handlers and hooks opt in with a single
+(the facade's `coconsole::CancellationToken`; `CancellationSource` is the
+contract beside it) is a cloneable, std-only handle whose clones share one
+state: `cancel()` requests cancellation idempotently, `is_cancelled()`
+observes it synchronously, and `cancelled().await` resolves once any clone has
+requested it. The invocation carries one token alongside its
+`ExecutionContext`; generated adapters receive a clone of it, never the
+context. Handlers and hooks opt in with a single
 `#[cancellation] token: CancellationToken` parameter (bare marker, at most
 one, the token type named in the signature); expansion consumes the marker
 and never resolves it from the frozen registry. Dispatch observes
@@ -126,7 +127,7 @@ fails primarily with `CommandError::general("invocation cancelled")`
 cancellation while running returns its own error, and resources it holds
 release through the normal return/drop path. Dropping the execution
 future mid-work still runs only RAII cleanup, never finally hooks.
-Verify with `cargo test -p coconsole-core --locked lifecycle` and
+Verify with `cargo test -p coconsole --lib cancellation --locked` and
 `cargo test -p coconsole --test cooperative_cancellation --locked`.
 
 **Signal bridging (implemented, #212).** The facade's optional `signals`
@@ -233,7 +234,7 @@ registering the same (kind, name) twice is rejected at compose.
 Each companion also carries a generated erased adapter (`SyncHookAdapter` or
 `AsyncHookAdapter`, exactly one per the declared mode) that the registry
 stores on the hook's `HookEntry`. Decided in #205 and extended in #211:
-adapter inputs are the frozen service registry (`Option<&FrozenServices>`)
+adapter inputs are the frozen service registry (`Option<&Registry>`)
 plus the invocation's cancellation token (`CancellationToken`), which
 generated adapters hand to `#[cancellation]` parameters and never resolve
 from the registry. Owned parameters
@@ -425,8 +426,8 @@ changes no behavior. Verify with
 `cargo test -p coconsole --test commit_ordering --locked`.
 
 **Planned execution (implemented, #224).** A planned command splits its
-domain work in two: preparation builds an immutable plan (`Plan` in
-`coconsole-core::lifecycle`: `requires_confirmation` and a hard
+domain work in two: preparation builds an immutable plan (the facade's
+`Plan`: `requires_confirmation` and a hard
 `protection_error`, both defaulting to no requirement) without mutating
 domain state, and only apply — which consumes the plan by value — may
 change domain state. The runtime alone owns the authorization gate
@@ -454,11 +455,11 @@ for a consumer that serializes outcomes; the framework renders neither.
 A planned handler is an ordinary handler invocation — lifecycle hooks,
 output finalization and status precedence wrap the whole pipeline
 unchanged. The pipeline is synchronous; an asynchronous planned command
-composes the same core gate with its own caller-polled steps (no async
+composes the same gate with its own caller-polled steps (no async
 pipeline variant is provided). No reserved global planned flags,
 injection marker, or trait-object command API is introduced: the
 declarative surface stays the only registration path. Verify with
-`cargo test -p coconsole-core --locked lifecycle` and
+`cargo test -p coconsole --lib planned --locked` and
 `cargo test -p coconsole --test planned_execution --locked`.
 
 ### SPEC-16

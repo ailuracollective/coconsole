@@ -97,6 +97,7 @@ pub(super) fn bind_entries(
                 use #facade::__internal::CaptureConstructorFailure as _;
                 #[allow(unreachable_code)]
                 let original = services
+                    .resolver()
                     .#method::<#service_identity_ty, #invocation_ty>(
                         #facade::__internal::ServiceIdentity::new(#service_name),
                     )
@@ -124,10 +125,14 @@ pub(super) fn bind_entries(
             (
                 quote! {
                     || #facade::__internal::erase_binding::<#object>(|_services| {
-                        ::core::result::Result::Err(#facade::__internal::ResolveError::ModeMismatch {
-                            name: #service_name,
-                            found: #facade::__internal::ConstructorMode::Async,
-                        })
+                        ::core::result::Result::Err(
+                            #facade::__internal::ResolveError::Structural(
+                                #facade::__internal::RegistryError::ModeMismatch {
+                                    name: #service_name,
+                                    found: #facade::__internal::ConstructorMode::Async,
+                                },
+                            ),
+                        )
                     })
                 },
                 async_resolver.clone(),

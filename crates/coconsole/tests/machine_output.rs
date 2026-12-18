@@ -419,7 +419,7 @@ fn app_with_console() -> coconsole::CommandApplication {
         .register(console_declarations::console::SERVICE)
         .unwrap();
     App::new("tool")
-        .services(services.freeze())
+        .services(services.freeze().unwrap())
         .commands(commands)
         .unwrap()
 }
@@ -465,7 +465,7 @@ fn app_with_console_async() -> coconsole::CommandApplication {
         .register(console_declarations::console::SERVICE)
         .unwrap();
     let mut app = App::new("tool")
-        .services(services.freeze())
+        .services(services.freeze().unwrap())
         .commands(commands)
         .unwrap();
     app.tokio_multithread();

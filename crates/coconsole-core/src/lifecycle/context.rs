@@ -1,9 +1,8 @@
-//! Invocation-scoped execution context: identity, execution mode,
-//! and the cooperative cancellation source. Execution availability
-//! is derived from the mode at validation time
-//! (`ExecutionMode::async_availability`); no capability snapshot is stored.
-//! Dispatch phase state is not stored here: the dispatcher owns it
-//! for the duration of the invocation.
+//! Invocation-scoped execution context: identity, command path and
+//! execution mode. Execution availability is derived from the mode at
+//! validation time (`ExecutionMode::async_availability`); no capability
+//! snapshot is stored. Dispatch phase state is not stored here: the
+//! dispatcher owns it for the duration of the invocation.
 
 use core::fmt;
 
@@ -11,8 +10,6 @@ use std::sync::Arc;
 
 use crate::ApplicationIdentity;
 use crate::command::ExecutionMode;
-
-use super::cancellation::CancellationSource;
 
 /// Dispatch phase boundaries.
 ///
@@ -51,8 +48,7 @@ impl CommandPath {
 /// Invocation-scoped execution context for one selected command.
 ///
 /// An owned value created per invocation and released when it ends.
-/// It is immutable after construction: the runtime must supply the
-/// invocation's cancellation source explicitly at construction time.
+/// It is immutable after construction.
 ///
 /// Execution-mode availability is not stored on the context: validation
 /// derives it from [`mode`](Self::mode) via
@@ -62,9 +58,7 @@ impl CommandPath {
 /// no lookup by type or name — injected services resolve through the
 /// application's frozen registry, passed to adapters separately. There
 /// is no global or thread-local context, so concurrent invocations
-/// cannot observe or mutate each other. The cancellation source
-/// deliberately breaks clone independence: clones of one context share
-/// its source, while distinct contexts own distinct sources.
+/// cannot observe or mutate each other.
 #[derive(Clone)]
 pub struct ExecutionContext {
     /// The application identity selected at composition.
@@ -73,25 +67,19 @@ pub struct ExecutionContext {
     command_path: CommandPath,
     /// The execution mode selected for this invocation.
     mode: ExecutionMode,
-    /// The cooperative cancellation source for this invocation,
-    /// supplied by the runtime at construction.
-    cancellation: Arc<dyn CancellationSource>,
 }
 
 impl ExecutionContext {
-    /// Creates the context for one invocation with its runtime-owned
-    /// cancellation source.
+    /// Creates the context for one invocation.
     pub fn new(
         identity: ApplicationIdentity,
         mode: ExecutionMode,
         command_path: CommandPath,
-        cancellation: Arc<dyn CancellationSource>,
     ) -> Self {
         Self {
             identity,
             command_path,
             mode,
-            cancellation,
         }
     }
 
@@ -110,32 +98,14 @@ impl ExecutionContext {
     pub const fn mode(&self) -> ExecutionMode {
         self.mode
     }
-
-    /// Whether cancellation has been requested for this invocation.
-    pub fn is_cancelled(&self) -> bool {
-        self.cancellation.is_cancelled()
-    }
-
-    /// The cooperative cancellation source for this invocation.
-    ///
-    /// The returned handle shares its state with this context's
-    /// source: cancelling through any handle is observable through
-    /// all of them. Distinct contexts own distinct sources, so
-    /// concurrent invocations cannot cancel each other.
-    pub fn cancellation_source(&self) -> Arc<dyn CancellationSource> {
-        self.cancellation.clone()
-    }
 }
 
-/// Equality is invocation identity: metadata plus allocation identity
-/// of the cancellation source (clones share the source; distinct
-/// contexts own distinct sources).
+/// Equality is invocation metadata: identity, command path and mode.
 impl PartialEq for ExecutionContext {
     fn eq(&self, other: &Self) -> bool {
         self.identity == other.identity
             && self.command_path == other.command_path
             && self.mode == other.mode
-            && Arc::ptr_eq(&self.cancellation, &other.cancellation)
     }
 }
 
@@ -148,14 +118,6 @@ impl fmt::Debug for ExecutionContext {
             .field("identity", &self.identity)
             .field("command_path", &self.command_path)
             .field("mode", &self.mode)
-            .field(
-                "cancellation",
-                &format_args!(
-                    "{} (cancelled={})",
-                    self.cancellation.debug_label(),
-                    self.cancellation.is_cancelled()
-                ),
-            )
             .finish()
     }
 }
@@ -166,37 +128,9 @@ mod tests {
     use crate::capability::Availability;
     use crate::command::ExecutionMode;
 
-    use crate::lifecycle::{CancellationSource, CommandPath, ExecutionContext};
-
-    struct TestSource {
-        cancelled: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    }
-
-    impl CancellationSource for TestSource {
-        fn is_cancelled(&self) -> bool {
-            self.cancelled.load(std::sync::atomic::Ordering::SeqCst)
-        }
-
-        fn cancel(&self) {
-            self.cancelled
-                .store(true, std::sync::atomic::Ordering::SeqCst);
-        }
-
-        fn cancelled(
-            &self,
-        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + '_>> {
-            Box::pin(std::future::pending())
-        }
-
-        fn debug_label(&self) -> &'static str {
-            "test-source"
-        }
-    }
+    use crate::lifecycle::{CommandPath, ExecutionContext};
 
     fn make_context(name: &str, path: &[&str], mode: ExecutionMode) -> ExecutionContext {
-        let source = std::sync::Arc::new(TestSource {
-            cancelled: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
-        });
         ExecutionContext::new(
             ApplicationIdentity::try_new(name).expect("valid application name"),
             mode,
@@ -205,7 +139,6 @@ mod tests {
                     .map(|segment| (*segment).to_owned())
                     .collect::<Vec<_>>(),
             ),
-            source,
         )
     }
 
@@ -272,29 +205,11 @@ mod tests {
     }
 
     #[test]
-    fn context_clones_share_the_cancelled_source() {
+    fn context_clones_compare_equal_by_metadata() {
         fn assert_send_sync<T: Send + Sync + ?Sized>() {}
         assert_send_sync::<ExecutionContext>();
-        assert_send_sync::<dyn CancellationSource>();
         let original = make_context("app", &["leaf"], ExecutionMode::Sync);
         let clone = original.clone();
         assert_eq!(original, clone);
-        assert!(!clone.cancellation_source().is_cancelled());
-
-        original.cancellation_source().cancel();
-
-        assert!(clone.cancellation_source().is_cancelled());
-    }
-
-    #[test]
-    fn distinct_contexts_own_distinct_unrelated_tokens() {
-        let first = make_context("app", &["leaf"], ExecutionMode::Sync);
-        let second = make_context("app", &["leaf"], ExecutionMode::Sync);
-        assert_ne!(first, second);
-
-        first.cancellation_source().cancel();
-
-        assert!(first.cancellation_source().is_cancelled());
-        assert!(!second.cancellation_source().is_cancelled());
     }
 }

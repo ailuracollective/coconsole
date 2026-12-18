@@ -18,8 +18,9 @@ use std::sync::Arc;
 
 use crate::core_contracts::command::ExecutionMode;
 use crate::core_contracts::error::CommandError;
-use crate::core_contracts::lifecycle::{CancellationSource, HookKind, HookMetadata};
-use coconsole_container::FrozenServices;
+use crate::core_contracts::lifecycle::{HookKind, HookMetadata};
+use crate::execution::CancellationSource;
+use coconsole_container::Registry;
 use thiserror::Error;
 
 /// Generated callback for a synchronous lifecycle hook.
@@ -33,7 +34,7 @@ use thiserror::Error;
 /// `#[cancellation]`.
 #[doc(hidden)]
 pub type SyncHookAdapter =
-    fn(Option<&FrozenServices>, Arc<dyn CancellationSource>) -> Result<(), CommandError>;
+    fn(Option<&Registry>, Arc<dyn CancellationSource>) -> Result<(), CommandError>;
 
 /// Generated callback for an asynchronous lifecycle hook.
 ///
@@ -43,7 +44,7 @@ pub type SyncHookAdapter =
 #[doc(hidden)]
 pub type AsyncHookAdapter =
     for<'a> fn(
-        Option<&'a FrozenServices>,
+        Option<&'a Registry>,
         Arc<dyn CancellationSource>,
     ) -> Pin<Box<dyn Future<Output = Result<(), CommandError>> + Send + 'a>>;
 

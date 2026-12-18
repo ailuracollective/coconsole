@@ -8,12 +8,12 @@ use std::process::ExitCode;
 
 use thiserror::Error;
 
-use crate::ServiceRegistrationError;
+use crate::ServiceCompositionError;
 use crate::commands::RegistrationError;
 use crate::hooks::HookRegistrationError;
 
 /// Any failure that prevents a valid application from being composed:
-/// command registration, hook registration, or service registration.
+/// command registration, hook registration, or service composition.
 #[derive(Debug, Error)]
 pub enum CompositionError {
     /// Command declarations were invalid.
@@ -23,8 +23,8 @@ pub enum CompositionError {
     #[error("hook registration failed: {0:?}")]
     Hooks(#[from] HookRegistrationError),
     /// Service declarations were invalid.
-    #[error("service registration failed: {0:?}")]
-    Services(#[from] ServiceRegistrationError),
+    #[error("service composition failed: {0}")]
+    Services(#[from] ServiceCompositionError),
 }
 
 impl CompositionError {
@@ -48,7 +48,7 @@ mod tests {
 
     use crate::{
         CompositionError, HookKind, HookRegistrationError, RegistrationError,
-        ServiceRegistrationError,
+        ServiceCompositionError, ServiceRegistrationError,
     };
 
     #[test]
@@ -70,12 +70,16 @@ mod tests {
         assert!(hook.to_string().starts_with("hook registration failed: "));
         assert!(hook.source().is_some());
 
-        let service = CompositionError::from(ServiceRegistrationError::Duplicate { name: "s" });
+        let service = CompositionError::from(ServiceCompositionError::Registration(
+            ServiceRegistrationError::Duplicate { name: "s" },
+        ));
         assert_eq!(
             service.to_string(),
             format!(
-                "service registration failed: {:?}",
-                ServiceRegistrationError::Duplicate { name: "s" }
+                "service composition failed: {}",
+                ServiceCompositionError::Registration(ServiceRegistrationError::Duplicate {
+                    name: "s"
+                })
             )
         );
         assert!(service.source().is_some());

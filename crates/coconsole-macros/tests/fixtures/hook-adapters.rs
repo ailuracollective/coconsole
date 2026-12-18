@@ -55,7 +55,7 @@ fn complete<T>(future: impl std::future::Future<Output = T>) -> T {
 fn main() {
     let mut services = Services::new();
     services.register(local::config::SERVICE).unwrap();
-    let registry = services.freeze();
+    let registry = services.freeze().unwrap();
 
     let set = Hooks::compose(|hooks| {
         hooks.register(local::pub_before::HOOK);

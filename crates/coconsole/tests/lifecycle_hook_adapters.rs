@@ -199,7 +199,7 @@ fn adapter_resolution_contract() {
     let mut services = Services::new();
     services.register(deps::config::SERVICE).unwrap();
     services.register(deps::async_number::SERVICE).unwrap();
-    let registry = services.freeze();
+    let registry = services.freeze().unwrap();
 
     let set = Hooks::compose(|hooks| hooks.register(deps::needs_config::HOOK)).unwrap();
     let adapter = set.entries()[0].sync_adapter().unwrap();
@@ -241,7 +241,7 @@ fn adapter_resolution_contract() {
     let set = Hooks::compose(|hooks| hooks.register(deps::optional::HOOK)).unwrap();
     let adapter = set.entries()[0].sync_adapter().unwrap();
     adapter(None, Arc::new(CancellationToken::new())).unwrap();
-    let empty = Services::new().freeze();
+    let empty = Services::new().freeze().unwrap();
     adapter(Some(&empty), Arc::new(CancellationToken::new())).unwrap();
     adapter(Some(&registry), Arc::new(CancellationToken::new())).unwrap();
     assert_eq!(
@@ -308,7 +308,7 @@ fn adapter_resolution_contract() {
     // 7. Shared dyn-trait dependency through a singleton binding, sync and async.
     let mut services = Services::new();
     services.register(traits::english::SERVICE).unwrap();
-    let registry = services.freeze();
+    let registry = services.freeze().unwrap();
     let set = Hooks::compose(|hooks| {
         hooks.register(traits::greet_sync::HOOK);
         hooks.register(traits::greet_async::HOOK);
@@ -327,7 +327,7 @@ fn adapter_resolution_contract() {
     .unwrap();
     set.entries()[2].sync_adapter().unwrap()(Some(&registry), Arc::new(CancellationToken::new()))
         .unwrap();
-    let empty = Services::new().freeze();
+    let empty = Services::new().freeze().unwrap();
     set.entries()[2].sync_adapter().unwrap()(Some(&empty), Arc::new(CancellationToken::new()))
         .unwrap();
     assert_eq!(

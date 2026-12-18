@@ -70,7 +70,7 @@ fn async_handler_resolves_async_and_sync_dependencies() {
     services.register(declarations::base::SERVICE).unwrap();
 
     let app = Application::new("tool")
-        .services(services.freeze())
+        .services(services.freeze().unwrap())
         .root(total::COMMAND)
         .unwrap();
     let outcome = complete(execute_root_async(&app, None, ["tool"])).unwrap();
@@ -105,7 +105,7 @@ fn async_singleton_dependency_is_shared_across_executions() {
 
     let mut services = Services::new();
     services.register(declarations::shared::SERVICE).unwrap();
-    let registry = services.freeze();
+    let registry = services.freeze().unwrap();
 
     let commands = Commands::compose(|commands| {
         commands.register(show::COMMAND);
@@ -214,7 +214,7 @@ fn async_dependency_failure_prevents_the_handler() {
     services.register(declarations::depot::SERVICE).unwrap();
 
     let app = Application::new("tool")
-        .services(services.freeze())
+        .services(services.freeze().unwrap())
         .root(total::COMMAND)
         .unwrap();
     let err = complete(execute_root_async(&app, None, ["tool"])).unwrap_err();
@@ -342,7 +342,7 @@ fn async_handler_resolves_async_singleton_through_a_trait_binding() {
     services.register(declarations::local::SERVICE).unwrap();
 
     let app = Application::new("tool")
-        .services(services.freeze())
+        .services(services.freeze().unwrap())
         .root(show::COMMAND)
         .unwrap();
     let outcome = complete(execute_root_async(&app, None, ["tool"])).unwrap();
@@ -384,7 +384,7 @@ fn async_handler_resolves_supertrait_thread_safe_trait_binding() {
     services.register(declarations::local::SERVICE).unwrap();
 
     let app = Application::new("tool")
-        .services(services.freeze())
+        .services(services.freeze().unwrap())
         .root(show::COMMAND)
         .unwrap();
     let outcome = complete(execute_root_async(&app, None, ["tool"])).unwrap();
@@ -423,7 +423,7 @@ fn async_services_resolve_async_dependencies_transitively() {
     services.register(declarations::total::SERVICE).unwrap();
 
     let app = Application::new("tool")
-        .services(services.freeze())
+        .services(services.freeze().unwrap())
         .root(show::COMMAND)
         .unwrap();
     let outcome = complete(execute_root_async(&app, None, ["tool"])).unwrap();
@@ -475,7 +475,7 @@ fn async_optional_dependency_is_none_only_when_absent() {
 
     let mut services = Services::new();
     services.register(declarations::depot::SERVICE).unwrap();
-    let registry = services.freeze();
+    let registry = services.freeze().unwrap();
     let outcome = complete(execute_nested_async(
         "tool",
         &commands,

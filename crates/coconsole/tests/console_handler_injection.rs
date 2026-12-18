@@ -51,7 +51,7 @@ fn handler_receives_the_console_facade_by_value_through_services() {
     let mut services = Services::new();
     services.register(declarations::console::SERVICE).unwrap();
     let app = Application::new("tool")
-        .services(services.freeze())
+        .services(services.freeze().unwrap())
         .root(show::COMMAND)
         .unwrap();
 

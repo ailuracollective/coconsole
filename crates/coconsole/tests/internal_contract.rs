@@ -6,6 +6,7 @@
 //! generated adapters. Naming them here makes a rename or signature
 //! change fail a focused test instead of a macro expansion elsewhere.
 
+use coconsole::RegistryError;
 use std::{cell::Cell, io};
 
 use coconsole::__internal::{
@@ -178,7 +179,10 @@ fn missing_service_registry_reports_the_required_service() {
 
 #[test]
 fn resolve_service_error_preserves_message_and_source() {
-    let error = resolve_service_error::<io::Error>(ResolveError::Missing { name: "Reader" });
+    let error =
+        resolve_service_error::<io::Error>(ResolveError::Structural(RegistryError::Missing {
+            name: "Reader",
+        }));
     assert_eq!(error.message(), "service 'Reader' is not registered");
     assert_eq!(coconsole::exit_code(&error), 1);
     assert!(error.source().is_some());

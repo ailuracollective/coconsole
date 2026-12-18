@@ -1,0 +1,402 @@
+//! Borrowed resolution view over a frozen [`Registry`].
+//!
+//! Synchronous resolution lives here; asynchronous and trait-binding
+//! resolution are implemented in sibling modules on the same `Resolver`.
+
+use std::any::TypeId;
+use std::future::Future;
+use std::sync::Arc;
+use std::task::Poll;
+
+use crate::descriptor::ErasedDescriptor;
+use crate::invocation::{ErasedInvokeError, Invocation};
+use crate::registry::entries::{BindingEntry, EntryPayload};
+use crate::registry::errors::{RegistryError, ResolveError};
+use crate::registry::frozen::Registry;
+use crate::registry::singleton_slot::resolve_singleton_cached;
+use crate::registry::wait_edges::ResolutionDepthGuard;
+use crate::{
+    ConstructorMode, ErasedConstructorError, ServiceIdentity, ServiceLifetime,
+    SyncTransientConstructor,
+};
+
+/// Resolution view borrowed from a frozen [`Registry`].
+#[derive(Clone, Copy, Debug)]
+pub struct Resolver<'a> {
+    pub(crate) registry: &'a Registry,
+}
+
+impl<'a> Resolver<'a> {
+    /// Borrows the underlying registry.
+    pub const fn registry(&self) -> &Registry {
+        self.registry
+    }
+
+    /// Shared synchronous start: bound the resolution depth, validate the
+    /// declared graph, and hand back the depth guard.
+    pub(super) fn begin_resolution<E>(
+        &self,
+        name: &'static str,
+    ) -> Result<ResolutionDepthGuard, ResolveError<E>> {
+        let guard = enter_resolution(name)?;
+        self.registry.validate_graph()?;
+        Ok(guard)
+    }
+
+    /// Shared shape validation for one concrete descriptor.
+    fn check_shape(
+        name: &'static str,
+        descriptor: &ErasedDescriptor,
+        lifetime: ServiceLifetime,
+        require_sync: bool,
+    ) -> Result<(), RegistryError> {
+        if descriptor.lifetime != lifetime {
+            return Err(RegistryError::LifetimeMismatch {
+                name,
+                found: descriptor.lifetime,
+            });
+        }
+        if require_sync && descriptor.constructor_mode != ConstructorMode::Sync {
+            return Err(RegistryError::ModeMismatch {
+                name,
+                found: descriptor.constructor_mode,
+            });
+        }
+        Ok(())
+    }
+
+    /// Shared prepared lookup for typed resolution.
+    pub(super) fn prepare_typed<T: 'static, I: 'static, E>(
+        &self,
+        identity: ServiceIdentity<T>,
+        lifetime: ServiceLifetime,
+        require_sync: bool,
+    ) -> Result<&'a Invocation<I>, ResolveError<E>> {
+        let registry = self.registry;
+        let name = identity.name();
+        let EntryPayload::Service {
+            descriptor,
+            invocation,
+        } = registry.lookup(name)?
+        else {
+            return Err(RegistryError::TypeMismatch { name }.into());
+        };
+        if descriptor.type_id != TypeId::of::<T>() {
+            return Err(RegistryError::TypeMismatch { name }.into());
+        }
+        let invocation = invocation
+            .downcast_ref::<Invocation<I>>()
+            .ok_or(RegistryError::TypeMismatch { name })?;
+        Self::check_shape(name, descriptor, lifetime, require_sync)?;
+        Ok(invocation)
+    }
+
+    /// Shared prepared lookup for erased resolution.
+    pub(super) fn prepare_erased<T: 'static>(
+        &self,
+        identity: ServiceIdentity<T>,
+        lifetime: ServiceLifetime,
+        asynchronous: bool,
+    ) -> Result<&'a ErasedDescriptor, ResolveError<ErasedConstructorError>> {
+        let registry = self.registry;
+        let name = identity.name();
+        let EntryPayload::Service { descriptor, .. } = registry.lookup(name)? else {
+            return Err(RegistryError::TypeMismatch { name }.into());
+        };
+        if descriptor.type_id != TypeId::of::<T>() {
+            return Err(RegistryError::TypeMismatch { name }.into());
+        }
+        Self::check_shape(name, descriptor, lifetime, !asynchronous)?;
+        let supported = if asynchronous {
+            descriptor.invokers.sync().is_some() || descriptor.invokers.asynchronous().is_some()
+        } else {
+            descriptor.invokers.sync().is_some()
+        };
+        if !supported {
+            return Err(RegistryError::TypeMismatch { name }.into());
+        }
+        Ok(descriptor)
+    }
+
+    /// Shared prepared lookup for one trait binding.
+    pub(super) fn binding_entry(
+        &self,
+        name: &'static str,
+    ) -> Result<&'a BindingEntry, RegistryError> {
+        let EntryPayload::Binding(entry) = self.registry.lookup(name)? else {
+            return Err(RegistryError::TypeMismatch { name });
+        };
+        Ok(entry)
+    }
+
+    /// Resolves a synchronous transient service, constructing a new owned `T`.
+    pub fn resolve_transient<T: 'static, I: SyncTransientConstructor<T> + 'static>(
+        self,
+        identity: ServiceIdentity<T>,
+    ) -> Result<T, ResolveError<I::Error>> {
+        let _depth_guard = self.begin_resolution(identity.name())?;
+        let invocation =
+            self.prepare_typed::<T, I, I::Error>(identity, ServiceLifetime::Transient, true)?;
+        invocation
+            .as_inner()
+            .call(self.registry)
+            .map_err(I::into_resolve_error)
+    }
+
+    /// Resolves a sync singleton as shared `Arc<T>`; failures never cached.
+    pub fn resolve_singleton<T: 'static + Send + Sync, I: SyncTransientConstructor<T> + 'static>(
+        self,
+        identity: ServiceIdentity<T>,
+    ) -> Result<Arc<T>, ResolveError<I::Error>> {
+        let _depth_guard = self.begin_resolution(identity.name())?;
+        let name = identity.name();
+        let invocation =
+            self.prepare_typed::<T, I, I::Error>(identity, ServiceLifetime::Singleton, true)?;
+        let cache = self
+            .registry
+            .singleton_slot(name)
+            .expect("every concrete service has a singleton slot");
+        resolve_singleton_cached(self.registry.coordinator(), name, cache, || {
+            let _construction_guard = enter_resolution(name)?;
+            invocation
+                .as_inner()
+                .call(self.registry)
+                .map_err(I::into_resolve_error)
+        })
+    }
+
+    /// Resolves a synchronous erased transient service, constructing a new
+    /// owned `T`. See [`resolve_transient`](Self::resolve_transient).
+    pub fn resolve_transient_erased<T: 'static>(
+        self,
+        identity: ServiceIdentity<T>,
+    ) -> Result<T, ResolveError<ErasedConstructorError>> {
+        let _depth_guard = self.begin_resolution(identity.name())?;
+        let descriptor = self.prepare_erased(identity, ServiceLifetime::Transient, false)?;
+        invoke_erased_value(descriptor, self.registry, identity.name())
+    }
+
+    /// Resolves a synchronous erased singleton service as shared `Arc<T>`.
+    /// See [`resolve_singleton`](Self::resolve_singleton).
+    pub fn resolve_singleton_erased<T: 'static + Send + Sync>(
+        self,
+        identity: ServiceIdentity<T>,
+    ) -> Result<Arc<T>, ResolveError<ErasedConstructorError>> {
+        let _depth_guard = self.begin_resolution(identity.name())?;
+        let name = identity.name();
+        let descriptor = self.prepare_erased(identity, ServiceLifetime::Singleton, false)?;
+        let cache = self
+            .registry
+            .singleton_slot(name)
+            .expect("every concrete service has a singleton slot");
+        resolve_singleton_cached(self.registry.coordinator(), name, cache, || {
+            invoke_erased_value(descriptor, self.registry, name)
+        })
+    }
+}
+
+/// Poll-scoped depth accounting for async resolution: the guard is entered
+/// on each poll and dropped when the poll returns, so thread-local depth
+/// never leaks across awaits or thread migration. Nested polls made while
+/// an outer guard is installed still accumulate.
+pub(crate) fn poll_depth_guarded<'a, T, E, F>(
+    name: &'static str,
+    fut: F,
+) -> impl Future<Output = Result<T, ResolveError<E>>> + Send + 'a
+where
+    F: Future<Output = Result<T, ResolveError<E>>> + Send + 'a,
+{
+    let mut fut = Box::pin(fut);
+    std::future::poll_fn(move |cx| {
+        let Some(_guard) = ResolutionDepthGuard::enter() else {
+            return Poll::Ready(Err(ResolveError::Reentrant { name }));
+        };
+        fut.as_mut().poll(cx)
+    })
+}
+
+/// Enters one resolution step or reports reentrant resolution.
+pub(crate) fn enter_resolution<E>(
+    name: &'static str,
+) -> Result<ResolutionDepthGuard, ResolveError<E>> {
+    ResolutionDepthGuard::enter().ok_or(ResolveError::Reentrant { name })
+}
+
+/// Maps one erased invocation outcome to the typed resolution result.
+pub(crate) fn erased_outcome<T: 'static>(
+    result: Result<Box<dyn core::any::Any>, ErasedInvokeError>,
+    name: &'static str,
+) -> Result<T, ResolveError<ErasedConstructorError>> {
+    match result {
+        Ok(boxed) => boxed
+            .downcast::<T>()
+            .map(|value| *value)
+            .map_err(|_| RegistryError::TypeMismatch { name }.into()),
+        Err(ErasedInvokeError::Unsupported) => Err(RegistryError::TypeMismatch { name }.into()),
+        Err(ErasedInvokeError::Dependency(payload)) => Err(ResolveError::Dependency(
+            ErasedConstructorError::new(payload),
+        )),
+        Err(ErasedInvokeError::Constructor(payload)) => Err(ResolveError::Constructor(
+            ErasedConstructorError::new(payload),
+        )),
+    }
+}
+
+/// Runs the descriptor's erased invoker and downcasts the result to `T`.
+pub(crate) fn invoke_erased_value<T: 'static>(
+    descriptor: &ErasedDescriptor,
+    services: &Registry,
+    name: &'static str,
+) -> Result<T, ResolveError<ErasedConstructorError>> {
+    match descriptor.invokers.sync() {
+        Some(invoker) => erased_outcome(invoker(services), name),
+        None => Err(RegistryError::TypeMismatch { name }.into()),
+    }
+}
+
+/// Optional resolution: absence of the requested key is `Ok(None)`;
+/// every other failure is preserved unchanged.
+pub(crate) fn optional<T, E>(
+    result: Result<T, ResolveError<E>>,
+) -> Result<Option<T>, ResolveError<E>> {
+    match result {
+        Err(ResolveError::Structural(RegistryError::Missing { .. })) => Ok(None),
+        other => other.map(Some),
+    }
+}
+
+/// Declares an optional synchronous wrapper over a resolver method.
+macro_rules! optional_sync {
+    (
+        $(#[$meta:meta])*
+        $vis:vis fn $name:ident ($($params:tt)*) ($($args:tt)*)
+            -> Result<$ok:ty, $err:ty> {
+            $call:expr
+        }
+    ) => {
+        $(#[$meta])*
+        $vis fn $name<$($params)*>($($args)*) -> Result<Option<$ok>, $err> {
+            optional($call)
+        }
+    };
+}
+
+/// Declares an optional asynchronous wrapper over a resolver method.
+macro_rules! optional_async {
+    (
+        $(#[$meta:meta])*
+        $vis:vis async fn $name:ident ($($params:tt)*) ($($args:tt)*)
+            -> Result<$ok:ty, $err:ty> {
+            $call:expr
+        }
+    ) => {
+        $(#[$meta])*
+        $vis async fn $name<$($params)*>($($args)*) -> Result<Option<$ok>, $err> {
+            optional($call.await)
+        }
+    };
+}
+
+/// Optional resolution: absence of the requested key is `Ok(None)`;
+/// every other failure is preserved unchanged.
+impl Resolver<'_> {
+    optional_sync! {
+        /// Optional synchronous transient; `Ok(None)` only when unregistered.
+        pub fn resolve_optional_transient
+        (T: 'static, I: SyncTransientConstructor<T> + 'static)
+        (self, identity: ServiceIdentity<T>)
+        -> Result<T, ResolveError<I::Error>> {
+            self.resolve_transient::<T, I>(identity)
+        }
+    }
+
+    optional_sync! {
+        /// Optional synchronous singleton; `Ok(None)` only when unregistered.
+        pub fn resolve_optional_singleton
+        (T: 'static + Send + Sync, I: SyncTransientConstructor<T> + 'static)
+        (self, identity: ServiceIdentity<T>)
+        -> Result<Arc<T>, ResolveError<I::Error>> {
+            self.resolve_singleton::<T, I>(identity)
+        }
+    }
+
+    optional_sync! {
+        /// Optional erased synchronous transient; `Ok(None)` only when unregistered.
+        pub fn resolve_optional_transient_erased
+        (T: 'static)
+        (self, identity: ServiceIdentity<T>)
+        -> Result<T, ResolveError<ErasedConstructorError>> {
+            self.resolve_transient_erased(identity)
+        }
+    }
+
+    optional_sync! {
+        /// Optional erased synchronous singleton; `Ok(None)` only when unregistered.
+        pub fn resolve_optional_singleton_erased
+        (T: 'static + Send + Sync)
+        (self, identity: ServiceIdentity<T>)
+        -> Result<Arc<T>, ResolveError<ErasedConstructorError>> {
+            self.resolve_singleton_erased(identity)
+        }
+    }
+
+    optional_sync! {
+        /// Optional trait singleton; `Ok(None)` only when unregistered.
+        pub fn resolve_optional_singleton_trait
+        (T: ?Sized + 'static)
+        (self, name: &'static str)
+        -> Result<Arc<T>, crate::TraitResolveError> {
+            self.resolve_singleton_trait(name)
+        }
+    }
+
+    optional_async! {
+        /// Optional asynchronous transient; `Ok(None)` only when unregistered.
+        pub async fn resolve_optional_transient_async
+        (T: 'static, I: crate::AsyncTransientConstructor<T> + 'static)
+        (self, identity: ServiceIdentity<T>)
+        -> Result<T, ResolveError<I::Error>> {
+            self.resolve_transient_async::<T, I>(identity)
+        }
+    }
+
+    optional_async! {
+        /// Optional asynchronous singleton; `Ok(None)` only when unregistered.
+        pub async fn resolve_optional_singleton_async
+        (T: 'static + Send + Sync, I: crate::AsyncTransientConstructor<T> + 'static + Sync)
+        (self, identity: ServiceIdentity<T>)
+        -> Result<Arc<T>, ResolveError<I::Error>> {
+            self.resolve_singleton_async::<T, I>(identity)
+        }
+    }
+
+    optional_async! {
+        /// Optional erased asynchronous transient; `Ok(None)` only when unregistered.
+        pub async fn resolve_optional_transient_erased_async
+        (T: 'static)
+        (self, identity: ServiceIdentity<T>)
+        -> Result<T, ResolveError<ErasedConstructorError>> {
+            self.resolve_transient_erased_async(identity)
+        }
+    }
+
+    optional_async! {
+        /// Optional erased asynchronous singleton; `Ok(None)` only when unregistered.
+        pub async fn resolve_optional_singleton_erased_async
+        (T: 'static + Send + Sync)
+        (self, identity: ServiceIdentity<T>)
+        -> Result<Arc<T>, ResolveError<ErasedConstructorError>> {
+            self.resolve_singleton_erased_async(identity)
+        }
+    }
+
+    optional_async! {
+        /// Optional trait singleton asynchronously; `Ok(None)` only when unregistered.
+        pub async fn resolve_optional_singleton_trait_async
+        (T: ?Sized + 'static)
+        (self, name: &'static str)
+        -> Result<Arc<T>, crate::TraitResolveError> {
+            self.resolve_singleton_trait_async(name)
+        }
+    }
+}

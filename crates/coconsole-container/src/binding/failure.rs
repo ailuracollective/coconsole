@@ -9,7 +9,7 @@ use crate::registry::ResolveError;
 /// Constructor failure with its original error retained behind a trait object.
 ///
 /// `Send + Sync` captures stay inspectable as a source after erasure;
-/// other forms keep only their message (see [`ErasedConstructorError`]).
+/// other forms keep only their message (see [`crate::ErasedConstructorError`]).
 pub struct ConstructorFailure(ConstructorFailureInner);
 
 enum ConstructorFailureInner {

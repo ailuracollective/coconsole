@@ -2,10 +2,12 @@
 //! counting wakers and manually interleaved polls.
 mod common;
 
+use coconsole_container::__macro_support::{
+    ErasedAsyncFuture, ErasedAsyncServiceInvoker, ErasedInvokeError, erase_dependency_error,
+};
 use coconsole_container::{
-    ConstructorMode, DependencyGraphError, ErasedAsyncFuture, ErasedAsyncServiceInvoker,
-    ErasedConstructorError, ErasedInvokeError, FrozenServices, ResolveError, ServiceDescriptor,
-    ServiceIdentity, ServiceLifetime, Services, erase_dependency_error,
+    ConstructorMode, DependencyGraphError, ErasedConstructorError, GeneratedServiceDescriptor,
+    Registry, ResolveError, ServiceIdentity, ServiceLifetime, Services,
 };
 use coconsole_test_support::{AsyncGate, counting_waker};
 use std::{
@@ -37,7 +39,7 @@ fn register_singleton(
 ) {
     services
         .register(
-            ServiceDescriptor::generated(
+            GeneratedServiceDescriptor::generated(
                 id,
                 ServiceLifetime::Singleton,
                 ConstructorMode::Async,
@@ -55,14 +57,14 @@ const SELF_ID: ServiceIdentity<Shared> = ServiceIdentity::new("probe_self");
 const A_ID: ServiceIdentity<Shared> = ServiceIdentity::new("probe_a");
 const B_ID: ServiceIdentity<Shared> = ServiceIdentity::new("probe_b");
 
-fn erase_gated<'a>(_s: &'a FrozenServices) -> ErasedAsyncFuture<'a> {
+fn erase_gated<'a>(_s: &'a Registry) -> ErasedAsyncFuture<'a> {
     Box::pin(async move {
         BUILDS.fetch_add(1, Ordering::SeqCst);
         GATE.wait().await;
         Ok(Box::new(Shared(9)) as Box<dyn Any>)
     })
 }
-fn erase_failfirst<'a>(_s: &'a FrozenServices) -> ErasedAsyncFuture<'a> {
+fn erase_failfirst<'a>(_s: &'a Registry) -> ErasedAsyncFuture<'a> {
     Box::pin(async move {
         BUILDS.fetch_add(1, Ordering::SeqCst);
         GATE.wait().await;
@@ -75,7 +77,7 @@ fn erase_failfirst<'a>(_s: &'a FrozenServices) -> ErasedAsyncFuture<'a> {
         }
     })
 }
-fn erase_panic_first<'a>(_s: &'a FrozenServices) -> ErasedAsyncFuture<'a> {
+fn erase_panic_first<'a>(_s: &'a Registry) -> ErasedAsyncFuture<'a> {
     Box::pin(async move {
         let n = BUILDS.fetch_add(1, Ordering::SeqCst) + 1;
         if n == 1 {
@@ -85,10 +87,11 @@ fn erase_panic_first<'a>(_s: &'a FrozenServices) -> ErasedAsyncFuture<'a> {
         Ok(Box::new(Shared(5)) as Box<dyn Any>)
     })
 }
-fn erase_self<'a>(services: &'a FrozenServices) -> ErasedAsyncFuture<'a> {
+fn erase_self<'a>(services: &'a Registry) -> ErasedAsyncFuture<'a> {
     Box::pin(async move {
         BUILDS.fetch_add(1, Ordering::SeqCst);
         let _inner = services
+            .resolver()
             .resolve_singleton_erased_async(SELF_ID)
             .await
             .map_err(|e| ErasedInvokeError::Dependency(erase_dependency_error("probe_self", e)))?;
@@ -97,21 +100,23 @@ fn erase_self<'a>(services: &'a FrozenServices) -> ErasedAsyncFuture<'a> {
 }
 static A_BUILDS: AtomicUsize = AtomicUsize::new(0);
 static B_BUILDS: AtomicUsize = AtomicUsize::new(0);
-fn erase_a<'a>(services: &'a FrozenServices) -> ErasedAsyncFuture<'a> {
+fn erase_a<'a>(services: &'a Registry) -> ErasedAsyncFuture<'a> {
     Box::pin(async move {
         A_BUILDS.fetch_add(1, Ordering::SeqCst);
         GATE.wait().await;
         let b = services
+            .resolver()
             .resolve_singleton_erased_async(B_ID)
             .await
             .map_err(|e| ErasedInvokeError::Dependency(erase_dependency_error("probe_b", e)))?;
         Ok(Box::new(Shared(b.0 + 1)) as Box<dyn Any>)
     })
 }
-fn erase_b<'a>(services: &'a FrozenServices) -> ErasedAsyncFuture<'a> {
+fn erase_b<'a>(services: &'a Registry) -> ErasedAsyncFuture<'a> {
     Box::pin(async move {
         B_BUILDS.fetch_add(1, Ordering::SeqCst);
         let a = services
+            .resolver()
             .resolve_singleton_erased_async(A_ID)
             .await
             .map_err(|e| ErasedInvokeError::Dependency(erase_dependency_error("probe_a", e)))?;
@@ -134,6 +139,8 @@ fn chain_has_cycle(error: &(dyn std::error::Error + 'static)) -> bool {
             ResolveError::Graph { error } => {
                 matches!(error, DependencyGraphError::Cycle { .. })
             }
+            ResolveError::Reentrant { .. } => true,
+            ResolveError::WaitCycle { .. } => true,
             ResolveError::Dependency(e) | ResolveError::Constructor(e) => chain_has_cycle(e),
             _ => false,
         };
@@ -156,11 +163,11 @@ fn publish_wakes_waiter_and_shares_instance() {
         GATED_ID,
         erase_gated as ErasedAsyncServiceInvoker,
     );
-    let reg = services.freeze();
+    let reg = services.freeze().unwrap();
     let (oc, ow) = counting_waker();
     let (wc, ww) = counting_waker();
-    let mut owner = Box::pin(reg.resolve_singleton_erased_async(GATED_ID));
-    let mut waiter = Box::pin(reg.resolve_singleton_erased_async(GATED_ID));
+    let mut owner = Box::pin(reg.resolver().resolve_singleton_erased_async(GATED_ID));
+    let mut waiter = Box::pin(reg.resolver().resolve_singleton_erased_async(GATED_ID));
     assert!(
         matches!(poll_with(&mut owner, &ow), Poll::Pending),
         "P1 owner pending"
@@ -203,11 +210,11 @@ fn dropping_owner_wakes_waiter_to_retry() {
         GATED_ID,
         erase_gated as ErasedAsyncServiceInvoker,
     );
-    let reg = services.freeze();
+    let reg = services.freeze().unwrap();
     let (_oc, ow) = counting_waker();
     let (wc, ww) = counting_waker();
-    let mut owner = Box::pin(reg.resolve_singleton_erased_async(GATED_ID));
-    let mut waiter = Box::pin(reg.resolve_singleton_erased_async(GATED_ID));
+    let mut owner = Box::pin(reg.resolver().resolve_singleton_erased_async(GATED_ID));
+    let mut waiter = Box::pin(reg.resolver().resolve_singleton_erased_async(GATED_ID));
     assert!(
         matches!(poll_with(&mut owner, &ow), Poll::Pending),
         "P2 owner pending"
@@ -247,13 +254,13 @@ fn owner_error_wakes_both_waiters_one_retries() {
         GATED_ID,
         erase_failfirst as ErasedAsyncServiceInvoker,
     );
-    let reg = services.freeze();
+    let reg = services.freeze().unwrap();
     let (_oc, ow) = counting_waker();
     let (c1, w1) = counting_waker();
     let (c2, w2) = counting_waker();
-    let mut owner = Box::pin(reg.resolve_singleton_erased_async(GATED_ID));
-    let mut wait1 = Box::pin(reg.resolve_singleton_erased_async(GATED_ID));
-    let mut wait2 = Box::pin(reg.resolve_singleton_erased_async(GATED_ID));
+    let mut owner = Box::pin(reg.resolver().resolve_singleton_erased_async(GATED_ID));
+    let mut wait1 = Box::pin(reg.resolver().resolve_singleton_erased_async(GATED_ID));
+    let mut wait2 = Box::pin(reg.resolver().resolve_singleton_erased_async(GATED_ID));
     assert!(
         matches!(poll_with(&mut owner, &ow), Poll::Pending),
         "P4 owner pending"
@@ -307,9 +314,9 @@ fn reentrant_self_resolution_is_cycle_not_pending() {
         SELF_ID,
         erase_self as ErasedAsyncServiceInvoker,
     );
-    let reg = services.freeze();
+    let reg = services.freeze().unwrap();
     let (_c, w) = counting_waker();
-    let mut fut = Box::pin(reg.resolve_singleton_erased_async(SELF_ID));
+    let mut fut = Box::pin(reg.resolver().resolve_singleton_erased_async(SELF_ID));
     match poll_with(&mut fut, &w) {
         Poll::Ready(Err(e)) => assert!(
             matches!(e, ResolveError::Dependency(_)) && erased_error_has_cycle(&e),
@@ -319,7 +326,7 @@ fn reentrant_self_resolution_is_cycle_not_pending() {
         Poll::Ready(Ok(_)) => panic!("P6 unexpected Ok"),
     }
     drop(fut);
-    let mut fut2 = Box::pin(reg.resolve_singleton_erased_async(SELF_ID));
+    let mut fut2 = Box::pin(reg.resolver().resolve_singleton_erased_async(SELF_ID));
     match poll_with(&mut fut2, &w) {
         Poll::Ready(Err(e)) => assert!(
             erased_error_has_cycle(&e),
@@ -345,11 +352,11 @@ fn cross_waiting_chains_both_fail_without_hanging() {
     let mut services = Services::new();
     register_singleton(&mut services, A_ID, erase_a as ErasedAsyncServiceInvoker);
     register_singleton(&mut services, B_ID, erase_b as ErasedAsyncServiceInvoker);
-    let reg = services.freeze();
+    let reg = services.freeze().unwrap();
     let (_ca, wa) = counting_waker();
     let (cb, wb) = counting_waker();
-    let mut fa = Box::pin(reg.resolve_singleton_erased_async(A_ID));
-    let mut fb = Box::pin(reg.resolve_singleton_erased_async(B_ID));
+    let mut fa = Box::pin(reg.resolver().resolve_singleton_erased_async(A_ID));
+    let mut fb = Box::pin(reg.resolver().resolve_singleton_erased_async(B_ID));
     assert!(
         matches!(poll_with(&mut fa, &wa), Poll::Pending),
         "P7 A pending at gate"
@@ -403,11 +410,11 @@ fn panicking_ctor_poll_releases_lease() {
         PANIC_ID,
         erase_panic_first as ErasedAsyncServiceInvoker,
     );
-    let reg = services.freeze();
+    let reg = services.freeze().unwrap();
     let (_oc, ow) = counting_waker();
     let (wc, ww) = counting_waker();
-    let mut owner = Box::pin(reg.resolve_singleton_erased_async(PANIC_ID));
-    let mut waiter = Box::pin(reg.resolve_singleton_erased_async(PANIC_ID));
+    let mut owner = Box::pin(reg.resolver().resolve_singleton_erased_async(PANIC_ID));
+    let mut waiter = Box::pin(reg.resolver().resolve_singleton_erased_async(PANIC_ID));
     GATE.reset();
     // Owner parks on the gate (lease held, build counted); waiter parks.
     assert!(
@@ -442,7 +449,7 @@ fn panicking_ctor_poll_releases_lease() {
     );
     drop(owner);
     assert_eq!(BUILDS.load(Ordering::SeqCst), 2, "P11 builds");
-    let mut third = Box::pin(reg.resolve_singleton_erased_async(PANIC_ID));
+    let mut third = Box::pin(reg.resolver().resolve_singleton_erased_async(PANIC_ID));
     match poll_with(&mut third, &ww) {
         Poll::Ready(Ok(v)) => assert_eq!(v.0, 5),
         _ => panic!("P11 cached ready"),
@@ -460,28 +467,31 @@ fn publishing_retires_wait_edge_of_dependency() {
     const Y_ID: ServiceIdentity<Shared> = ServiceIdentity::new("probe_y");
     const Z_ID: ServiceIdentity<Shared> = ServiceIdentity::new("probe_z");
     static X_GATE: AsyncGate = AsyncGate::new();
-    fn erase_x<'a>(_s: &'a FrozenServices) -> ErasedAsyncFuture<'a> {
+    fn erase_x<'a>(_s: &'a Registry) -> ErasedAsyncFuture<'a> {
         Box::pin(async move {
             X_GATE.wait().await;
             Ok(Box::new(Shared(1)) as Box<dyn Any>)
         })
     }
-    fn erase_y<'a>(services: &'a FrozenServices) -> ErasedAsyncFuture<'a> {
+    fn erase_y<'a>(services: &'a Registry) -> ErasedAsyncFuture<'a> {
         Box::pin(async move {
             let x = services
+                .resolver()
                 .resolve_singleton_erased_async(X_ID)
                 .await
                 .map_err(|e| ErasedInvokeError::Dependency(erase_dependency_error("x", e)))?;
             Ok(Box::new(Shared(x.0 + 1)) as Box<dyn Any>)
         })
     }
-    fn erase_z<'a>(services: &'a FrozenServices) -> ErasedAsyncFuture<'a> {
+    fn erase_z<'a>(services: &'a Registry) -> ErasedAsyncFuture<'a> {
         Box::pin(async move {
             let x = services
+                .resolver()
                 .resolve_singleton_erased_async(X_ID)
                 .await
                 .map_err(|e| ErasedInvokeError::Dependency(erase_dependency_error("x", e)))?;
             let y = services
+                .resolver()
                 .resolve_singleton_erased_async(Y_ID)
                 .await
                 .map_err(|e| ErasedInvokeError::Dependency(erase_dependency_error("y", e)))?;
@@ -494,11 +504,11 @@ fn publishing_retires_wait_edge_of_dependency() {
         register_singleton(&mut services, X_ID, erase_x as ErasedAsyncServiceInvoker);
         register_singleton(&mut services, Y_ID, erase_y as ErasedAsyncServiceInvoker);
         register_singleton(&mut services, Z_ID, erase_z as ErasedAsyncServiceInvoker);
-        let reg = services.freeze();
+        let reg = services.freeze().unwrap();
         let (_cz, wz) = counting_waker();
         let (_cy, wy) = counting_waker();
-        let mut fz = Box::pin(reg.resolve_singleton_erased_async(Z_ID));
-        let mut fy = Box::pin(reg.resolve_singleton_erased_async(Y_ID));
+        let mut fz = Box::pin(reg.resolver().resolve_singleton_erased_async(Z_ID));
+        let mut fy = Box::pin(reg.resolver().resolve_singleton_erased_async(Y_ID));
         assert!(
             matches!(poll_with(&mut fz, &wz), Poll::Pending),
             "P12 Z parks on X"
@@ -546,7 +556,7 @@ static SIB_BUILDS: AtomicUsize = AtomicUsize::new(0);
 const SIB_X_ID: ServiceIdentity<Shared> = ServiceIdentity::new("probe_sib_x");
 const SIB_P_ID: ServiceIdentity<Shared> = ServiceIdentity::new("probe_sib_p");
 
-fn erase_sib_x<'a>(_s: &'a FrozenServices) -> ErasedAsyncFuture<'a> {
+fn erase_sib_x<'a>(_s: &'a Registry) -> ErasedAsyncFuture<'a> {
     Box::pin(async move {
         SIB_BUILDS.fetch_add(1, Ordering::SeqCst);
         SIB_GATE.wait().await;
@@ -554,10 +564,10 @@ fn erase_sib_x<'a>(_s: &'a FrozenServices) -> ErasedAsyncFuture<'a> {
     })
 }
 
-fn erase_sib_parent<'a>(services: &'a FrozenServices) -> ErasedAsyncFuture<'a> {
+fn erase_sib_parent<'a>(services: &'a Registry) -> ErasedAsyncFuture<'a> {
     Box::pin(async move {
-        let mut f1 = Box::pin(services.resolve_singleton_erased_async(SIB_X_ID));
-        let mut f2 = Box::pin(services.resolve_singleton_erased_async(SIB_X_ID));
+        let mut f1 = Box::pin(services.resolver().resolve_singleton_erased_async(SIB_X_ID));
+        let mut f2 = Box::pin(services.resolver().resolve_singleton_erased_async(SIB_X_ID));
         let mut v1: Option<u32> = None;
         let mut v2: Option<u32> = None;
         std::future::poll_fn(|cx| {
@@ -608,9 +618,9 @@ fn sibling_polls_of_same_singleton_under_one_parent_do_not_false_cycle() {
         SIB_P_ID,
         erase_sib_parent as ErasedAsyncServiceInvoker,
     );
-    let reg = services.freeze();
+    let reg = services.freeze().unwrap();
     let (_c, w) = counting_waker();
-    let mut parent = Box::pin(reg.resolve_singleton_erased_async(SIB_P_ID));
+    let mut parent = Box::pin(reg.resolver().resolve_singleton_erased_async(SIB_P_ID));
     assert!(
         matches!(poll_with(&mut parent, &w), Poll::Pending),
         "sibling branches park instead of falsely cycling"

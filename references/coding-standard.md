@@ -54,8 +54,8 @@ force two call sites into one helper (an enum if a mode is real).
   one place).
 - Newtypes for domain primitives with invariants (`CommandName`
   token wrapper); type-state only when it deletes runtime checks
-  cheaply — `Services::freeze(self) -> FrozenServices` deletes the
-  "register after freeze" state by consuming the builder, which is
+  cheaply — `Services::freeze(self) -> Result<Registry, ServiceCompositionError>`
+  deletes the "register after freeze" state by consuming the builder, which is
   the model to copy. No builder/type-state machinery for its own sake.
 
 ## 3. Ownership and borrowing
@@ -138,7 +138,7 @@ machines keep their intrinsic structure; simplification that removes
 a real interleaving is a defect, not a refactor. Wakers are
 registered under the same lock that checks the predicate (the
 cancellation token's register-or-miss pattern in
-`lifecycle/cancellation.rs` is the reference implementation). RAII
+`execution/cancellation.rs` is the reference implementation). RAII
 guards own attempt/lease cleanup on every exit including unwinding.
 `#[expect(clippy::too_many_lines)]` with a reason is the sanctioned
 way to keep a justified state machine whole; silent `#[allow]` is
@@ -253,7 +253,7 @@ expansion; its reason is documented at the macro.
 | `singleton_slot/resolve_async.rs` `#[allow(too_many_lines)]` | unjustified suppression | Fixed: `#[expect(..., reason)]` |
 | `#[allow(too_many_arguments)]` ×5 (tree, nested, dependency, invoker ×2) | unjustified suppressions | Fixed: `#[expect(..., reason)]` |
 | `test-support` 11 `unwrap()` on mutexes | bare unwraps in test infra | Fixed: `expect` with per-lock messages |
-| `core/lifecycle/cancellation.rs` poison recovery | centralized, documented | Kept — the reference pattern |
+| `execution/cancellation.rs` poison recovery | centralized, documented | Kept — the reference pattern |
 | `output/command_output.rs` expect on user `Serialize` | documented user-code panic | Kept — documented exception (§5) |
 | Production `unwrap()` count | zero before this change | Now checker-enforced |
 | `rust-code-analysis.toml` thresholds | per-file aggregates only | Kept (ratchet); per-function is review-triggered (§12) |

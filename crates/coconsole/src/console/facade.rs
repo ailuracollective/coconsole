@@ -11,7 +11,10 @@ use super::streams::lock;
 use super::styling::{ColorChoice, MessageLevel, styling_decision};
 use super::terminal_capabilities::TerminalCapabilities;
 use super::vt_activation::VtRestore;
-use super::{ConsoleInput, INPUT_UNAVAILABLE_MESSAGE, Streams};
+use super::{ConsoleInput, Streams};
+
+/// Fixed message of the classified unavailable-input outcome.
+pub(super) const INPUT_UNAVAILABLE_MESSAGE: &str = "input unavailable: noninteractive mode";
 
 /// VT guard for a composed facade: only styled, owned handles.
 fn vt_restore_for(inner: &ConsoleInner) -> VtRestore {

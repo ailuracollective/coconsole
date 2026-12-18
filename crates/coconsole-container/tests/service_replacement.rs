@@ -3,9 +3,10 @@
 use std::any::{Any, TypeId};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use coconsole_container::__macro_support::{GeneratedBinding, generated_binding};
 use coconsole_container::{
-    ConstructorMode, GeneratedBinding, ServiceDescriptor, ServiceIdentity, ServiceLifetime,
-    ServiceRegistrationError, Services, generated_binding,
+    ConstructorMode, GeneratedServiceDescriptor, RegistryError, ServiceIdentity, ServiceLifetime,
+    ServiceRegistrationError, Services,
 };
 
 struct Cache(u8);
@@ -42,8 +43,8 @@ fn build_db() -> Db {
 const CACHE_ID: ServiceIdentity<Cache> = ServiceIdentity::new("cache");
 const DB_ID: ServiceIdentity<Db> = ServiceIdentity::new("db");
 
-fn cache_descriptor(invocation: fn() -> Cache) -> ServiceDescriptor<Cache, fn() -> Cache> {
-    ServiceDescriptor::generated(
+fn cache_descriptor(invocation: fn() -> Cache) -> GeneratedServiceDescriptor<Cache, fn() -> Cache> {
+    GeneratedServiceDescriptor::generated(
         CACHE_ID,
         ServiceLifetime::Transient,
         ConstructorMode::Sync,
@@ -52,8 +53,8 @@ fn cache_descriptor(invocation: fn() -> Cache) -> ServiceDescriptor<Cache, fn() 
     )
 }
 
-fn db_descriptor() -> ServiceDescriptor<Db, fn() -> Db> {
-    ServiceDescriptor::generated(
+fn db_descriptor() -> GeneratedServiceDescriptor<Db, fn() -> Db> {
+    GeneratedServiceDescriptor::generated(
         DB_ID,
         ServiceLifetime::Singleton,
         ConstructorMode::Sync,
@@ -65,7 +66,7 @@ fn db_descriptor() -> ServiceDescriptor<Db, fn() -> Db> {
 fn cache_with_bindings(
     invocation: fn() -> Cache,
     bindings: &'static [GeneratedBinding],
-) -> ServiceDescriptor<Cache, fn() -> Cache> {
+) -> GeneratedServiceDescriptor<Cache, fn() -> Cache> {
     cache_descriptor(invocation).with_generated_bindings(bindings)
 }
 
@@ -94,10 +95,11 @@ fn replacement_before_freeze_resolves_only_the_replacement() {
 
     services.replace(cache_descriptor(build_first_two)).unwrap();
 
-    let registry = services.freeze();
+    let registry = services.freeze().unwrap();
     assert_eq!(registry.len(), 2);
     assert_eq!(
         registry
+            .resolver()
             .resolve_transient::<Cache, fn() -> Cache>(CACHE_ID)
             .unwrap()
             .0,
@@ -118,7 +120,7 @@ fn missing_key_replacement_is_rejected_and_leaves_the_registry_unchanged() {
     let mut services = Services::new();
     services.register(original).unwrap();
 
-    let missing: ServiceDescriptor<Db, fn() -> Db> = ServiceDescriptor::generated(
+    let missing: GeneratedServiceDescriptor<Db, fn() -> Db> = GeneratedServiceDescriptor::generated(
         ServiceIdentity::<Db>::new("missing"),
         ServiceLifetime::Singleton,
         ConstructorMode::Sync,
@@ -132,43 +134,21 @@ fn missing_key_replacement_is_rejected_and_leaves_the_registry_unchanged() {
     assert_eq!(services.len(), 1);
     assert!(!services.contains("missing"));
 
-    let registry = services.freeze();
+    let registry = services.freeze().unwrap();
     assert_eq!(
-        registry.descriptor::<Cache, fn() -> Cache>(CACHE_ID),
-        Some(&original),
-        "the original registration survives a rejected replacement"
+        registry
+            .descriptor::<Cache>(CACHE_ID)
+            .expect("original registration survives a rejected replacement")
+            .name(),
+        CACHE_ID.name()
     );
     assert_eq!(
         registry
+            .resolver()
             .resolve_transient::<Cache, fn() -> Cache>(CACHE_ID)
             .unwrap()
             .0,
         1
-    );
-}
-
-#[test]
-fn non_generated_replacement_is_rejected_and_leaves_the_registry_unchanged() {
-    let original = cache_descriptor(build_one);
-    let mut services = Services::new();
-    services.register(original).unwrap();
-
-    let manual = ServiceDescriptor::new(
-        CACHE_ID,
-        ServiceLifetime::Transient,
-        ConstructorMode::Sync,
-        &[],
-        build_two as fn() -> Cache,
-    );
-    assert_eq!(
-        services.replace(manual),
-        Err(ServiceRegistrationError::NotGenerated { name: "cache" })
-    );
-
-    let registry = services.freeze();
-    assert_eq!(
-        registry.descriptor::<Cache, fn() -> Cache>(CACHE_ID),
-        Some(&original)
     );
 }
 
@@ -188,14 +168,35 @@ fn replacement_clashing_with_another_key_is_rejected_and_atomic() {
     assert_eq!(services.len(), 3);
     assert!(services.contains("reader"));
 
-    let registry = services.freeze();
+    let registry = services.freeze().unwrap();
     assert_eq!(
-        registry.descriptor::<Cache, fn() -> Cache>(CACHE_ID),
-        Some(&original),
-        "a rejected replacement leaves the original registration in place"
+        registry
+            .descriptor::<Cache>(CACHE_ID)
+            .expect("a rejected replacement leaves the original registration in place")
+            .name(),
+        CACHE_ID.name()
     );
     assert_eq!(
         registry
+            .descriptor::<Cache>(ServiceIdentity::new("missing"))
+            .unwrap_err(),
+        RegistryError::Missing { name: "missing" }
+    );
+    assert_eq!(
+        registry
+            .descriptor::<Cache>(ServiceIdentity::new("reader"))
+            .unwrap_err(),
+        RegistryError::TypeMismatch { name: "reader" }
+    );
+    assert_eq!(
+        registry
+            .descriptor::<Db>(ServiceIdentity::new("cache"))
+            .unwrap_err(),
+        RegistryError::TypeMismatch { name: "cache" }
+    );
+    assert_eq!(
+        registry
+            .resolver()
             .resolve_transient::<Cache, fn() -> Cache>(CACHE_ID)
             .unwrap()
             .0,
@@ -233,7 +234,7 @@ fn register_reports_the_first_duplicate_in_candidate_order() {
         Err(ServiceRegistrationError::Duplicate { name: "db" })
     );
     assert!(!services.contains("db"));
-    assert_eq!(services.freeze().len(), 1);
+    assert_eq!(services.freeze().unwrap().len(), 1);
 }
 
 #[test]
@@ -252,6 +253,8 @@ fn duplicate_keys_within_the_replacement_candidate_are_rejected_and_atomic() {
     assert_eq!(
         services
             .freeze()
+            .unwrap()
+            .resolver()
             .resolve_transient::<Cache, fn() -> Cache>(CACHE_ID)
             .unwrap()
             .0,
@@ -273,6 +276,8 @@ fn duplicate_keys_within_the_replacement_candidate_are_rejected_and_atomic() {
     assert_eq!(
         services
             .freeze()
+            .unwrap()
+            .resolver()
             .resolve_transient::<Cache, fn() -> Cache>(CACHE_ID)
             .unwrap()
             .0,
@@ -286,13 +291,14 @@ fn a_binding_key_is_not_a_replacement_target() {
     let mut services = Services::new();
     services.register(original).unwrap();
 
-    let by_binding: ServiceDescriptor<Cache, fn() -> Cache> = ServiceDescriptor::generated(
-        ServiceIdentity::<Cache>::new("reader"),
-        ServiceLifetime::Transient,
-        ConstructorMode::Sync,
-        &[],
-        build_two as fn() -> Cache,
-    );
+    let by_binding: GeneratedServiceDescriptor<Cache, fn() -> Cache> =
+        GeneratedServiceDescriptor::generated(
+            ServiceIdentity::<Cache>::new("reader"),
+            ServiceLifetime::Transient,
+            ConstructorMode::Sync,
+            &[],
+            build_two as fn() -> Cache,
+        );
     let err = services.replace(by_binding).unwrap_err();
     assert_eq!(
         err,
@@ -307,13 +313,14 @@ fn a_binding_key_is_not_a_replacement_target() {
     assert!(services.contains("cache"));
     assert!(services.contains("reader"));
 
-    let registry = services.freeze();
-    assert_eq!(
-        registry.descriptor::<Cache, fn() -> Cache>(CACHE_ID),
-        Some(&original)
-    );
+    let registry = services.freeze().unwrap();
+    let preserved = registry
+        .descriptor::<Cache>(CACHE_ID)
+        .expect("original descriptor remains inspectable");
+    assert_eq!(preserved.name(), CACHE_ID.name());
     assert_eq!(
         registry
+            .resolver()
             .resolve_transient::<Cache, fn() -> Cache>(CACHE_ID)
             .unwrap()
             .0,
@@ -335,6 +342,8 @@ fn replacement_removes_stale_bindings_and_can_add_new_ones() {
     assert_eq!(
         services
             .freeze()
+            .unwrap()
+            .resolver()
             .resolve_transient::<Cache, fn() -> Cache>(CACHE_ID)
             .unwrap()
             .0,
@@ -364,6 +373,8 @@ fn duplicate_registration_stays_rejected_after_a_replacement() {
     assert_eq!(
         services
             .freeze()
+            .unwrap()
+            .resolver()
             .resolve_transient::<Cache, fn() -> Cache>(CACHE_ID)
             .unwrap()
             .0,

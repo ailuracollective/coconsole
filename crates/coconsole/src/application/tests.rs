@@ -3,6 +3,9 @@ use crate::__internal::{
     CommandIdentity, CommandMetadata, CommandName, InputKind, PublicInput, SchemaVersion,
     ValidationRepresentability, generated_command,
 };
+use crate::commands::RegistrationError;
+#[cfg(feature = "tokio")]
+use crate::execution::TokioFlavor;
 
 #[test]
 fn rejects_bad_root_metadata_before_binding() {

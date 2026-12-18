@@ -6,13 +6,14 @@ use std::pin::Pin;
 use thiserror::Error;
 
 use crate::{
-    AsyncTransientConstructor, ErasedConstructorError, FrozenServices, ResolveError,
+    AsyncTransientConstructor, ErasedConstructorError, Registry, ResolveError,
     SyncTransientConstructor,
 };
 
 /// Failure of a generated typed service invocation: dependency resolution
 /// kept distinct from the constructor's own error, mirroring erased semantics.
 #[derive(Clone, Debug, Eq, Error, PartialEq)]
+#[non_exhaustive]
 pub enum TypedInvokeError<E> {
     /// A declared dependency failed to resolve. The key names the failing
     /// dependency as declared by the constructor parameter; the carried
@@ -56,7 +57,7 @@ fn typed_into_resolve_error<E>(error: TypedInvokeError<E>) -> ResolveError<Typed
     }
 }
 
-pub struct TypedServiceInvoker<T, E>(pub fn(&FrozenServices) -> Result<T, TypedInvokeError<E>>);
+pub struct TypedServiceInvoker<T, E>(pub fn(&Registry) -> Result<T, TypedInvokeError<E>>);
 
 // Manual `Clone`/`Copy`/`PartialEq`/`Eq`: the wrapped function pointer has
 // these traits without bounds on `T` or `E`, and descriptors inherit the
@@ -108,7 +109,7 @@ type TypedAsyncFuture<'a, T, E> =
 /// Asynchronous counterpart of [`TypedServiceInvoker`].
 #[doc(hidden)]
 pub struct TypedAsyncServiceInvoker<T, E>(
-    pub for<'a> fn(&'a FrozenServices) -> TypedAsyncFuture<'a, T, E>,
+    pub for<'a> fn(&'a Registry) -> TypedAsyncFuture<'a, T, E>,
 );
 
 invoker_fn_traits!(TypedAsyncServiceInvoker);
@@ -122,7 +123,7 @@ impl<T, E> core::fmt::Debug for TypedAsyncServiceInvoker<T, E> {
 impl<T, E> AsyncTransientConstructor<T> for TypedAsyncServiceInvoker<T, E> {
     type Error = TypedInvokeError<E>;
 
-    fn call<'a>(&'a self, services: &'a FrozenServices) -> TypedAsyncFuture<'a, T, E> {
+    fn call<'a>(&'a self, services: &'a Registry) -> TypedAsyncFuture<'a, T, E> {
         (self.0)(services)
     }
 
@@ -134,7 +135,7 @@ impl<T, E> AsyncTransientConstructor<T> for TypedAsyncServiceInvoker<T, E> {
 impl<T, E> SyncTransientConstructor<T> for TypedServiceInvoker<T, E> {
     type Error = TypedInvokeError<E>;
 
-    fn call(&self, services: &FrozenServices) -> Result<T, Self::Error> {
+    fn call(&self, services: &Registry) -> Result<T, Self::Error> {
         (self.0)(services)
     }
 
@@ -153,11 +154,11 @@ mod tests {
 
     use super::*;
 
-    fn invoke_one(_services: &FrozenServices) -> Result<u32, TypedInvokeError<std::io::Error>> {
+    fn invoke_one(_services: &Registry) -> Result<u32, TypedInvokeError<std::io::Error>> {
         Ok(1)
     }
 
-    fn invoke_two(_services: &FrozenServices) -> Result<u32, TypedInvokeError<std::io::Error>> {
+    fn invoke_two(_services: &Registry) -> Result<u32, TypedInvokeError<std::io::Error>> {
         Ok(2)
     }
 
@@ -170,7 +171,7 @@ mod tests {
 
         let dependency = TypedInvokeError::<std::io::Error>::Dependency(
             "dep",
-            ResolveError::Missing { name: "dep" },
+            ResolveError::Structural(crate::RegistryError::Missing { name: "dep" }),
         );
         assert!(format!("{dependency}").contains("dep"));
         assert!(dependency.source().is_some());
@@ -186,13 +187,13 @@ mod tests {
         assert!(format!("{a:?}").contains("TypedServiceInvoker"), "{a:?}");
 
         fn invoke_async_one<'a>(
-            _services: &'a FrozenServices,
+            _services: &'a Registry,
         ) -> Pin<Box<dyn Future<Output = Result<u32, TypedInvokeError<std::io::Error>>> + Send + 'a>>
         {
             Box::pin(async move { Ok(1) })
         }
         fn invoke_async_two<'a>(
-            _services: &'a FrozenServices,
+            _services: &'a Registry,
         ) -> Pin<Box<dyn Future<Output = Result<u32, TypedInvokeError<std::io::Error>>> + Send + 'a>>
         {
             Box::pin(async move { Ok(2) })

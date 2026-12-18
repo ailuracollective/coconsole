@@ -14,7 +14,7 @@ mod complex_cli;
 
 /// The example macros resolve the facade as this crate.
 pub use coconsole::__internal;
-pub use coconsole::FrozenServices;
+pub use coconsole::Registry;
 
 use std::collections::HashMap;
 use std::hint::black_box;

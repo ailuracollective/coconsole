@@ -3,10 +3,9 @@
 use std::sync::Arc;
 
 use crate::registry::ResolveError;
-use crate::registry::graph;
 use crate::registry::wait_edges::{AttemptScope, Coordinator, WaitError, current_attempt};
 
-use super::{SingletonLeaseHandoff, SingletonSlot, SingletonWaiter};
+use super::{SingletonLeaseHandoff, SingletonSlot, SingletonWaiter, SlotState};
 
 /// Shared singleton coordination for typed and erased resolution.
 ///
@@ -32,7 +31,7 @@ where
     // before entering the scope, so lock ordering is unchanged.
     {
         let guard = cache.lock_state();
-        if let Some(existing) = guard.value.as_ref() {
+        if let Some(existing) = guard.ready() {
             let arc = existing
                 .downcast_ref::<Arc<T>>()
                 .expect("singleton cache type matches descriptor");
@@ -47,7 +46,7 @@ where
     let mut waiter: Option<SingletonWaiter<'_>> = None;
     loop {
         let mut guard = cache.lock_state();
-        if let Some(existing) = guard.value.as_ref() {
+        if let Some(existing) = guard.ready() {
             let arc = existing
                 .downcast_ref::<Arc<T>>()
                 .expect("singleton cache type matches descriptor");
@@ -64,14 +63,11 @@ where
             drop(guard);
             return Err(ResolveError::Cancelled { name });
         }
-        if guard.building {
+        if let Some(attempt) = guard.building().cloned() {
             // Avoid self-deadlock on a reentrant same-thread cycle.
-            if guard.owner == Some(std::thread::current().id()) {
-                let error = ResolveError::Graph {
-                    error: graph::DependencyGraphError::Cycle { path: vec![name] },
-                };
+            if attempt.owner == std::thread::current().id() {
                 drop(guard);
-                return Err(error);
+                return Err(ResolveError::Reentrant { name });
             }
             if waiter.is_none() {
                 waiter = Some(cache.register_waiter(&mut guard));
@@ -80,16 +76,14 @@ where
             // owner needs that same lock to publish or release, so it cannot
             // finish between this edge insertion and parking. A cycle closes
             // here instead of leaving both attempts blocked forever.
-            let edge = match (current_attempt(), guard.owner_attempt.clone()) {
+            let edge = match (current_attempt(), attempt.attempt.clone()) {
                 (Some(from), Some(owner)) => {
-                    match coordinator.wait_for(&from, &owner, name, cache.lease_key(&guard)) {
+                    match coordinator.wait_for(&from, &owner, name, cache.lease_key(&attempt)) {
                         Ok(edge) => Some(edge),
                         Err(WaitError::Cycle { path }) => {
                             drop(guard);
                             drop(waiter.take());
-                            return Err(ResolveError::Graph {
-                                error: graph::DependencyGraphError::Cycle { path },
-                            });
+                            return Err(ResolveError::WaitCycle { path });
                         }
                         Err(WaitError::Foreign) => None,
                     }
@@ -143,7 +137,10 @@ where
         // Invariant: the slot still carries this lease's token — only this
         // lease can clear it, and it is cleared below — so no newer attempt
         // can have published concurrently.
-        debug_assert!(guard.building && guard.owner_token == lease.token);
+        debug_assert!(matches!(
+            &guard.slot,
+            SlotState::Building(attempt) if attempt.token == lease.token
+        ));
         let wakers = cache.publish(
             &mut guard,
             Box::new(Arc::clone(&arc)) as Box<dyn core::any::Any + Send + Sync>,

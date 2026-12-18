@@ -24,7 +24,8 @@ Declare a shared view with `#[singleton(bind(reader = dyn Reader))]` on a
 synchronous, parameterless constructor. Register its generated `SERVICE` in
 the existing service composition; it publishes both the original service key
 and the named trait key together. After freeze,
-`registry.resolve_singleton_trait::<dyn Reader>("reader")` returns the same
+`registry.resolver().resolve_singleton_trait::<dyn Reader>("reader")`
+returns the same
 allocation as a concrete resolution. The caller does not name the concrete
 type or its constructor. Add `Send + Sync` to the declared trait object only
 when the consumer requires it. Trait bindings neither accept user callbacks
@@ -121,7 +122,7 @@ categories are:
 
 | Failure | Raised by | Attribution |
 | --- | --- | --- |
-| `NotGenerated`, `Duplicate`, `Missing`, `Binding` | `Services::register` / `replace` | the rejected declaration name |
+| `Duplicate`, `Missing`, `Binding` | `Services::register` / `replace` | the rejected declaration name |
 | `MissingRequired` | graph validation | requesting service and missing dependency |
 | `TypeMismatch`, `OwnershipMismatch` | graph validation | requesting service, dependency, and both sides of the mismatch (expected/found type identity, requested ownership/found lifetime) |
 | `SyncAsyncIncompatibility` | graph validation | the full chain from the synchronous root — or the affected handler, for handler-reachable async dependencies — to the async target |
@@ -131,6 +132,8 @@ categories are:
 | `Dependency` | resolution | the declared dependency whose resolution failed, rendered `dependency '<name>': <failure>` and kept distinct from the requested constructor's own error |
 | `Constructor` | resolution | `service constructor failed: <error>` |
 | `Cancelled` | resolution | the service whose initialization the waiter gave up on (see async remainder below) |
+| `Reentrant` | resolution | the service whose direct reentry or depth-limit failure was rejected |
+| `WaitCycle` | resolution | the full runtime wait-for cycle path across tasks |
 
 Causes survive reporting. Typed resolution keeps the concrete constructor
 error as the resolution error's `source`, including that error's own source
@@ -147,10 +150,11 @@ separate no-registry case). No separate diagnostics transport exists.
 
 Supported declaration and ownership paths are exactly the ones above:
 generated descriptors registered before freeze (manual descriptors are
-rejected), explicit replacement of a concrete service key before freeze only
-(a generated trait binding is a view, never a replacement target), and typed
-or erased resolution against the frozen registry, which share semantics and
-the singleton cache. Optional means absence-only `None` (SPEC-10).
+inspection-only and cannot reach registration), explicit replacement of a
+concrete service key before freeze only (a generated trait binding is a view,
+never a replacement target), and typed or erased resolution against the frozen
+registry, which share semantics and the singleton cache. Optional means
+absence-only `None` (SPEC-10).
 
 Asynchronous constructors cannot be resolved synchronously — a synchronous chain
 reaching one is rejected at validation with its path, and resolving an

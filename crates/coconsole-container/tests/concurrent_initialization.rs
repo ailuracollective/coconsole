@@ -16,8 +16,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use coconsole_container::{
-    ConstructorMode, DependencyGraphError, FrozenServices, ResolveError, ServiceDescriptor,
-    ServiceIdentity, ServiceLifetime, Services,
+    ConstructorMode, GeneratedServiceDescriptor, Registry, ResolveError, ServiceIdentity,
+    ServiceLifetime, Services,
 };
 
 mod common;
@@ -54,7 +54,7 @@ fn deterministic_multi_worker_race_publishes_one_instance() {
 
     let mut services = Services::new();
     services
-        .register(ServiceDescriptor::generated(
+        .register(GeneratedServiceDescriptor::generated(
             RACE_ID,
             ServiceLifetime::Singleton,
             ConstructorMode::Sync,
@@ -62,12 +62,13 @@ fn deterministic_multi_worker_race_publishes_one_instance() {
             build_race as fn() -> RaceValue,
         ))
         .unwrap();
-    let registry = services.freeze();
+    let registry = services.freeze().unwrap();
 
     let handles: Vec<Arc<RaceValue>> = run_bounded(move || {
         std::thread::scope(|scope| {
             let owner = scope.spawn(|| {
                 registry
+                    .resolver()
                     .resolve_singleton::<RaceValue, fn() -> RaceValue>(RACE_ID)
                     .expect("owner publishes")
             });
@@ -77,6 +78,7 @@ fn deterministic_multi_worker_race_publishes_one_instance() {
                     scope.spawn(|| {
                         RACE_GATE.waiter_ready();
                         registry
+                            .resolver()
                             .resolve_singleton::<RaceValue, fn() -> RaceValue>(RACE_ID)
                             .expect("waiter shares the published instance")
                     })
@@ -148,7 +150,7 @@ fn independent_keys_make_progress_while_a_constructor_is_blocked() {
 
     let mut services = Services::new();
     services
-        .register(ServiceDescriptor::generated(
+        .register(GeneratedServiceDescriptor::generated(
             INDEPENDENT_A_ID,
             ServiceLifetime::Singleton,
             ConstructorMode::Sync,
@@ -157,7 +159,7 @@ fn independent_keys_make_progress_while_a_constructor_is_blocked() {
         ))
         .unwrap();
     services
-        .register(ServiceDescriptor::generated(
+        .register(GeneratedServiceDescriptor::generated(
             INDEPENDENT_B_ID,
             ServiceLifetime::Singleton,
             ConstructorMode::Sync,
@@ -165,12 +167,13 @@ fn independent_keys_make_progress_while_a_constructor_is_blocked() {
             build_independent_b as fn() -> IndependentB,
         ))
         .unwrap();
-    let registry = services.freeze();
+    let registry = services.freeze().unwrap();
 
     let resolved_b: Arc<IndependentB> = run_bounded(move || {
         std::thread::scope(|scope| {
             let owner = scope.spawn(|| {
                 registry
+                    .resolver()
                     .resolve_singleton::<IndependentA, fn() -> IndependentA>(INDEPENDENT_A_ID)
                     .expect("A resolves")
             });
@@ -178,6 +181,7 @@ fn independent_keys_make_progress_while_a_constructor_is_blocked() {
             // While A's constructor runs blocked, an unrelated key must still
             // resolve: no coordination lock may wrap user constructors.
             let resolved_b = registry
+                .resolver()
                 .resolve_singleton::<IndependentB, fn() -> IndependentB>(INDEPENDENT_B_ID)
                 .expect("independent key B resolves while A is building");
             A_GATE.release();
@@ -208,10 +212,7 @@ const CYCLE_B_ID: ServiceIdentity<CycleB> = ServiceIdentity::new("cycle_b");
 const CYCLE_C_ID: ServiceIdentity<CycleC> = ServiceIdentity::new("cycle_c");
 
 fn record_nested_cycle<T>(result: &Result<T, ResolveError<&'static str>>) {
-    if let Err(ResolveError::Graph {
-        error: DependencyGraphError::Cycle { path },
-    }) = result
-    {
+    if let Err(ResolveError::WaitCycle { path }) = result {
         CYCLE_PATHS
             .lock()
             .unwrap_or_else(|poison| poison.into_inner())
@@ -219,30 +220,28 @@ fn record_nested_cycle<T>(result: &Result<T, ResolveError<&'static str>>) {
     }
 }
 
-fn build_cycle_a(services: &FrozenServices) -> Result<CycleA, &'static str> {
+fn build_cycle_a(services: &Registry) -> Result<CycleA, &'static str> {
     if A_FIRST.swap(false, Ordering::SeqCst) {
         PAIR_BARRIER.wait();
     }
     if CYCLE_ENABLED.load(Ordering::SeqCst) {
         let nested = services
-            .resolve_singleton::<CycleB, fn(&FrozenServices) -> Result<CycleB, &'static str>>(
-                CYCLE_B_ID,
-            );
+            .resolver()
+            .resolve_singleton::<CycleB, fn(&Registry) -> Result<CycleB, &'static str>>(CYCLE_B_ID);
         record_nested_cycle(&nested);
         nested.map_err(|_| "cycle")?;
     }
     Ok(CycleA)
 }
 
-fn build_cycle_b(services: &FrozenServices) -> Result<CycleB, &'static str> {
+fn build_cycle_b(services: &Registry) -> Result<CycleB, &'static str> {
     if B_FIRST.swap(false, Ordering::SeqCst) {
         PAIR_BARRIER.wait();
     }
     if CYCLE_ENABLED.load(Ordering::SeqCst) {
         let nested = services
-            .resolve_singleton::<CycleA, fn(&FrozenServices) -> Result<CycleA, &'static str>>(
-                CYCLE_A_ID,
-            );
+            .resolver()
+            .resolve_singleton::<CycleA, fn(&Registry) -> Result<CycleA, &'static str>>(CYCLE_A_ID);
         record_nested_cycle(&nested);
         nested.map_err(|_| "cycle")?;
     }
@@ -259,27 +258,27 @@ fn cross_task_paths() -> Vec<Vec<&'static str>> {
         .collect()
 }
 
-fn cycle_registry() -> FrozenServices {
+fn cycle_registry() -> Registry {
     let mut services = Services::new();
     services
-        .register(ServiceDescriptor::generated(
+        .register(GeneratedServiceDescriptor::generated(
             CYCLE_A_ID,
             ServiceLifetime::Singleton,
             ConstructorMode::Sync,
             &[],
-            build_cycle_a as fn(&FrozenServices) -> Result<CycleA, &'static str>,
+            build_cycle_a as fn(&Registry) -> Result<CycleA, &'static str>,
         ))
         .unwrap();
     services
-        .register(ServiceDescriptor::generated(
+        .register(GeneratedServiceDescriptor::generated(
             CYCLE_B_ID,
             ServiceLifetime::Singleton,
             ConstructorMode::Sync,
             &[],
-            build_cycle_b as fn(&FrozenServices) -> Result<CycleB, &'static str>,
+            build_cycle_b as fn(&Registry) -> Result<CycleB, &'static str>,
         ))
         .unwrap();
-    services.freeze()
+    services.freeze().unwrap()
 }
 
 /// Asserts at least one cross-task cycle was reported and every reported
@@ -307,14 +306,18 @@ fn reciprocal_concurrent_cycle_returns_without_deadlock() {
     let (a, b, recovered) = run_bounded(move || {
         std::thread::scope(|scope| {
             let ta = scope.spawn(|| {
-                registry.resolve_singleton::<CycleA, fn(&FrozenServices) -> Result<CycleA, &'static str>>(
-                    CYCLE_A_ID,
-                )
+                registry
+                    .resolver()
+                    .resolve_singleton::<CycleA, fn(&Registry) -> Result<CycleA, &'static str>>(
+                        CYCLE_A_ID,
+                    )
             });
             let tb = scope.spawn(|| {
-                registry.resolve_singleton::<CycleB, fn(&FrozenServices) -> Result<CycleB, &'static str>>(
-                    CYCLE_B_ID,
-                )
+                registry
+                    .resolver()
+                    .resolve_singleton::<CycleB, fn(&Registry) -> Result<CycleB, &'static str>>(
+                        CYCLE_B_ID,
+                    )
             });
             let a = ta.join().expect("A thread finished");
             let b = tb.join().expect("B thread finished");
@@ -322,12 +325,14 @@ fn reciprocal_concurrent_cycle_returns_without_deadlock() {
             // publishes once the constructors stop depending on each other.
             CYCLE_ENABLED.store(false, Ordering::SeqCst);
             let recovered_a = registry
-                .resolve_singleton::<CycleA, fn(&FrozenServices) -> Result<CycleA, &'static str>>(
+                .resolver()
+                .resolve_singleton::<CycleA, fn(&Registry) -> Result<CycleA, &'static str>>(
                     CYCLE_A_ID,
                 )
                 .expect("A recovers after the cycle");
             let recovered_b = registry
-                .resolve_singleton::<CycleB, fn(&FrozenServices) -> Result<CycleB, &'static str>>(
+                .resolver()
+                .resolve_singleton::<CycleB, fn(&Registry) -> Result<CycleB, &'static str>>(
                     CYCLE_B_ID,
                 )
                 .expect("B recovers after the cycle");
@@ -343,81 +348,78 @@ fn reciprocal_concurrent_cycle_returns_without_deadlock() {
     let _ = recovered;
 }
 
-fn build_chain_a(services: &FrozenServices) -> Result<CycleA, &'static str> {
+fn build_chain_a(services: &Registry) -> Result<CycleA, &'static str> {
     if A_FIRST.swap(false, Ordering::SeqCst) {
         CHAIN_BARRIER.wait();
     }
     if CYCLE_ENABLED.load(Ordering::SeqCst) {
         let nested = services
-            .resolve_singleton::<CycleB, fn(&FrozenServices) -> Result<CycleB, &'static str>>(
-                CYCLE_B_ID,
-            );
+            .resolver()
+            .resolve_singleton::<CycleB, fn(&Registry) -> Result<CycleB, &'static str>>(CYCLE_B_ID);
         record_nested_cycle(&nested);
         nested.map_err(|_| "chain")?;
     }
     Ok(CycleA)
 }
 
-fn build_chain_b(services: &FrozenServices) -> Result<CycleB, &'static str> {
+fn build_chain_b(services: &Registry) -> Result<CycleB, &'static str> {
     if B_FIRST.swap(false, Ordering::SeqCst) {
         CHAIN_BARRIER.wait();
     }
     if CYCLE_ENABLED.load(Ordering::SeqCst) {
         let nested = services
-            .resolve_singleton::<CycleC, fn(&FrozenServices) -> Result<CycleC, &'static str>>(
-                CYCLE_C_ID,
-            );
+            .resolver()
+            .resolve_singleton::<CycleC, fn(&Registry) -> Result<CycleC, &'static str>>(CYCLE_C_ID);
         record_nested_cycle(&nested);
         nested.map_err(|_| "chain")?;
     }
     Ok(CycleB)
 }
 
-fn build_chain_c(services: &FrozenServices) -> Result<CycleC, &'static str> {
+fn build_chain_c(services: &Registry) -> Result<CycleC, &'static str> {
     if C_FIRST.swap(false, Ordering::SeqCst) {
         CHAIN_BARRIER.wait();
     }
     if CYCLE_ENABLED.load(Ordering::SeqCst) {
         let nested = services
-            .resolve_singleton::<CycleA, fn(&FrozenServices) -> Result<CycleA, &'static str>>(
-                CYCLE_A_ID,
-            );
+            .resolver()
+            .resolve_singleton::<CycleA, fn(&Registry) -> Result<CycleA, &'static str>>(CYCLE_A_ID);
         record_nested_cycle(&nested);
         nested.map_err(|_| "chain")?;
     }
     Ok(CycleC)
 }
 
-fn chain_registry() -> FrozenServices {
+fn chain_registry() -> Registry {
     let mut services = Services::new();
     services
-        .register(ServiceDescriptor::generated(
+        .register(GeneratedServiceDescriptor::generated(
             CYCLE_A_ID,
             ServiceLifetime::Singleton,
             ConstructorMode::Sync,
             &[],
-            build_chain_a as fn(&FrozenServices) -> Result<CycleA, &'static str>,
+            build_chain_a as fn(&Registry) -> Result<CycleA, &'static str>,
         ))
         .unwrap();
     services
-        .register(ServiceDescriptor::generated(
+        .register(GeneratedServiceDescriptor::generated(
             CYCLE_B_ID,
             ServiceLifetime::Singleton,
             ConstructorMode::Sync,
             &[],
-            build_chain_b as fn(&FrozenServices) -> Result<CycleB, &'static str>,
+            build_chain_b as fn(&Registry) -> Result<CycleB, &'static str>,
         ))
         .unwrap();
     services
-        .register(ServiceDescriptor::generated(
+        .register(GeneratedServiceDescriptor::generated(
             CYCLE_C_ID,
             ServiceLifetime::Singleton,
             ConstructorMode::Sync,
             &[],
-            build_chain_c as fn(&FrozenServices) -> Result<CycleC, &'static str>,
+            build_chain_c as fn(&Registry) -> Result<CycleC, &'static str>,
         ))
         .unwrap();
-    services.freeze()
+    services.freeze().unwrap()
 }
 
 #[test]
@@ -429,19 +431,25 @@ fn chained_concurrent_cycle_returns_without_deadlock() {
     let (a, b, c) = run_bounded(move || {
         std::thread::scope(|scope| {
             let ta = scope.spawn(|| {
-                registry.resolve_singleton::<CycleA, fn(&FrozenServices) -> Result<CycleA, &'static str>>(
-                    CYCLE_A_ID,
-                )
+                registry
+                    .resolver()
+                    .resolve_singleton::<CycleA, fn(&Registry) -> Result<CycleA, &'static str>>(
+                        CYCLE_A_ID,
+                    )
             });
             let tb = scope.spawn(|| {
-                registry.resolve_singleton::<CycleB, fn(&FrozenServices) -> Result<CycleB, &'static str>>(
-                    CYCLE_B_ID,
-                )
+                registry
+                    .resolver()
+                    .resolve_singleton::<CycleB, fn(&Registry) -> Result<CycleB, &'static str>>(
+                        CYCLE_B_ID,
+                    )
             });
             let tc = scope.spawn(|| {
-                registry.resolve_singleton::<CycleC, fn(&FrozenServices) -> Result<CycleC, &'static str>>(
-                    CYCLE_C_ID,
-                )
+                registry
+                    .resolver()
+                    .resolve_singleton::<CycleC, fn(&Registry) -> Result<CycleC, &'static str>>(
+                        CYCLE_C_ID,
+                    )
             });
             let a = ta.join().expect("A thread finished");
             let b = tb.join().expect("B thread finished");
@@ -451,7 +459,8 @@ fn chained_concurrent_cycle_returns_without_deadlock() {
                 (
                     "cycle_a",
                     registry
-                        .resolve_singleton::<CycleA, fn(&FrozenServices) -> Result<CycleA, &'static str>>(
+                        .resolver()
+                        .resolve_singleton::<CycleA, fn(&Registry) -> Result<CycleA, &'static str>>(
                             CYCLE_A_ID,
                         )
                         .is_ok(),
@@ -459,7 +468,8 @@ fn chained_concurrent_cycle_returns_without_deadlock() {
                 (
                     "cycle_b",
                     registry
-                        .resolve_singleton::<CycleB, fn(&FrozenServices) -> Result<CycleB, &'static str>>(
+                        .resolver()
+                        .resolve_singleton::<CycleB, fn(&Registry) -> Result<CycleB, &'static str>>(
                             CYCLE_B_ID,
                         )
                         .is_ok(),
@@ -467,7 +477,8 @@ fn chained_concurrent_cycle_returns_without_deadlock() {
                 (
                     "cycle_c",
                     registry
-                        .resolve_singleton::<CycleC, fn(&FrozenServices) -> Result<CycleC, &'static str>>(
+                        .resolver()
+                        .resolve_singleton::<CycleC, fn(&Registry) -> Result<CycleC, &'static str>>(
                             CYCLE_C_ID,
                         )
                         .is_ok(),

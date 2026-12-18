@@ -12,7 +12,8 @@ mod common;
 use common::{BUILDS, NEXT_ID, reset_singleton_counters};
 
 use coconsole_container::{
-    ConstructorMode, ResolveError, ServiceDescriptor, ServiceIdentity, ServiceLifetime, Services,
+    ConstructorMode, GeneratedServiceDescriptor, RegistryError, ResolveError, ServiceIdentity,
+    ServiceLifetime, Services,
 };
 
 #[derive(Debug)]
@@ -34,7 +35,7 @@ fn resolves_singleton_as_shared_arc_lazily_and_rejects_owned_request() {
 
     const CACHE_ID: ServiceIdentity<Cache> = ServiceIdentity::new("cache");
 
-    let descriptor = ServiceDescriptor::generated(
+    let descriptor = GeneratedServiceDescriptor::generated(
         CACHE_ID,
         ServiceLifetime::Singleton,
         ConstructorMode::Sync,
@@ -44,15 +45,17 @@ fn resolves_singleton_as_shared_arc_lazily_and_rejects_owned_request() {
 
     let mut services = Services::new();
     services.register(descriptor).unwrap();
-    let registry = services.freeze();
+    let registry = services.freeze().unwrap();
 
     // Registration and freeze must not construct the singleton.
     assert_eq!(BUILDS.load(Ordering::SeqCst), 0);
 
     let first: Arc<Cache> = registry
+        .resolver()
         .resolve_singleton::<Cache, fn() -> Cache>(CACHE_ID)
         .expect("singleton resolves");
     let second: Arc<Cache> = registry
+        .resolver()
         .resolve_singleton::<Cache, fn() -> Cache>(CACHE_ID)
         .expect("singleton resolves again");
 
@@ -65,8 +68,9 @@ fn resolves_singleton_as_shared_arc_lazily_and_rejects_owned_request() {
     // A separate registry creates a distinct instance.
     let mut other_services = Services::new();
     other_services.register(descriptor).unwrap();
-    let other_registry = other_services.freeze();
+    let other_registry = other_services.freeze().unwrap();
     let other: Arc<Cache> = other_registry
+        .resolver()
         .resolve_singleton::<Cache, fn() -> Cache>(CACHE_ID)
         .expect("singleton resolves in separate registry");
     assert!(!Arc::ptr_eq(&first, &other));
@@ -75,14 +79,15 @@ fn resolves_singleton_as_shared_arc_lazily_and_rejects_owned_request() {
 
     // Requesting an owned singleton fails clearly.
     let err = registry
+        .resolver()
         .resolve_transient::<Cache, fn() -> Cache>(CACHE_ID)
         .expect_err("owned singleton request must fail");
     assert_eq!(
         err,
-        ResolveError::LifetimeMismatch {
+        ResolveError::Structural(RegistryError::LifetimeMismatch {
             name: "cache",
             found: ServiceLifetime::Singleton,
-        }
+        })
     );
     assert_eq!(
         format!("{err}"),
@@ -96,7 +101,7 @@ fn resolving_transient_as_singleton_fails_clearly() {
     reset_singleton_counters();
 
     const LOCAL_ID: ServiceIdentity<Cache> = ServiceIdentity::new("local");
-    let descriptor = ServiceDescriptor::generated(
+    let descriptor = GeneratedServiceDescriptor::generated(
         LOCAL_ID,
         ServiceLifetime::Transient,
         ConstructorMode::Sync,
@@ -106,17 +111,18 @@ fn resolving_transient_as_singleton_fails_clearly() {
 
     let mut services = Services::new();
     services.register(descriptor).unwrap();
-    let registry = services.freeze();
+    let registry = services.freeze().unwrap();
 
     let err = registry
+        .resolver()
         .resolve_singleton::<Cache, fn() -> Cache>(LOCAL_ID)
         .expect_err("transient must not resolve as singleton");
     assert_eq!(
         err,
-        ResolveError::LifetimeMismatch {
+        ResolveError::Structural(RegistryError::LifetimeMismatch {
             name: "local",
             found: ServiceLifetime::Transient,
-        }
+        })
     );
     assert_eq!(
         format!("{err}"),

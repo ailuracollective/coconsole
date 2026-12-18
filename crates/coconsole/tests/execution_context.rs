@@ -7,7 +7,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::common::{
     Availability, ExecutionMode, Invocation, ParseOutcome, Parser, SyncOutcome, execute_nested,
-    execute_nested_async, execute_root, execute_root_async, generated_invocation_context,
+    execute_nested_async, execute_root, execute_root_async, generated_invocation_cancellation,
+    generated_invocation_context,
 };
 use coconsole::{Application, Commands, command};
 use coconsole_test_support::complete;
@@ -36,10 +37,13 @@ fn generated_context_carries_dispatch_metadata_and_mode_availability() {
         Availability::Available
     );
 
-    // Cancelling one context's source leaves the other untouched.
-    async_context.cancellation_source().cancel();
-    assert!(async_context.cancellation_source().is_cancelled());
-    assert!(!sync.cancellation_source().is_cancelled());
+    // Invocation cancellation handles are independent: cancelling one
+    // leaves the other untouched.
+    let first = generated_invocation_cancellation();
+    let second = generated_invocation_cancellation();
+    first.cancel();
+    assert!(first.is_cancelled());
+    assert!(!second.is_cancelled());
 }
 
 #[test]

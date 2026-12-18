@@ -1,6 +1,7 @@
 //! Async cancellation and sync-path rejection.
+#![allow(dead_code)]
 use crate::common::{SyncOutcome, execute_nested, execute_nested_async};
-use coconsole::{Commands, Services, command};
+use coconsole::{Commands, DependencyGraphError, ServiceCompositionError, Services, command};
 use coconsole_test_support::{complete, poll};
 
 use std::{
@@ -12,9 +13,18 @@ use std::{
 };
 
 mod common;
+
+fn freeze_graph_error(services: Services) -> DependencyGraphError {
+    match services.freeze() {
+        Err(ServiceCompositionError::Graph(error)) => error,
+        Err(other) => panic!("unexpected composition error: {other:?}"),
+        Ok(_) => panic!("expected invalid graph rejection"),
+    }
+}
+
 fn run_string(
     commands: &coconsole::CommandSet,
-    registry: Option<&coconsole::FrozenServices>,
+    registry: Option<&coconsole::Registry>,
     args: &[&str],
 ) -> Result<String, crate::common::CommandError> {
     let outcome = execute_nested("tool", commands, &[], registry, None, None, args)?;
@@ -54,7 +64,7 @@ fn drop_execution_releases_gated_singleton_lease() {
 
     let mut services = Services::new();
     services.register(declarations::shared::SERVICE).unwrap();
-    let registry = services.freeze();
+    let registry = services.freeze().unwrap();
     let commands = Commands::compose(|c| {
         c.register(show::COMMAND);
     })
@@ -125,88 +135,18 @@ fn sync_transitive_async_rejected_on_both_paths() {
             Mid(leaf.0)
         }
     }
-    static HANDLER_CALLS: AtomicUsize = AtomicUsize::new(0);
-    #[command]
-    fn show_sync(mid: declarations::Mid) -> String {
-        HANDLER_CALLS.fetch_add(1, Ordering::SeqCst);
-        mid.0.to_string()
-    }
-    #[command]
-    async fn show_async(mid: declarations::Mid) -> String {
-        HANDLER_CALLS.fetch_add(1, Ordering::SeqCst);
-        mid.0.to_string()
-    }
 
     let mut services = Services::new();
     services.register(declarations::leaf::SERVICE).unwrap();
     services.register(declarations::mid::SERVICE).unwrap();
-    let registry = services.freeze();
-    let commands = Commands::compose(|c| {
-        c.register(show_sync::COMMAND);
-        c.register(show_async::COMMAND);
-    })
-    .unwrap();
-
-    let err = execute_nested(
-        "tool",
-        &commands,
-        &[],
-        Some(&registry),
-        None,
-        None,
-        ["tool", "show-sync"],
-    )
-    .unwrap_err();
-    assert_eq!(coconsole::exit_code(&err), 1, "P8 sync exit");
-    assert!(
-        err.message()
-            .contains("synchronous dependency chain is incompatible with async"),
-        "P8 sync msg: {}",
-        err.message()
-    );
     assert_eq!(
-        declarations::ASYNC_BUILDS.load(Ordering::SeqCst),
-        0,
-        "P8 async leaf not built (sync path)"
+        freeze_graph_error(services),
+        DependencyGraphError::SyncAsyncIncompatibility {
+            path: vec!["mid", "leaf"]
+        }
     );
-    assert_eq!(
-        declarations::SYNC_BUILDS.load(Ordering::SeqCst),
-        0,
-        "P8 sync mid not built (sync path)"
-    );
-    assert_eq!(
-        HANDLER_CALLS.load(Ordering::SeqCst),
-        0,
-        "P8 handler not run (sync path)"
-    );
-
-    let err = complete(execute_nested_async(
-        "tool",
-        &commands,
-        &[],
-        Some(&registry),
-        None,
-        None,
-        ["tool", "show-async"],
-    ))
-    .unwrap_err();
-    assert_eq!(coconsole::exit_code(&err), 1, "P8 async exit");
-    assert!(
-        err.message()
-            .contains("synchronous dependency chain is incompatible with async"),
-        "P8 async msg: {}",
-        err.message()
-    );
-    assert_eq!(
-        declarations::ASYNC_BUILDS.load(Ordering::SeqCst),
-        0,
-        "P8 async leaf not built (async path via sync mid)"
-    );
-    assert_eq!(
-        HANDLER_CALLS.load(Ordering::SeqCst),
-        0,
-        "P8 handler not run (async path)"
-    );
+    assert_eq!(declarations::ASYNC_BUILDS.load(Ordering::SeqCst), 0);
+    assert_eq!(declarations::SYNC_BUILDS.load(Ordering::SeqCst), 0);
 }
 
 #[test]
@@ -238,15 +178,19 @@ fn sync_service_with_non_send_dependency_still_compiles_and_resolves() {
     services.register(declarations::leaf::SERVICE).unwrap();
     services.register(declarations::other::SERVICE).unwrap();
     services.register(declarations::holder::SERVICE).unwrap();
-    let registry = services.freeze();
+    let registry = services.freeze().unwrap();
 
     let synced = registry
+        .resolver()
         .resolve_transient_erased(declarations::holder::SERVICE.identity())
         .unwrap();
     assert_eq!(synced.0, 6);
-    let awaited =
-        complete(registry.resolve_transient_erased_async(declarations::holder::SERVICE.identity()))
-            .unwrap();
+    let awaited = complete(
+        registry
+            .resolver()
+            .resolve_transient_erased_async(declarations::holder::SERVICE.identity()),
+    )
+    .unwrap();
     assert_eq!(
         awaited.0, 6,
         "async erased path falls back to the sync invoker"
@@ -285,7 +229,7 @@ fn sync_handler_direct_async_rejected_before_any_construction() {
         .register(declarations::standalone::SERVICE)
         .unwrap();
     services.register(declarations::leaf::SERVICE).unwrap();
-    let registry = services.freeze();
+    let registry = services.freeze().unwrap();
     let commands = Commands::compose(|c| {
         c.register(direct_show::COMMAND);
     })
@@ -351,12 +295,6 @@ fn sync_handler_transitive_async_identifies_handler_and_path() {
             Mid(leaf.0)
         }
     }
-    static HANDLER_CALLS: AtomicUsize = AtomicUsize::new(0);
-    #[command]
-    fn transitive_show(standalone: declarations::Standalone, mid: declarations::Mid) -> String {
-        HANDLER_CALLS.fetch_add(1, Ordering::SeqCst);
-        (standalone.0 + mid.0).to_string()
-    }
 
     let mut services = Services::new();
     services
@@ -364,48 +302,15 @@ fn sync_handler_transitive_async_identifies_handler_and_path() {
         .unwrap();
     services.register(declarations::leaf::SERVICE).unwrap();
     services.register(declarations::mid::SERVICE).unwrap();
-    let registry = services.freeze();
-    let commands = Commands::compose(|c| {
-        c.register(transitive_show::COMMAND);
-    })
-    .unwrap();
-
-    let err = execute_nested(
-        "tool",
-        &commands,
-        &[],
-        Some(&registry),
-        None,
-        None,
-        ["tool", "transitive-show"],
-    )
-    .unwrap_err();
-    assert_eq!(coconsole::exit_code(&err), 1, "transitive async exit");
-    assert!(
-        err.message().contains("transitive_show -> mid -> leaf"),
-        "transitive diagnostics identify handler and path: {}",
-        err.message()
-    );
     assert_eq!(
-        declarations::STANDALONE_BUILDS.load(Ordering::SeqCst),
-        0,
-        "independent sync param must not be constructed"
+        freeze_graph_error(services),
+        DependencyGraphError::SyncAsyncIncompatibility {
+            path: vec!["mid", "leaf"]
+        }
     );
-    assert_eq!(
-        declarations::SYNC_BUILDS.load(Ordering::SeqCst),
-        0,
-        "sync mid must not be constructed"
-    );
-    assert_eq!(
-        declarations::ASYNC_BUILDS.load(Ordering::SeqCst),
-        0,
-        "async leaf must not be constructed"
-    );
-    assert_eq!(
-        HANDLER_CALLS.load(Ordering::SeqCst),
-        0,
-        "handler must not run"
-    );
+    assert_eq!(declarations::STANDALONE_BUILDS.load(Ordering::SeqCst), 0);
+    assert_eq!(declarations::SYNC_BUILDS.load(Ordering::SeqCst), 0);
+    assert_eq!(declarations::ASYNC_BUILDS.load(Ordering::SeqCst), 0);
 }
 
 #[test]
@@ -439,7 +344,7 @@ fn sync_handler_shared_valid_graph_accepted() {
     services.register(declarations::shared::SERVICE).unwrap();
     services.register(declarations::a::SERVICE).unwrap();
     services.register(declarations::b::SERVICE).unwrap();
-    let registry = services.freeze();
+    let registry = services.freeze().unwrap();
     let commands = Commands::compose(|c| {
         c.register(diamond_show::COMMAND);
     })
@@ -486,53 +391,18 @@ fn sync_handler_cycle_rejected_without_construction() {
             B(a.0)
         }
     }
-    static HANDLER_CALLS: AtomicUsize = AtomicUsize::new(0);
-    #[command]
-    fn cycle_show(a: declarations::A) -> String {
-        HANDLER_CALLS.fetch_add(1, Ordering::SeqCst);
-        a.0.to_string()
-    }
 
     let mut services = Services::new();
     services.register(declarations::a::SERVICE).unwrap();
     services.register(declarations::b::SERVICE).unwrap();
-    let registry = services.freeze();
-    let commands = Commands::compose(|c| {
-        c.register(cycle_show::COMMAND);
-    })
-    .unwrap();
-
-    let err = execute_nested(
-        "tool",
-        &commands,
-        &[],
-        Some(&registry),
-        None,
-        None,
-        ["tool", "cycle-show"],
-    )
-    .unwrap_err();
-    assert_eq!(coconsole::exit_code(&err), 1, "cycle exit");
-    assert!(
-        err.message().contains("dependency cycle: a -> b -> a"),
-        "cycle diagnostics report the cycle path: {}",
-        err.message()
-    );
     assert_eq!(
-        declarations::A_BUILDS.load(Ordering::SeqCst),
-        0,
-        "cyclic service a must not be constructed"
+        freeze_graph_error(services),
+        DependencyGraphError::Cycle {
+            path: vec!["a", "b", "a"]
+        }
     );
-    assert_eq!(
-        declarations::B_BUILDS.load(Ordering::SeqCst),
-        0,
-        "cyclic service b must not be constructed"
-    );
-    assert_eq!(
-        HANDLER_CALLS.load(Ordering::SeqCst),
-        0,
-        "handler must not run"
-    );
+    assert_eq!(declarations::A_BUILDS.load(Ordering::SeqCst), 0);
+    assert_eq!(declarations::B_BUILDS.load(Ordering::SeqCst), 0);
 }
 
 #[test]
@@ -566,7 +436,7 @@ fn async_handler_valid_transitive_graph_accepted() {
         .unwrap();
     services.register(declarations::leaf::SERVICE).unwrap();
     services.register(declarations::amid::SERVICE).unwrap();
-    let registry = services.freeze();
+    let registry = services.freeze().unwrap();
     let commands = Commands::compose(|c| {
         c.register(async_show::COMMAND);
     })
@@ -610,7 +480,7 @@ fn optional_present_async_rejected_before_construction() {
     }
     let mut services = Services::new();
     services.register(declarations::slow::SERVICE).unwrap();
-    let registry = services.freeze();
+    let registry = services.freeze().unwrap();
     let commands = Commands::compose(|c| {
         c.register(opt_present::COMMAND);
     })
@@ -647,7 +517,7 @@ fn optional_absent_unregistered_is_none() {
     .unwrap();
     let mut services = Services::new();
     services.register(declarations::slow::SERVICE).unwrap();
-    let registry = services.freeze();
+    let registry = services.freeze().unwrap();
     assert_eq!(
         run_string(&commands, Some(&registry), &["tool", "opt-absent"]).unwrap(),
         "true"
@@ -679,7 +549,7 @@ fn async_singleton_arc_rejected_before_construction() {
     services
         .register(declarations::shared_slow::SERVICE)
         .unwrap();
-    let registry = services.freeze();
+    let registry = services.freeze().unwrap();
     let commands = Commands::compose(|c| {
         c.register(arc_show::COMMAND);
     })
@@ -719,7 +589,7 @@ fn async_trait_binding_rejected_with_handler_path() {
     }
     let mut services = Services::new();
     services.register(declarations::bound::SERVICE).unwrap();
-    let registry = services.freeze();
+    let registry = services.freeze().unwrap();
     let commands = Commands::compose(|c| {
         c.register(binding_show::COMMAND);
     })
@@ -758,7 +628,7 @@ fn sync_trait_binding_accepted() {
     }
     let mut services = Services::new();
     services.register(declarations::owner::SERVICE).unwrap();
-    let registry = services.freeze();
+    let registry = services.freeze().unwrap();
     let commands = Commands::compose(|c| {
         c.register(view_ok::COMMAND);
     })
@@ -789,7 +659,7 @@ fn no_registry_required_keeps_missing_registry_error() {
     .unwrap();
     let mut services = Services::new();
     services.register(declarations::fast::SERVICE).unwrap();
-    let _registry = services.freeze();
+    let _registry = services.freeze().unwrap();
     let err = run_string(&commands, None, &["tool", "needs"]).unwrap_err();
     assert_eq!(coconsole::exit_code(&err), 1);
     assert_eq!(
@@ -818,26 +688,15 @@ fn diamond_deterministic_first_param_path() {
             B(shared.0)
         }
     }
-    #[command]
-    fn diamond_show(b: declarations::B, a: declarations::A) -> String {
-        (a.0 + b.0).to_string()
-    }
     let mut services = Services::new();
     services.register(declarations::shared::SERVICE).unwrap();
     services.register(declarations::a::SERVICE).unwrap();
     services.register(declarations::b::SERVICE).unwrap();
-    let registry = services.freeze();
-    let commands = Commands::compose(|c| {
-        c.register(diamond_show::COMMAND);
-    })
-    .unwrap();
-    let err = run_string(&commands, Some(&registry), &["tool", "diamond-show"]).unwrap_err();
-    assert_eq!(coconsole::exit_code(&err), 1);
-    assert!(
-        err.message()
-            .contains("incompatible with async: diamond_show -> b -> shared"),
-        "diamond: {}",
-        err.message()
+    assert_eq!(
+        freeze_graph_error(services),
+        DependencyGraphError::SyncAsyncIncompatibility {
+            path: vec!["a", "shared"]
+        }
     );
 }
 
@@ -861,26 +720,14 @@ fn unrelated_invalid_chain_keeps_global_path() {
             Fast(2)
         }
     }
-    #[command]
-    fn plain_fast(fast: declarations::Fast) -> String {
-        fast.0.to_string()
-    }
     let mut services = Services::new();
     services.register(declarations::leaf::SERVICE).unwrap();
     services.register(declarations::mid::SERVICE).unwrap();
     services.register(declarations::fast::SERVICE).unwrap();
-    let registry = services.freeze();
-    let commands = Commands::compose(|c| {
-        c.register(plain_fast::COMMAND);
-    })
-    .unwrap();
-    let err = run_string(&commands, Some(&registry), &["tool", "plain-fast"]).unwrap_err();
-    assert_eq!(coconsole::exit_code(&err), 1);
-    assert!(
-        err.message()
-            .contains("incompatible with async: mid -> leaf"),
-        "global path preserved: {}",
-        err.message()
+    assert_eq!(
+        freeze_graph_error(services),
+        DependencyGraphError::SyncAsyncIncompatibility {
+            path: vec!["mid", "leaf"]
+        }
     );
-    assert!(!err.message().contains("plain_fast"), "{}", err.message());
 }

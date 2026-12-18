@@ -1,18 +1,13 @@
 //! Frozen registry entry payloads: concrete services and trait bindings.
 
-use crate::ServiceDescriptor;
+use std::any::Any;
+
 use crate::binding::generated::GeneratedBinding;
-use crate::registry::singleton_slot::SingletonSlot;
-
-use super::traits::ServiceDescriptorMetadata;
-
-/// Singleton cache slot erased behind a frozen entry payload.
-pub(crate) type ErasedInstance = SingletonSlot;
-/// Descriptor and cache-slot pair returned by checked lookup.
-pub(crate) type CheckedService<'a, T, I> = (&'a ServiceDescriptor<T, I>, &'a ErasedInstance);
+use crate::descriptor::ErasedDescriptor;
 
 /// Kind of a frozen registry entry.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+#[non_exhaustive]
 pub enum EntryKind {
     /// A concrete service declaration.
     Service,
@@ -30,12 +25,13 @@ pub(crate) struct Entry {
 
 /// Frozen payload: a concrete service or a trait binding view onto one.
 pub(crate) enum EntryPayload {
-    /// Concrete service: its descriptor metadata and singleton cache.
+    /// Concrete generated service: concrete metadata plus the boxed typed
+    /// invocation contract used only by typed resolution.
     Service {
-        /// Erased descriptor metadata.
-        metadata: Box<dyn ServiceDescriptorMetadata>,
-        /// Singleton cache slot for the service.
-        singleton: Box<ErasedInstance>,
+        /// Concrete, non-polymorphic descriptor metadata.
+        descriptor: ErasedDescriptor,
+        /// Boxed `Invocation<I>` retained for typed invocation.
+        invocation: Box<dyn Any + Send + Sync>,
     },
     /// Generated trait binding: boxed so the enum stays small.
     Binding(Box<BindingEntry>),
@@ -46,19 +42,9 @@ pub(crate) struct BindingEntry {
     /// The generated binding declaration this entry came from.
     pub(crate) binding: &'static GeneratedBinding,
     /// Boxed sync resolver (`ResolveBinding<T>`).
-    pub(crate) resolve: Box<dyn core::any::Any + Send + Sync>,
+    pub(crate) resolve: Box<dyn Any + Send + Sync>,
     /// Boxed async resolver (`AsyncResolveBinding<T>`), if generated.
-    pub(crate) resolve_async: Box<dyn core::any::Any + Send + Sync>,
-}
-
-impl EntryPayload {
-    /// Metadata view of the payload, concrete or binding.
-    pub(crate) fn metadata(&self) -> &dyn ServiceDescriptorMetadata {
-        match self {
-            Self::Service { metadata, .. } => metadata.as_ref(),
-            Self::Binding(entry) => entry.binding,
-        }
-    }
+    pub(crate) resolve_async: Box<dyn Any + Send + Sync>,
 }
 
 impl core::fmt::Debug for Entry {
@@ -67,5 +53,17 @@ impl core::fmt::Debug for Entry {
             .debug_struct("Entry")
             .field("name", &self.name)
             .finish_non_exhaustive()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn entry_kind_is_clone_copy_and_distinct() {
+        assert_ne!(EntryKind::Service, EntryKind::Binding);
+        let kind = EntryKind::Service;
+        assert_eq!(kind, kind);
     }
 }

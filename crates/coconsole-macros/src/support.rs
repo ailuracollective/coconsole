@@ -112,6 +112,33 @@ pub(crate) fn declared_name(ident: &Ident) -> LitStr {
     LitStr::new(raw.strip_prefix("r#").unwrap_or(&raw), ident.span())
 }
 
+/// Whether `attr` names one of the framework attributes in `names`.
+///
+/// A bare single-segment attribute is accepted, as is a path whose prefix
+/// resolves the facade crate (for example `renamed_facade::service`). A
+/// foreign path that merely ends in the same segment (for example
+/// `other::service`) is rejected.
+pub(crate) fn attribute_matches(attr: &Attribute, names: &[&str], facade: &Path) -> bool {
+    let path = attr.path();
+    let Some(last) = path.segments.last() else {
+        return false;
+    };
+    if !names.iter().any(|name| last.ident == *name) {
+        return false;
+    }
+    if path.segments.len() == 1 {
+        return true;
+    }
+    let prefix_len = path.segments.len() - 1;
+    prefix_len == facade.segments.len()
+        && path
+            .segments
+            .iter()
+            .take(prefix_len)
+            .zip(facade.segments.iter())
+            .all(|(actual, expected)| actual.ident == expected.ident)
+}
+
 /// Fresh `__coconsole_<name>` local at mixed site, so generated locals cannot capture or collide with user identifiers.
 pub(crate) fn fresh_local(name: &str) -> Ident {
     format_ident!("__coconsole_{name}", span = Span::mixed_site())
@@ -174,9 +201,9 @@ fn package_path(package: &str, unresolved: &str, alias_label: &str, span: Span) 
 mod tests {
     use proc_macro2::TokenStream;
     use quote::ToTokens;
-    use syn::{ItemFn, Type};
+    use syn::{Attribute, ItemFn, Path, Type};
 
-    use super::{conditional_attrs, ungroup};
+    use super::{attribute_matches, conditional_attrs, ungroup};
 
     fn attrs(source: &str) -> Vec<syn::Attribute> {
         syn::parse_str::<ItemFn>(source)
@@ -222,6 +249,49 @@ mod tests {
             gates("#[allow(dead_code)] #[cfg(any(unix))] fn f() {}"),
             ["#[cfg(any(unix))]"]
         );
+    }
+
+    fn parsed_attrs(source: &str) -> Vec<Attribute> {
+        attrs(source)
+    }
+
+    #[test]
+    fn attribute_matches_accepts_bare_and_facade_qualified_paths() {
+        let parsed = parsed_attrs(
+            "#[service] #[renamed_facade::service] #[other::service] #[renamed_facade::singleton] fn f() {}",
+        );
+        let facade: Path = syn::parse_str("::renamed_facade").expect("facade path");
+        assert!(attribute_matches(
+            &parsed[0],
+            &["service", "singleton"],
+            &facade
+        ));
+        assert!(attribute_matches(
+            &parsed[1],
+            &["service", "singleton"],
+            &facade
+        ));
+        assert!(!attribute_matches(
+            &parsed[2],
+            &["service", "singleton"],
+            &facade
+        ));
+        assert!(attribute_matches(
+            &parsed[3],
+            &["service", "singleton"],
+            &facade
+        ));
+    }
+
+    #[test]
+    fn attribute_matches_rejects_other_name_or_longer_foreign_prefix() {
+        let parsed = parsed_attrs(
+            "#[command] #[renamed_facade::other::service] #[renamed_facade::service::extra] fn f() {}",
+        );
+        let facade: Path = syn::parse_str("::renamed_facade").expect("facade path");
+        for attr in &parsed {
+            assert!(!attribute_matches(attr, &["service", "singleton"], &facade));
+        }
     }
 
     #[test]

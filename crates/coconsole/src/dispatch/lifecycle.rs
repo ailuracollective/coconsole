@@ -2,10 +2,9 @@
 //! recording shared by the sync and async dispatch paths.
 
 use crate::core_contracts::{
-    error::CommandError,
-    lifecycle::{CancellationSource, LifecyclePhase},
-    outcome::SecondaryFailure,
+    error::CommandError, lifecycle::LifecyclePhase, outcome::SecondaryFailure,
 };
+use crate::execution::CancellationSource;
 use crate::output::OutputMode;
 
 /// Feature-off rejection for a resolved machine mode: with

@@ -9,8 +9,9 @@ use std::{
     },
 };
 
+use coconsole_container::__macro_support::ErasedInvokeError;
 use coconsole_container::{
-    ConstructorMode, ErasedInvokeError, FrozenServices, ResolveError, ServiceDescriptor,
+    ConstructorMode, GeneratedServiceDescriptor, Registry, RegistryError, ResolveError,
     ServiceIdentity, ServiceLifetime, Services,
 };
 
@@ -24,7 +25,7 @@ fn build_transient() -> Local {
     Local(TRANSIENT_BUILDS.fetch_add(1, Ordering::SeqCst) as u32 + 1)
 }
 
-fn erase_transient(_services: &FrozenServices) -> Result<Box<dyn Any>, ErasedInvokeError> {
+fn erase_transient(_services: &Registry) -> Result<Box<dyn Any>, ErasedInvokeError> {
     Ok(Box::new(build_transient()))
 }
 
@@ -35,7 +36,7 @@ fn build_shared() -> Shared {
     Shared(9)
 }
 
-fn erase_shared(_services: &FrozenServices) -> Result<Box<dyn Any>, ErasedInvokeError> {
+fn erase_shared(_services: &Registry) -> Result<Box<dyn Any>, ErasedInvokeError> {
     Ok(Box::new(build_shared()))
 }
 
@@ -43,11 +44,11 @@ const TRANSIENT_ID: ServiceIdentity<Local> = ServiceIdentity::new("erased_transi
 const SHARED_ID: ServiceIdentity<Shared> = ServiceIdentity::new("erased_shared");
 const MANUAL_ID: ServiceIdentity<Local> = ServiceIdentity::new("manual_only");
 
-fn registry() -> FrozenServices {
+fn registry() -> Registry {
     let mut services = Services::new();
     services
         .register(
-            ServiceDescriptor::generated(
+            GeneratedServiceDescriptor::generated(
                 TRANSIENT_ID,
                 ServiceLifetime::Transient,
                 ConstructorMode::Sync,
@@ -59,7 +60,7 @@ fn registry() -> FrozenServices {
         .unwrap();
     services
         .register(
-            ServiceDescriptor::generated(
+            GeneratedServiceDescriptor::generated(
                 SHARED_ID,
                 ServiceLifetime::Singleton,
                 ConstructorMode::Sync,
@@ -70,7 +71,7 @@ fn registry() -> FrozenServices {
         )
         .unwrap();
     services
-        .register(ServiceDescriptor::generated(
+        .register(GeneratedServiceDescriptor::generated(
             MANUAL_ID,
             ServiceLifetime::Transient,
             ConstructorMode::Sync,
@@ -78,7 +79,7 @@ fn registry() -> FrozenServices {
             build_transient as fn() -> Local,
         ))
         .unwrap();
-    services.freeze()
+    services.freeze().unwrap()
 }
 
 #[test]
@@ -87,13 +88,26 @@ fn erased_transient_constructs_each_time_and_singleton_shares_the_typed_cache() 
     SINGLETON_BUILDS.store(0, Ordering::SeqCst);
     let registry = registry();
 
-    let first = registry.resolve_transient_erased(TRANSIENT_ID).unwrap();
-    let second = registry.resolve_transient_erased(TRANSIENT_ID).unwrap();
+    let first = registry
+        .resolver()
+        .resolve_transient_erased(TRANSIENT_ID)
+        .unwrap();
+    let second = registry
+        .resolver()
+        .resolve_transient_erased(TRANSIENT_ID)
+        .unwrap();
     assert_eq!((first.0, second.0), (1, 2));
 
     let handles: Vec<Arc<Shared>> = std::thread::scope(|scope| {
         let workers: Vec<_> = (0..8)
-            .map(|_| scope.spawn(|| registry.resolve_singleton_erased(SHARED_ID).unwrap()))
+            .map(|_| {
+                scope.spawn(|| {
+                    registry
+                        .resolver()
+                        .resolve_singleton_erased(SHARED_ID)
+                        .unwrap()
+                })
+            })
             .collect();
         workers.into_iter().map(|w| w.join().unwrap()).collect()
     });
@@ -102,6 +116,7 @@ fn erased_transient_constructs_each_time_and_singleton_shares_the_typed_cache() 
     assert_eq!(handles[0].0, 9);
 
     let typed = registry
+        .resolver()
         .resolve_singleton::<Shared, fn() -> Shared>(SHARED_ID)
         .unwrap();
     assert!(Arc::ptr_eq(&typed, &handles[0]));
@@ -123,7 +138,7 @@ fn build_retry_typed() -> SharedRetry {
     SharedRetry
 }
 
-fn erase_retry(_services: &FrozenServices) -> Result<Box<dyn Any>, ErasedInvokeError> {
+fn erase_retry(_services: &Registry) -> Result<Box<dyn Any>, ErasedInvokeError> {
     let attempt = RETRY_BUILDS.fetch_add(1, Ordering::SeqCst) + 1;
     if attempt == 1 {
         GATE.owner_block();
@@ -139,7 +154,7 @@ fn build_panic_typed() -> SharedPanic {
     SharedPanic
 }
 
-fn erase_panicking(_services: &FrozenServices) -> Result<Box<dyn Any>, ErasedInvokeError> {
+fn erase_panicking(_services: &Registry) -> Result<Box<dyn Any>, ErasedInvokeError> {
     if PANIC_BUILDS.fetch_add(1, Ordering::SeqCst) == 0 {
         GATE.owner_block();
         panic!("first-panics");
@@ -147,7 +162,7 @@ fn erase_panicking(_services: &FrozenServices) -> Result<Box<dyn Any>, ErasedInv
     Ok(Box::new(SharedPanic))
 }
 
-fn erase_string_failure(_services: &FrozenServices) -> Result<Box<dyn Any>, ErasedInvokeError> {
+fn erase_string_failure(_services: &Registry) -> Result<Box<dyn Any>, ErasedInvokeError> {
     Err(ErasedInvokeError::Constructor(Box::new(
         "kaput-42".to_owned(),
     )))
@@ -162,7 +177,7 @@ fn erased_singleton_retries_after_owner_failure_and_panic() {
     let mut services = Services::new();
     services
         .register(
-            ServiceDescriptor::generated(
+            GeneratedServiceDescriptor::generated(
                 RETRY_ID,
                 ServiceLifetime::Singleton,
                 ConstructorMode::Sync,
@@ -174,7 +189,7 @@ fn erased_singleton_retries_after_owner_failure_and_panic() {
         .unwrap();
     services
         .register(
-            ServiceDescriptor::generated(
+            GeneratedServiceDescriptor::generated(
                 PANIC_ID,
                 ServiceLifetime::Singleton,
                 ConstructorMode::Sync,
@@ -184,17 +199,17 @@ fn erased_singleton_retries_after_owner_failure_and_panic() {
             .with_erased_invoker(erase_panicking),
         )
         .unwrap();
-    let registry = services.freeze();
+    let registry = services.freeze().unwrap();
 
     // The owner blocks until the waiter is entering resolution, then fails;
     // the blocked waiter wakes, retries, and obtains the shared instance.
     GATE.reset();
     let results: Vec<_> = std::thread::scope(|scope| {
-        let owner = scope.spawn(|| registry.resolve_singleton_erased(RETRY_ID));
+        let owner = scope.spawn(|| registry.resolver().resolve_singleton_erased(RETRY_ID));
         GATE.wait_owner_blocked();
         let waiter = scope.spawn(|| {
             GATE.waiter_ready();
-            registry.resolve_singleton_erased(RETRY_ID)
+            registry.resolver().resolve_singleton_erased(RETRY_ID)
         });
         GATE.wait_waiters_ready(1);
         GATE.release();
@@ -209,6 +224,7 @@ fn erased_singleton_retries_after_owner_failure_and_panic() {
         results[1].as_ref().expect("waiter recovered")
     ));
     let typed = registry
+        .resolver()
         .resolve_singleton::<SharedRetry, fn() -> SharedRetry>(RETRY_ID)
         .unwrap();
     assert!(Arc::ptr_eq(&typed, shared[0]));
@@ -217,11 +233,11 @@ fn erased_singleton_retries_after_owner_failure_and_panic() {
     // and the typed path shares the recovered instance.
     GATE.reset();
     let (owner_panicked, recovered) = std::thread::scope(|scope| {
-        let owner = scope.spawn(|| registry.resolve_singleton_erased(PANIC_ID));
+        let owner = scope.spawn(|| registry.resolver().resolve_singleton_erased(PANIC_ID));
         GATE.wait_owner_blocked();
         let waiter = scope.spawn(|| {
             GATE.waiter_ready();
-            registry.resolve_singleton_erased(PANIC_ID)
+            registry.resolver().resolve_singleton_erased(PANIC_ID)
         });
         GATE.wait_waiters_ready(1);
         GATE.release();
@@ -233,6 +249,7 @@ fn erased_singleton_retries_after_owner_failure_and_panic() {
     assert!(owner_panicked);
     assert_eq!(PANIC_BUILDS.load(Ordering::SeqCst), 2);
     let typed = registry
+        .resolver()
         .resolve_singleton::<SharedPanic, fn() -> SharedPanic>(PANIC_ID)
         .unwrap();
     assert!(Arc::ptr_eq(&typed, &recovered));
@@ -243,7 +260,7 @@ fn erased_string_failure_payload_keeps_its_message() {
     let mut services = Services::new();
     services
         .register(
-            ServiceDescriptor::generated(
+            GeneratedServiceDescriptor::generated(
                 STRING_FAILURE_ID,
                 ServiceLifetime::Transient,
                 ConstructorMode::Sync,
@@ -253,8 +270,9 @@ fn erased_string_failure_payload_keeps_its_message() {
             .with_erased_invoker(erase_string_failure),
         )
         .unwrap();
-    let registry = services.freeze();
+    let registry = services.freeze().unwrap();
     let error = registry
+        .resolver()
         .resolve_transient_erased(STRING_FAILURE_ID)
         .err()
         .unwrap();
@@ -270,21 +288,19 @@ fn erased_string_failure_payload_keeps_its_message() {
     );
 }
 
-fn erase_boxed_failure(_services: &FrozenServices) -> Result<Box<dyn Any>, ErasedInvokeError> {
+fn erase_boxed_failure(_services: &Registry) -> Result<Box<dyn Any>, ErasedInvokeError> {
     let boxed: Box<dyn Error + Send + Sync> = Box::new(OuterError(RootError));
     Err(ErasedInvokeError::Constructor(Box::new(boxed)))
 }
 
 const BOXED_FAILURE_ID: ServiceIdentity<Local> = ServiceIdentity::new("erased_boxed_failure");
 
-fn erase_plain_box_failure(_services: &FrozenServices) -> Result<Box<dyn Any>, ErasedInvokeError> {
+fn erase_plain_box_failure(_services: &Registry) -> Result<Box<dyn Any>, ErasedInvokeError> {
     let boxed: Box<dyn Error> = Box::new(OuterError(RootError));
     Err(ErasedInvokeError::Constructor(Box::new(boxed)))
 }
 
-fn erase_outer_string_failure(
-    _services: &FrozenServices,
-) -> Result<Box<dyn Any>, ErasedInvokeError> {
+fn erase_outer_string_failure(_services: &Registry) -> Result<Box<dyn Any>, ErasedInvokeError> {
     Err(ErasedInvokeError::Constructor(Box::new(
         "outer failure".to_owned(),
     )))
@@ -300,7 +316,7 @@ fn erased_boxed_error_payload_preserves_its_source_chain() {
     let mut services = Services::new();
     services
         .register(
-            ServiceDescriptor::generated(
+            GeneratedServiceDescriptor::generated(
                 BOXED_FAILURE_ID,
                 ServiceLifetime::Transient,
                 ConstructorMode::Sync,
@@ -312,7 +328,7 @@ fn erased_boxed_error_payload_preserves_its_source_chain() {
         .unwrap();
     services
         .register(
-            ServiceDescriptor::generated(
+            GeneratedServiceDescriptor::generated(
                 PLAIN_BOX_FAILURE_ID,
                 ServiceLifetime::Transient,
                 ConstructorMode::Sync,
@@ -324,7 +340,7 @@ fn erased_boxed_error_payload_preserves_its_source_chain() {
         .unwrap();
     services
         .register(
-            ServiceDescriptor::generated(
+            GeneratedServiceDescriptor::generated(
                 STRING_OUTER_FAILURE_ID,
                 ServiceLifetime::Transient,
                 ConstructorMode::Sync,
@@ -334,9 +350,10 @@ fn erased_boxed_error_payload_preserves_its_source_chain() {
             .with_erased_invoker(erase_outer_string_failure),
         )
         .unwrap();
-    let registry = services.freeze();
+    let registry = services.freeze().unwrap();
 
     let error = registry
+        .resolver()
         .resolve_transient_erased(BOXED_FAILURE_ID)
         .err()
         .unwrap();
@@ -363,11 +380,13 @@ fn erased_boxed_error_payload_preserves_its_source_chain() {
     // the same failure compares equal, while a message-only payload
     // with the same text (no source) does not.
     let again = registry
+        .resolver()
         .resolve_transient_erased(BOXED_FAILURE_ID)
         .err()
         .unwrap();
     assert_eq!(again, error);
     let string_outer = registry
+        .resolver()
         .resolve_transient_erased(STRING_OUTER_FAILURE_ID)
         .err()
         .unwrap();
@@ -380,6 +399,7 @@ fn erased_boxed_error_payload_preserves_its_source_chain() {
     // A boxed error without the `Send + Sync` markers is the documented
     // message-only fallback: same message, no source.
     let plain = registry
+        .resolver()
         .resolve_transient_erased(PLAIN_BOX_FAILURE_ID)
         .err()
         .unwrap();
@@ -407,7 +427,7 @@ const MANUAL_SHARED_ID: ServiceIdentity<SharedManualSingleton> =
 fn erased_singleton_without_invoker_is_unsupported_even_when_cached() {
     let mut services = Services::new();
     services
-        .register(ServiceDescriptor::generated(
+        .register(GeneratedServiceDescriptor::generated(
             MANUAL_SHARED_ID,
             ServiceLifetime::Singleton,
             ConstructorMode::Sync,
@@ -415,15 +435,17 @@ fn erased_singleton_without_invoker_is_unsupported_even_when_cached() {
             build_manual_shared as fn() -> SharedManualSingleton,
         ))
         .unwrap();
-    let registry = services.freeze();
+    let registry = services.freeze().unwrap();
 
     // Populate the shared cache through the typed path first.
     let typed = registry
+        .resolver()
         .resolve_singleton::<SharedManualSingleton, fn() -> SharedManualSingleton>(MANUAL_SHARED_ID)
         .unwrap();
     assert!(Arc::ptr_eq(
         &typed,
         &registry
+            .resolver()
             .resolve_singleton::<SharedManualSingleton, fn() -> SharedManualSingleton>(
                 MANUAL_SHARED_ID,
             )
@@ -433,10 +455,12 @@ fn erased_singleton_without_invoker_is_unsupported_even_when_cached() {
     // Erased resolution still reports unsupported instead of serving the
     // warm cache slot.
     assert!(matches!(
-        registry.resolve_singleton_erased(MANUAL_SHARED_ID),
-        Err(ResolveError::TypeMismatch {
+        registry
+            .resolver()
+            .resolve_singleton_erased(MANUAL_SHARED_ID),
+        Err(ResolveError::Structural(RegistryError::TypeMismatch {
             name: "manual_shared"
-        })
+        }))
     ));
 }
 
@@ -447,27 +471,29 @@ fn erased_optional_and_manual_descriptors_keep_typed_semantics() {
     let absent: ServiceIdentity<Local> = ServiceIdentity::new("erased_absent");
     assert!(
         registry
+            .resolver()
             .resolve_optional_transient_erased(absent)
             .unwrap()
             .is_none()
     );
     assert!(matches!(
-        registry.resolve_transient_erased(absent),
-        Err(ResolveError::Missing {
+        registry.resolver().resolve_transient_erased(absent),
+        Err(ResolveError::Structural(RegistryError::Missing {
             name: "erased_absent"
-        })
+        }))
     ));
 
     // A descriptor without an erased invoker is a type mismatch erased-side,
     // while the typed path keeps working unchanged.
     assert!(matches!(
-        registry.resolve_transient_erased(MANUAL_ID),
-        Err(ResolveError::TypeMismatch {
+        registry.resolver().resolve_transient_erased(MANUAL_ID),
+        Err(ResolveError::Structural(RegistryError::TypeMismatch {
             name: "manual_only"
-        })
+        }))
     ));
     assert!(
         registry
+            .resolver()
             .resolve_optional_singleton_erased::<Shared>(ServiceIdentity::new("erased_none"))
             .unwrap()
             .is_none()

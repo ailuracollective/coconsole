@@ -233,7 +233,7 @@ fn pin_noninteractive_read_refusal_commits_after_finally() {
     })
     .unwrap();
     let app = Application::new("tool")
-        .services(services.freeze())
+        .services(services.freeze().unwrap())
         .hooks(hooks)
         .commands(commands)
         .unwrap();

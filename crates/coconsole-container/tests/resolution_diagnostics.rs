@@ -12,11 +12,11 @@ mod common;
 use common::required_dep;
 use common::{OuterError, RootError};
 
+use coconsole_container::__macro_support::{ErasedInvokeError, erase_dependency_error};
 use coconsole_container::{
     ConstructorMode, DependencyGraphError, DependencyOwnership, DependencyRequest,
-    ErasedInvokeError, FrozenServices, ResolveError, ServiceDescriptor, ServiceIdentity,
-    ServiceIdentityRef, ServiceLifetime, ServiceRegistrationError, Services,
-    erase_dependency_error,
+    GeneratedServiceDescriptor, Registry, RegistryError, ResolveError, ServiceCompositionError,
+    ServiceIdentity, ServiceIdentityRef, ServiceLifetime, ServiceRegistrationError, Services,
 };
 
 #[derive(Debug)]
@@ -55,7 +55,7 @@ fn missing_dependency_names_service_and_dependency_at_graph_and_runtime() {
 
     let mut services = Services::new();
     services
-        .register(ServiceDescriptor::generated(
+        .register(GeneratedServiceDescriptor::generated(
             A_ID,
             ServiceLifetime::Transient,
             ConstructorMode::Sync,
@@ -64,7 +64,7 @@ fn missing_dependency_names_service_and_dependency_at_graph_and_runtime() {
         ))
         .unwrap();
     services
-        .register(ServiceDescriptor::generated(
+        .register(GeneratedServiceDescriptor::generated(
             B_ID,
             ServiceLifetime::Transient,
             ConstructorMode::Sync,
@@ -72,11 +72,11 @@ fn missing_dependency_names_service_and_dependency_at_graph_and_runtime() {
             || B,
         ))
         .unwrap();
-    let registry = services.freeze();
-
-    // Static validation attributes the failure to both endpoint names and
-    // carries no hidden cause behind the graph error itself.
-    let graph_err = registry.validate().unwrap_err();
+    let graph_err = match services.freeze() {
+        Err(ServiceCompositionError::Graph(error)) => error,
+        Err(other) => panic!("unexpected error: {other:?}"),
+        Ok(_) => panic!("expected missing dependency rejection"),
+    };
     assert_eq!(
         graph_err,
         DependencyGraphError::MissingRequired {
@@ -90,18 +90,16 @@ fn missing_dependency_names_service_and_dependency_at_graph_and_runtime() {
     );
     assert!(graph_err.source().is_none());
 
-    // Resolution surfaces the same failure under the graph prefix, still
-    // without constructing anything.
-    let resolve_err = registry.resolve_transient::<A, fn() -> A>(A_ID);
-    assert_eq!(
-        format!("{}", resolve_err.unwrap_err()),
-        "invalid declared dependency graph: service 'b' requires missing dependency 'missing'"
-    );
-
     // A runtime lookup of an unregistered key reports the key alone.
-    let empty = Services::new().freeze();
-    let missing = empty.resolve_transient::<A, fn() -> A>(A_ID).unwrap_err();
-    assert_eq!(missing, ResolveError::Missing { name: "a" });
+    let empty = Services::new().freeze().unwrap();
+    let missing = empty
+        .resolver()
+        .resolve_transient::<A, fn() -> A>(A_ID)
+        .unwrap_err();
+    assert_eq!(
+        missing,
+        ResolveError::Structural(RegistryError::Missing { name: "a" })
+    );
     assert_eq!(format!("{missing}"), "service 'a' is not registered");
     assert!(missing.source().is_none());
 }
@@ -112,7 +110,7 @@ fn registration_diagnostics_name_the_rejected_key_and_keep_the_builder_usable() 
 
     let mut services = Services::new();
     services
-        .register(ServiceDescriptor::generated(
+        .register(GeneratedServiceDescriptor::generated(
             CACHE_ID,
             ServiceLifetime::Transient,
             ConstructorMode::Sync,
@@ -122,7 +120,7 @@ fn registration_diagnostics_name_the_rejected_key_and_keep_the_builder_usable() 
         .unwrap();
 
     let duplicate = services
-        .register(ServiceDescriptor::generated(
+        .register(GeneratedServiceDescriptor::generated(
             CACHE_ID,
             ServiceLifetime::Transient,
             ConstructorMode::Sync,
@@ -141,23 +139,8 @@ fn registration_diagnostics_name_the_rejected_key_and_keep_the_builder_usable() 
     );
     assert!(duplicate.source().is_none());
 
-    let manual = services
-        .register(ServiceDescriptor::new(
-            ServiceIdentity::<A>::new("manual"),
-            ServiceLifetime::Transient,
-            ConstructorMode::Sync,
-            &[],
-            build_a as fn() -> A,
-        ))
-        .unwrap_err();
-    assert_eq!(
-        manual,
-        ServiceRegistrationError::NotGenerated { name: "manual" }
-    );
-    assert_eq!(format!("{manual}"), "service 'manual' is not generated");
-
     let ghost = services
-        .replace(ServiceDescriptor::generated(
+        .replace(GeneratedServiceDescriptor::generated(
             ServiceIdentity::<A>::new("ghost"),
             ServiceLifetime::Transient,
             ConstructorMode::Sync,
@@ -169,7 +152,7 @@ fn registration_diagnostics_name_the_rejected_key_and_keep_the_builder_usable() 
     assert_eq!(format!("{ghost}"), "service 'ghost' is not registered");
 
     // The builder survives every rejected declaration above.
-    let registry = services.freeze();
+    let registry = services.freeze().unwrap();
     assert_eq!(registry.len(), 1);
     assert!(registry.contains("cache"));
 }
@@ -186,7 +169,7 @@ fn incompatible_dependency_diagnostics_attribute_both_sides() {
     const TYPE_DEPS: &[DependencyRequest] = &[required_dep(A_ID.as_ref(), TypeId::of::<Other>())];
     let mut services = Services::new();
     services
-        .register(ServiceDescriptor::generated(
+        .register(GeneratedServiceDescriptor::generated(
             A_ID,
             ServiceLifetime::Transient,
             ConstructorMode::Sync,
@@ -195,7 +178,7 @@ fn incompatible_dependency_diagnostics_attribute_both_sides() {
         ))
         .unwrap();
     services
-        .register(ServiceDescriptor::generated(
+        .register(GeneratedServiceDescriptor::generated(
             B_ID,
             ServiceLifetime::Transient,
             ConstructorMode::Sync,
@@ -203,8 +186,11 @@ fn incompatible_dependency_diagnostics_attribute_both_sides() {
             || B,
         ))
         .unwrap();
-    let registry = services.freeze();
-    let err = registry.validate().unwrap_err();
+    let err = match services.freeze() {
+        Err(ServiceCompositionError::Graph(error)) => error,
+        Err(other) => panic!("unexpected error: {other:?}"),
+        Ok(_) => panic!("expected type mismatch rejection"),
+    };
     assert_eq!(
         err,
         DependencyGraphError::TypeMismatch {
@@ -231,7 +217,7 @@ fn incompatible_dependency_diagnostics_attribute_both_sides() {
     )];
     let mut services = Services::new();
     services
-        .register(ServiceDescriptor::generated(
+        .register(GeneratedServiceDescriptor::generated(
             A_ID,
             ServiceLifetime::Transient,
             ConstructorMode::Sync,
@@ -240,7 +226,7 @@ fn incompatible_dependency_diagnostics_attribute_both_sides() {
         ))
         .unwrap();
     services
-        .register(ServiceDescriptor::generated(
+        .register(GeneratedServiceDescriptor::generated(
             B_ID,
             ServiceLifetime::Transient,
             ConstructorMode::Sync,
@@ -248,8 +234,11 @@ fn incompatible_dependency_diagnostics_attribute_both_sides() {
             || B,
         ))
         .unwrap();
-    let registry = services.freeze();
-    let err = registry.validate().unwrap_err();
+    let err = match services.freeze() {
+        Err(ServiceCompositionError::Graph(error)) => error,
+        Err(other) => panic!("unexpected error: {other:?}"),
+        Ok(_) => panic!("expected ownership mismatch rejection"),
+    };
     assert_eq!(
         err,
         DependencyGraphError::OwnershipMismatch {
@@ -274,7 +263,7 @@ fn constructor_failure_preserves_the_cause_chain_typed() {
     let typed_services = {
         let mut services = Services::new();
         services
-            .register(ServiceDescriptor::generated(
+            .register(GeneratedServiceDescriptor::generated(
                 OUTER_ID,
                 ServiceLifetime::Transient,
                 ConstructorMode::Sync,
@@ -282,9 +271,10 @@ fn constructor_failure_preserves_the_cause_chain_typed() {
                 build_outer as fn() -> Result<Local, OuterError>,
             ))
             .unwrap();
-        services.freeze()
+        services.freeze().unwrap()
     };
     let typed = typed_services
+        .resolver()
         .resolve_transient::<Local, fn() -> Result<Local, OuterError>>(OUTER_ID)
         .unwrap_err();
     assert_eq!(
@@ -306,13 +296,16 @@ const DEP_A_ID: ServiceIdentity<DepA> = ServiceIdentity::new("a");
 const DEP_B_ID: ServiceIdentity<DepB> = ServiceIdentity::new("b");
 const DEP_B_DEPS: &[DependencyRequest] = &[required_dep(DEP_A_ID.as_ref(), TypeId::of::<DepA>())];
 
-fn erase_dep_a(_services: &FrozenServices) -> Result<Box<dyn Any>, ErasedInvokeError> {
+fn erase_dep_a(_services: &Registry) -> Result<Box<dyn Any>, ErasedInvokeError> {
     let boxed: Box<dyn Error + Send + Sync> = Box::new(OuterError(RootError));
     Err(ErasedInvokeError::Constructor(Box::new(boxed)))
 }
 
-fn erase_dep_b(services: &FrozenServices) -> Result<Box<dyn Any>, ErasedInvokeError> {
-    match services.resolve_transient_erased::<DepA>(DEP_A_ID) {
+fn erase_dep_b(services: &Registry) -> Result<Box<dyn Any>, ErasedInvokeError> {
+    match services
+        .resolver()
+        .resolve_transient_erased::<DepA>(DEP_A_ID)
+    {
         Ok(_a) => Ok(Box::new(DepB)),
         Err(error) => Err(ErasedInvokeError::Dependency(erase_dependency_error(
             "a", error,
@@ -325,7 +318,7 @@ fn dependency_failure_names_the_declared_dependency_and_keeps_the_chain() {
     let mut services = Services::new();
     services
         .register(
-            ServiceDescriptor::generated(
+            GeneratedServiceDescriptor::generated(
                 DEP_A_ID,
                 ServiceLifetime::Transient,
                 ConstructorMode::Sync,
@@ -337,7 +330,7 @@ fn dependency_failure_names_the_declared_dependency_and_keeps_the_chain() {
         .unwrap();
     services
         .register(
-            ServiceDescriptor::generated(
+            GeneratedServiceDescriptor::generated(
                 DEP_B_ID,
                 ServiceLifetime::Transient,
                 ConstructorMode::Sync,
@@ -347,9 +340,12 @@ fn dependency_failure_names_the_declared_dependency_and_keeps_the_chain() {
             .with_erased_invoker(erase_dep_b),
         )
         .unwrap();
-    let registry = services.freeze();
+    let registry = services.freeze().unwrap();
 
-    let err = registry.resolve_transient_erased(DEP_B_ID).unwrap_err();
+    let err = registry
+        .resolver()
+        .resolve_transient_erased(DEP_B_ID)
+        .unwrap_err();
     assert!(matches!(err, ResolveError::Dependency(_)), "{err:?}");
 
     // Every hop stays attributable: the outer resolution, the erased

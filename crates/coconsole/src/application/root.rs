@@ -1,7 +1,11 @@
 //! `RootApplication` process entry points: run, run_async, and
 //! framework-owned Tokio execution for a standalone root.
 
+#[cfg(feature = "tokio")]
+use crate::execution::TokioFlavor;
 use std::ffi::OsString;
+
+use std::process::ExitCode;
 
 use super::*;
 use crate::console::{DiagnosticCapture, DiagnosticCaptureFuture};
@@ -9,10 +13,12 @@ use crate::core_contracts::command::ExecutionMode;
 use crate::core_contracts::error::CommandError;
 use crate::dispatch::{AsyncDispatch, SyncDispatch, invoke, invoke_async};
 use crate::execution::{
-    SyncOutcome, execute_full, execute_full_async, generated_invocation_context, parse,
-    resolve_output_mode,
+    SyncOutcome, execute_full, execute_full_async, generated_invocation_cancellation,
+    generated_invocation_context, parse, resolve_output_mode,
 };
 use crate::parser::{Invocation, Parser};
+use crate::{HookSet, commands::CommandDescriptor, execution::ExecOutcome, output::OutputMode};
+use coconsole_container::Registry;
 
 #[cfg(feature = "tokio")]
 use crate::execution::execute_tokio_full_with;
@@ -69,7 +75,7 @@ impl<D> RootApplication<D> {
         self.application.name()
     }
 
-    pub(crate) fn services(&self) -> Option<&FrozenServices> {
+    pub(crate) fn services(&self) -> Option<&Registry> {
         self.application.services.as_ref()
     }
 
@@ -354,6 +360,7 @@ impl<D> RootApplication<D> {
                 let _capture_guard = capture.enter();
                 let (result, secondary) = invoke(SyncDispatch {
                     context: &mut context,
+                    cancellation: generated_invocation_cancellation(),
                     input,
                     globals: None,
                     services: self.services(),
@@ -411,7 +418,6 @@ impl<D> RootApplication<D> {
         input: &Invocation,
         per_call_mode: Option<OutputMode>,
     ) -> ExecOutcome {
-        let mut context = generated_invocation_context(self.name(), input, ExecutionMode::Async);
         let descriptor = root_descriptor(self);
         let output_mode = resolve_output_mode(per_call_mode, input, descriptor.machine_disabled());
         // Handler diagnostic capture: entered per poll
@@ -420,7 +426,7 @@ impl<D> RootApplication<D> {
         let (result, secondary) = DiagnosticCaptureFuture::new(
             capture.clone(),
             invoke_async(AsyncDispatch {
-                context: &mut context,
+                cancellation: generated_invocation_cancellation(),
                 input,
                 globals: None,
                 services: self.services(),

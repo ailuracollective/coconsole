@@ -5,7 +5,7 @@ use std::ffi::OsString;
 
 use crate::core_contracts::error::CommandError;
 use crate::core_contracts::metadata::PublicInput;
-use coconsole_container::FrozenServices;
+use coconsole_container::Registry;
 
 use crate::{CommandSet, HookSet};
 
@@ -25,7 +25,7 @@ macro_rules! nested_plain {
             name: &str,
             commands: &CommandSet,
             globals: &'static [PublicInput<'static>],
-            services: Option<&FrozenServices>,
+            services: Option<&Registry>,
             hooks: Option<&HookSet>,
             version: Option<&str>,
             args: I,
@@ -46,7 +46,7 @@ macro_rules! nested_plain {
             name: &str,
             commands: &CommandSet,
             globals: &'static [PublicInput<'static>],
-            services: Option<&FrozenServices>,
+            services: Option<&Registry>,
             hooks: Option<&HookSet>,
             version: Option<&str>,
             args: I,
@@ -68,7 +68,7 @@ macro_rules! nested_plain {
             name: &str,
             commands: &CommandSet,
             globals: &'static [PublicInput<'static>],
-            services: Option<&FrozenServices>,
+            services: Option<&Registry>,
             hooks: Option<&HookSet>,
             version: Option<&str>,
             flavor: TokioFlavor,

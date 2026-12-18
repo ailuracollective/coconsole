@@ -252,7 +252,7 @@ fn adapter_impl(
             fn __invoke_async<'a>(
                 #input: &'a #facade::__internal::Invocation,
                 #globals: ::core::option::Option<::std::boxed::Box<dyn ::std::any::Any>>,
-                #services: ::core::option::Option<&'a #facade::__internal::FrozenServices>,
+                #services: ::core::option::Option<&'a #facade::__internal::Registry>,
                 #cancellation: ::std::sync::Arc<dyn #facade::__internal::CancellationSource>,
                 #output_mode: #facade::__internal::OutputMode,
             ) -> ::core::pin::Pin<::std::boxed::Box<dyn ::core::future::Future<Output = ::core::result::Result<::std::boxed::Box<dyn ::core::any::Any>, #facade::__internal::CommandError>> + ::core::marker::Send + 'a>> {
@@ -277,7 +277,7 @@ fn adapter_impl(
         fn __invoke_sync(
             #input: &#facade::__internal::Invocation,
             #globals: ::core::option::Option<::std::boxed::Box<dyn ::std::any::Any>>,
-            #services: ::core::option::Option<&#facade::__internal::FrozenServices>,
+            #services: ::core::option::Option<&#facade::__internal::Registry>,
             #cancellation: ::std::sync::Arc<dyn #facade::__internal::CancellationSource>,
             #output_mode: #facade::__internal::OutputMode,
         ) -> ::core::result::Result<

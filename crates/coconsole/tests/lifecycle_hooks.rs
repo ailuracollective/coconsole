@@ -199,7 +199,7 @@ fn same_name_under_different_kinds_is_not_a_duplicate() {
 fn generated_adapters_are_stored_and_invoke_with_frozen_services() {
     let mut services = Services::new();
     services.register(records::config::SERVICE).unwrap();
-    let registry = services.freeze();
+    let registry = services.freeze().unwrap();
 
     let set = Hooks::compose(|hooks| {
         hooks.register(records::record_before::HOOK);

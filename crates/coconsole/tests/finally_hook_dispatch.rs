@@ -344,7 +344,7 @@ mod probes {
     use std::cell::RefCell;
 
     use crate::common::{SyncOutcome, execute_nested_async, execute_root, execute_root_async};
-    use coconsole::{Application, CommandError, Commands, FrozenServices, Hooks, command};
+    use coconsole::{Application, CommandError, Commands, Hooks, Registry, command};
     use coconsole_test_support::complete;
 
     thread_local! {
@@ -450,7 +450,7 @@ mod probes {
         Err(CommandError::general("async handler boom"))
     }
 
-    fn registry() -> FrozenServices {
+    fn registry() -> Registry {
         crate::common::registry_with(|services| {
             services.register(hooks::token::SERVICE).unwrap();
         })

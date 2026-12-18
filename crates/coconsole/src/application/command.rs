@@ -1,7 +1,16 @@
 //! `CommandApplication` process entry points: run, run_async, and
 //! framework-owned Tokio execution for a composed command tree.
 
+#[cfg(feature = "tokio")]
+use crate::execution::TokioFlavor;
+use std::process::ExitCode;
+
 use super::*;
+use crate::{
+    CommandSet,
+    execution::{ExecOutcome, TreeExec},
+    output::OutputMode,
+};
 
 /// A validated hierarchical application, without a standalone root command.
 pub struct CommandApplication {

@@ -114,7 +114,7 @@ fn sync_nested_display_constructs_no_services() {
 
     let mut services = Services::new();
     services.register(declarations::repo::SERVICE).unwrap();
-    let registry = services.freeze();
+    let registry = services.freeze().unwrap();
     let commands = Commands::compose(|commands| {
         commands.register(show::COMMAND);
     })
@@ -173,7 +173,7 @@ fn async_root_display_constructs_no_services() {
     services.register(declarations::depot::SERVICE).unwrap();
     services.register(declarations::base::SERVICE).unwrap();
     let app = Application::new("tool")
-        .services(services.freeze())
+        .services(services.freeze().unwrap())
         .root(total::COMMAND)
         .unwrap();
 
@@ -206,7 +206,7 @@ fn async_nested_display_constructs_no_services() {
 
     let mut services = Services::new();
     services.register(declarations::depot::SERVICE).unwrap();
-    let registry = services.freeze();
+    let registry = services.freeze().unwrap();
     let commands = Commands::compose(|commands| {
         commands.register(show::COMMAND);
     })
@@ -235,7 +235,7 @@ fn parser_introspection_constructs_no_services() {
     let mut services = Services::new();
     services.register(declarations::repo::SERVICE).unwrap();
     let app = Application::new("tool")
-        .services(services.freeze())
+        .services(services.freeze().unwrap())
         .root(show::COMMAND)
         .unwrap();
     let commands = Commands::compose(|commands| {
@@ -312,7 +312,7 @@ fn tokio_root_display_starts_no_runtime_or_service() {
     let mut services = Services::new();
     services.register(declarations::depot::SERVICE).unwrap();
     let app = Application::new("tool")
-        .services(services.freeze())
+        .services(services.freeze().unwrap())
         .root(total::COMMAND)
         .unwrap();
 
@@ -356,7 +356,7 @@ fn tokio_nested_display_starts_no_runtime_or_service() {
 
     let mut services = Services::new();
     services.register(declarations::depot::SERVICE).unwrap();
-    let registry = services.freeze();
+    let registry = services.freeze().unwrap();
     let commands = Commands::compose(|commands| {
         commands.register(show::COMMAND);
     })

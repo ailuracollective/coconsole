@@ -1,11 +1,12 @@
-//! Facade-owned cooperative cancellation token: the production
-//! [`CancellationSource`] implementation behind core's contract.
+//! Facade-owned cooperative cancellation contract and its production
+//! token implementation.
 //!
 //! Clones share one state: cancelling through any clone is observable
 //! through every clone, and [`cancelled`](Self::cancelled) futures wake
 //! then. Cancellation never forcibly interrupts blocking work, and
 //! panics are not converted into cancellation outcomes.
 
+use std::any::Any;
 use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
@@ -13,7 +14,27 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::task::{Context, Poll, Waker};
 
-use crate::core_contracts::lifecycle::CancellationSource;
+/// Source of cooperative cancellation requests for one invocation.
+///
+/// Clones of the owning handle share one state: cancelling through
+/// any clone is observable through every clone, and
+/// [`cancelled`](Self::cancelled) futures wake then.
+pub trait CancellationSource: Any + Send + Sync {
+    /// Whether cancellation has been requested through any clone.
+    fn is_cancelled(&self) -> bool;
+
+    /// Requests cancellation. Idempotent: later requests have no effect.
+    fn cancel(&self);
+
+    /// Resolves once cancellation has been requested through any clone.
+    ///
+    /// If cancellation was already requested, the future is
+    /// immediately ready.
+    fn cancelled(&self) -> Pin<Box<dyn Future<Output = ()> + Send + '_>>;
+
+    /// A short diagnostic label naming this source implementation.
+    fn debug_label(&self) -> &'static str;
+}
 
 /// Cooperative cancellation request and observation for one invocation.
 #[derive(Clone)]

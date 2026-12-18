@@ -9,6 +9,20 @@ use std::collections::HashSet;
 
 use super::input::{FlagSpec, InputKind, PublicInput};
 
+/// The kind of collision between public input declarations.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub enum InputCollisionKind {
+    /// Two inputs share the same effective name.
+    DuplicateName,
+    /// An alias conflicts with a name or another alias.
+    DuplicateAlias,
+    /// Two named options share the same short flag.
+    DuplicateShort,
+    /// A name conflicts with an alias.
+    NameConflictsWithAlias,
+}
+
 /// A collision detected while validating public input declarations.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct InputCollision<'a> {
@@ -28,20 +42,6 @@ impl<'a> InputCollision<'a> {
     pub const fn name(&self) -> &'a str {
         self.name
     }
-}
-
-/// The kind of collision between public input declarations.
-#[non_exhaustive]
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
-pub enum InputCollisionKind {
-    /// Two inputs share the same effective name.
-    DuplicateName,
-    /// An alias conflicts with a name or another alias.
-    DuplicateAlias,
-    /// Two named options share the same short flag.
-    DuplicateShort,
-    /// A name conflicts with an alias.
-    NameConflictsWithAlias,
 }
 
 /// Returns the first collision among the effective inputs of a command.

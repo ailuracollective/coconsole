@@ -1,30 +1,32 @@
 //! Declared-graph validation over projected nodes: cycle detection and
 //! sync-handler mode checks. Projection from frozen entries and the
-//! `FrozenServices` validation entry points live with the registry
+//! Frozen-registry validation entry points live with the registry
 //! (`registry::frozen`); this module owns the graph algorithms.
 
 use std::any::TypeId;
 
-use super::{NodeIndex, build_node_index};
+use crate::registry::NameIndex;
 use crate::{DependencyGraph, DependencyGraphError, DependencyNode};
 
-/// Node registered under `name`, if any. Later duplicate names win, as
-/// they did in the collected map this index replaces.
+use super::projection::build_node_index;
+
+/// Node registered under `name`, if any. First duplicate names win through
+/// the shared `NameIndex` policy.
 fn node_at<'a>(
     nodes: &'a [DependencyNode],
-    index: &NodeIndex,
+    index: &NameIndex,
     name: &str,
 ) -> Option<&'a DependencyNode> {
-    index.get(name).map(|&position| &nodes[position])
+    index.get(name).map(|position| &nodes[position])
 }
 
-/// Index position of `name` (last registration wins, as in `node_at`).
+/// Index position of `name` (first registration wins, as in `node_at`).
 /// Callers pass names drawn from the indexed nodes or their resolved
 /// successors, so the position always exists.
-fn position(index: &NodeIndex, name: &str) -> usize {
-    *index
+fn position(index: &NameIndex, name: &str) -> usize {
+    index
         .get(name)
-        .expect("node names are indexed by build_node_index")
+        .expect("node names are indexed by NameIndex")
 }
 
 /// Registered successors of `node`, iterated without collecting them:
@@ -33,7 +35,7 @@ fn position(index: &NodeIndex, name: &str) -> usize {
 fn successors<'a>(
     node: &'a DependencyNode,
     nodes: &'a [DependencyNode],
-    index: &'a NodeIndex,
+    index: &'a NameIndex,
 ) -> impl Iterator<Item = &'a DependencyNode> + 'a {
     node.dependencies
         .iter()
@@ -47,9 +49,10 @@ fn successors<'a>(
 impl DependencyGraph {
     /// Validates the declared graph without constructing services.
     pub fn validate(&self) -> Result<(), DependencyGraphError> {
-        let index = build_node_index(&self.nodes);
-        let reachable = sync_async_reachable(&self.nodes, &index);
-        validate_indexed(&self.nodes, &index, &reachable)
+        let nodes = self.nodes();
+        let index = build_node_index(nodes);
+        let reachable = sync_async_reachable(nodes, &index);
+        validate_indexed(nodes, &index, &reachable)
     }
 
     /// Validates the dependencies reachable from a synchronous handler
@@ -66,9 +69,10 @@ impl DependencyGraph {
         handler: &'static str,
         roots: &[&'static str],
     ) -> Result<(), DependencyGraphError> {
-        let index = build_node_index(&self.nodes);
-        let reachable = sync_async_reachable(&self.nodes, &index);
-        validate_sync_handler_indexed(handler, roots, &self.nodes, &index, &reachable)
+        let nodes = self.nodes();
+        let index = build_node_index(nodes);
+        let reachable = sync_async_reachable(nodes, &index);
+        validate_sync_handler_indexed(handler, roots, nodes, &index, &reachable)
     }
 }
 
@@ -76,7 +80,7 @@ impl DependencyGraph {
 /// one immutable graph builds the index only once.
 pub(crate) fn validate_indexed(
     nodes: &[DependencyNode],
-    index: &NodeIndex,
+    index: &NameIndex,
     reachable: &[bool],
 ) -> Result<(), DependencyGraphError> {
     for node in nodes {
@@ -141,7 +145,7 @@ pub(crate) fn validate_sync_handler_indexed(
     handler: &'static str,
     roots: &[&'static str],
     nodes: &[DependencyNode],
-    index: &NodeIndex,
+    index: &NameIndex,
     reachable: &[bool],
 ) -> Result<(), DependencyGraphError> {
     for root_name in roots {
@@ -173,7 +177,7 @@ pub(crate) fn validate_sync_handler_indexed(
 /// Computed once per validation by reverse propagation from async
 /// edges, so a clean graph costs one O(V+E) pass instead of a fresh
 /// DFS allocation set per root.
-pub(crate) fn sync_async_reachable(nodes: &[DependencyNode], index: &NodeIndex) -> Vec<bool> {
+pub(super) fn sync_async_reachable(nodes: &[DependencyNode], index: &NameIndex) -> Vec<bool> {
     let mut reachable = vec![false; nodes.len()];
     let mut predecessors: Vec<Vec<usize>> = vec![Vec::new(); nodes.len()];
     let mut queue: Vec<usize> = Vec::new();
@@ -211,7 +215,7 @@ fn sync_async_path(
     root: &DependencyNode,
     root_pos: usize,
     nodes: &[DependencyNode],
-    index: &NodeIndex,
+    index: &NameIndex,
     reachable: &[bool],
 ) -> Option<Vec<&'static str>> {
     if !reachable[root_pos] {
@@ -220,7 +224,7 @@ fn sync_async_path(
     fn dfs(
         current: &DependencyNode,
         nodes: &[DependencyNode],
-        index: &NodeIndex,
+        index: &NameIndex,
         reachable: &[bool],
         visited: &mut [bool],
         path: &mut Vec<&'static str>,
@@ -258,7 +262,7 @@ fn sync_async_path(
 }
 
 /// First declared cycle through the node edges, as a name path, if any.
-fn declared_cycle_path(nodes: &[DependencyNode], index: &NodeIndex) -> Option<Vec<&'static str>> {
+fn declared_cycle_path(nodes: &[DependencyNode], index: &NameIndex) -> Option<Vec<&'static str>> {
     // 0 = unvisited, 1 = visiting, 2 = done, by index position.
     let mut color: Vec<u8> = vec![0; nodes.len()];
     let mut stack: Vec<&'static str> = Vec::new();
@@ -266,7 +270,7 @@ fn declared_cycle_path(nodes: &[DependencyNode], index: &NodeIndex) -> Option<Ve
     fn dfs(
         current: &'static str,
         nodes: &[DependencyNode],
-        index: &NodeIndex,
+        index: &NameIndex,
         color: &mut [u8],
         stack: &mut Vec<&'static str>,
     ) -> Option<Vec<&'static str>> {
@@ -301,7 +305,7 @@ fn declared_cycle_path(nodes: &[DependencyNode], index: &NodeIndex) -> Option<Ve
         None
     }
 
-    for key in index.keys().copied() {
+    for key in index.keys() {
         if color[position(index, key)] == 0
             && let Some(cycle) = dfs(key, nodes, index, &mut color, &mut stack)
         {
@@ -329,7 +333,6 @@ mod tests {
             constructor_mode: ConstructorMode::Sync,
             dependencies,
             binding_target,
-            generated: true,
         }
     }
 

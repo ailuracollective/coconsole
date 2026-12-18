@@ -13,10 +13,11 @@ mod tree;
 pub use abi::TokioFlavor;
 pub(crate) use abi::resolve_output_mode;
 pub use abi::{
-    AsyncAdapter, SyncAdapter, SyncOutcome, generated_invocation_context, missing_service_registry,
-    resolve_service_error, validate_sync_handler,
+    AsyncAdapter, SyncAdapter, SyncOutcome, generated_invocation_cancellation,
+    generated_invocation_context, missing_service_registry, resolve_service_error,
+    validate_sync_handler,
 };
-pub use cancellation::CancellationToken;
+pub use cancellation::{CancellationSource, CancellationToken};
 pub(crate) use fold::{ExecOutcome, execute_full, execute_full_async, parse, plain_result};
 #[cfg(feature = "tokio")]
 pub use nested::execute_nested_tokio;
@@ -27,7 +28,10 @@ mod globals;
 mod planned;
 
 pub use globals::{GlobalFlags, generated_globals, take_globals};
-pub use planned::{Confirmer, run_planned};
+pub use planned::{
+    Authorization, Confirmer, Plan, PlannedDecision, PlannedOutcome, ProtectionBlocked,
+    planned_decision, run_planned,
+};
 
 mod root;
 

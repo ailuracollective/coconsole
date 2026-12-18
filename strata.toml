@@ -80,7 +80,7 @@ allow = []
 
 [[forbid]]
 name = "graph-frozen-services"
-patterns = ["FrozenServices"]
+patterns = ["Registry"]
 crates = ["coconsole-container"]
 dirs = ["src/registry/graph"]
 allow = []

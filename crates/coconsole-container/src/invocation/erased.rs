@@ -5,14 +5,14 @@ use std::any::Any;
 use std::future::Future;
 use std::pin::Pin;
 
-use crate::FrozenServices;
+use crate::Registry;
 
 /// Erased synchronous invocation emitted by a service declaration.
 ///
 /// Boxes the constructed value; failures carry the source where the error
 /// type supports it (see [`ErasedConstructorError`]).
 #[doc(hidden)]
-pub type ErasedServiceInvoker = fn(&FrozenServices) -> Result<Box<dyn Any>, ErasedInvokeError>;
+pub type ErasedServiceInvoker = fn(&Registry) -> Result<Box<dyn Any>, ErasedInvokeError>;
 
 /// Boxed future returned by an erased asynchronous invoker. Polling it is
 /// the executor's job; sync constructors inside may block the polling thread.
@@ -22,10 +22,11 @@ pub type ErasedAsyncFuture<'a> =
 
 /// Function pointer erasing an asynchronous constructor invocation.
 #[doc(hidden)]
-pub type ErasedAsyncServiceInvoker = for<'a> fn(&'a FrozenServices) -> ErasedAsyncFuture<'a>;
+pub type ErasedAsyncServiceInvoker = for<'a> fn(&'a Registry) -> ErasedAsyncFuture<'a>;
 
 /// Failure mode of an erased invocation.
 #[doc(hidden)]
+#[non_exhaustive]
 pub enum ErasedInvokeError {
     /// The descriptor carries no erased invoker for the requested mode (for
     /// example a manual descriptor).

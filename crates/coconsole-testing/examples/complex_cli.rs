@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// The proc macros resolve the facade as this crate for in-package
 /// examples, so generated `crate::__internal::...` paths land here.
 pub use coconsole::__internal;
-pub use coconsole::FrozenServices;
+pub use coconsole::Registry;
 
 use coconsole::__internal::{
     NativeValue, PreservedNative, declare_console_globals, normalize_command_output_preserved_for,
@@ -276,7 +276,7 @@ pub fn build_app() -> Result<coconsole::CommandApplication, RegistrationError> {
         .expect("service registers");
     Application::new("tool")
         .version("1.2.3")
-        .services(services.freeze())
+        .services(services.freeze().unwrap())
         .hooks(hooks())
         .commands(command_set()?)
 }

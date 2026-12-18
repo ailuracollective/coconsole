@@ -25,9 +25,10 @@ use std::any::Any;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
+use coconsole_container::__macro_support::ErasedInvokeError;
 use coconsole_container::{
-    ConstructorMode, ErasedInvokeError, FrozenServices, ResolveError, ServiceDescriptor,
-    ServiceIdentity, ServiceLifetime, Services,
+    ConstructorMode, GeneratedServiceDescriptor, Registry, ResolveError, ServiceIdentity,
+    ServiceLifetime, Services,
 };
 
 #[derive(Debug, PartialEq)]
@@ -55,7 +56,7 @@ fn build_retry_cache() -> BuildResult {
     }
 }
 
-fn erase_retry(_services: &FrozenServices) -> Result<Box<dyn Any>, ErasedInvokeError> {
+fn erase_retry(_services: &Registry) -> Result<Box<dyn Any>, ErasedInvokeError> {
     match build_retry_cache() {
         Ok(value) => Ok(Box::new(value)),
         Err(message) => Err(ErasedInvokeError::Constructor(Box::new(message.to_owned()))),
@@ -64,11 +65,11 @@ fn erase_retry(_services: &FrozenServices) -> Result<Box<dyn Any>, ErasedInvokeE
 
 const RETRY_ID: ServiceIdentity<RetryCache> = ServiceIdentity::new("retry_cache");
 
-fn registry() -> FrozenServices {
+fn registry() -> Registry {
     let mut services = Services::new();
     services
         .register(
-            ServiceDescriptor::generated(
+            GeneratedServiceDescriptor::generated(
                 RETRY_ID,
                 ServiceLifetime::Singleton,
                 ConstructorMode::Sync,
@@ -78,13 +79,15 @@ fn registry() -> FrozenServices {
             .with_erased_invoker(erase_retry),
         )
         .unwrap();
-    services.freeze()
+    services.freeze().unwrap()
 }
 
 type ResolveResult = Result<Arc<RetryCache>, ResolveError<&'static str>>;
 
-fn resolve_in(registry: &coconsole_container::FrozenServices) -> ResolveResult {
-    registry.resolve_singleton::<RetryCache, fn() -> BuildResult>(RETRY_ID)
+fn resolve_in(registry: &coconsole_container::Registry) -> ResolveResult {
+    registry
+        .resolver()
+        .resolve_singleton::<RetryCache, fn() -> BuildResult>(RETRY_ID)
 }
 
 #[test]
@@ -251,6 +254,7 @@ fn optional_registered_failure_is_an_error_not_none_and_recovers() {
 
     // Registered key, failing constructor: an error, never `None`.
     let err = registry
+        .resolver()
         .resolve_optional_singleton::<RetryCache, fn() -> BuildResult>(RETRY_ID)
         .expect_err("registered failure must propagate");
     assert_eq!(err, ResolveError::Constructor("boom"));
@@ -258,12 +262,14 @@ fn optional_registered_failure_is_an_error_not_none_and_recovers() {
     // Absence is still the only `None`.
     let absent: ServiceIdentity<RetryCache> = ServiceIdentity::new("absent_cache");
     let none = registry
+        .resolver()
         .resolve_optional_singleton::<RetryCache, fn() -> BuildResult>(absent)
         .unwrap();
     assert!(none.is_none());
 
     // The released attempt lets the next request publish the shared success.
     let recovered = registry
+        .resolver()
         .resolve_optional_singleton::<RetryCache, fn() -> BuildResult>(RETRY_ID)
         .expect("optional recovery succeeds")
         .expect("registered key resolves to Some");
@@ -282,12 +288,16 @@ fn optional_waiter_recovers_after_owner_failure() {
         let registry = registry();
         let results: Vec<OptionalResult> = std::thread::scope(|scope| {
             let owner = scope.spawn(|| {
-                registry.resolve_optional_singleton::<RetryCache, fn() -> BuildResult>(RETRY_ID)
+                registry
+                    .resolver()
+                    .resolve_optional_singleton::<RetryCache, fn() -> BuildResult>(RETRY_ID)
             });
             RETRY_GATE.wait_owner_blocked();
             let waiter = scope.spawn(|| {
                 RETRY_GATE.waiter_ready();
-                registry.resolve_optional_singleton::<RetryCache, fn() -> BuildResult>(RETRY_ID)
+                registry
+                    .resolver()
+                    .resolve_optional_singleton::<RetryCache, fn() -> BuildResult>(RETRY_ID)
             });
             RETRY_GATE.wait_waiters_ready(1);
             RETRY_GATE.release();
@@ -314,7 +324,9 @@ fn optional_erased_registered_failure_is_an_error_not_none_and_recovers() {
 
     // Registered key, failing erased constructor: an error carrying the source
     // message, never `None`.
-    let failure = registry.resolve_optional_singleton_erased::<RetryCache>(RETRY_ID);
+    let failure = registry
+        .resolver()
+        .resolve_optional_singleton_erased::<RetryCache>(RETRY_ID);
     assert!(
         matches!(&failure, Err(ResolveError::Constructor(error)) if format!("{error}") == "boom"),
         "{failure:?}"
@@ -324,6 +336,7 @@ fn optional_erased_registered_failure_is_an_error_not_none_and_recovers() {
     let absent: ServiceIdentity<RetryCache> = ServiceIdentity::new("absent_cache");
     assert!(
         registry
+            .resolver()
             .resolve_optional_singleton_erased::<RetryCache>(absent)
             .unwrap()
             .is_none()
@@ -331,6 +344,7 @@ fn optional_erased_registered_failure_is_an_error_not_none_and_recovers() {
 
     // The released attempt lets the next erased request publish the success.
     let recovered = registry
+        .resolver()
         .resolve_optional_singleton_erased::<RetryCache>(RETRY_ID)
         .expect("erased optional recovery succeeds")
         .expect("registered key resolves to Some");

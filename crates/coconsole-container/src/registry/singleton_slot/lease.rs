@@ -5,7 +5,7 @@ use std::task::Waker;
 
 use crate::registry::wait_edges::current_attempt;
 
-use super::{SingletonSlot, SingletonState};
+use super::{BuildingAttempt, SingletonSlot, SingletonState, SlotState};
 
 /// Outcome of the atomic waiter-to-owner handoff.
 pub(crate) enum SingletonLeaseHandoff<'a> {
@@ -26,10 +26,11 @@ impl SingletonSlot {
     pub(crate) fn grant_building_lease(state: &mut SingletonState) -> u64 {
         state.next_owner_token += 1;
         let token = state.next_owner_token;
-        state.building = true;
-        state.owner = Some(std::thread::current().id());
-        state.owner_attempt = current_attempt();
-        state.owner_token = token;
+        state.slot = SlotState::Building(BuildingAttempt {
+            owner: std::thread::current().id(),
+            attempt: current_attempt(),
+            token,
+        });
         token
     }
 
@@ -39,7 +40,7 @@ impl SingletonSlot {
     /// both become owners.
     pub(crate) fn try_begin_lease(&self) -> Option<SingletonLease<'_>> {
         let mut guard = self.lock_state();
-        if guard.building || guard.value.is_some() {
+        if !guard.is_idle() {
             return None;
         }
         let token = Self::grant_building_lease(&mut guard);
@@ -112,7 +113,7 @@ enum HandoffDecision {
 }
 
 fn handoff_decision(state: &SingletonState, waiter_token: u64) -> HandoffDecision {
-    if state.building || state.value.is_some() {
+    if !state.is_idle() {
         HandoffDecision::Busy
     } else if state.cancelled_waiter_tokens.contains(&waiter_token) {
         HandoffDecision::Cancelled
@@ -135,7 +136,10 @@ impl Drop for SingletonLease<'_> {
         }
         let wakers: Vec<Waker> = {
             let mut guard = self.slot.lock_state();
-            if guard.building && guard.owner_token == self.token {
+            if guard
+                .building()
+                .is_some_and(|attempt| attempt.token == self.token)
+            {
                 self.slot.clear_owner(&mut guard)
             } else {
                 Vec::new()
@@ -156,7 +160,7 @@ mod tests {
         let token_a = lease_a.token;
         drop(lease_a);
         assert!(
-            !slot.lock_state().building,
+            slot.lock_state().is_idle(),
             "dropped lease releases its slot"
         );
 
@@ -172,14 +176,20 @@ mod tests {
             armed: true,
         });
         let guard = slot.lock_state();
-        assert!(guard.building, "active lease survives a stale lease drop");
-        assert_eq!(guard.owner_token, lease_b.token);
+        assert!(
+            guard.building().is_some(),
+            "active lease survives a stale lease drop"
+        );
+        assert_eq!(
+            guard.building().map(|attempt| attempt.token),
+            Some(lease_b.token)
+        );
         drop(guard);
 
         drop(lease_b);
         let guard = slot.lock_state();
-        assert!(!guard.building);
-        assert_eq!(guard.owner_token, 0);
+        assert!(guard.is_idle());
+        assert_eq!(guard.building().map(|attempt| attempt.token), None);
     }
 
     #[test]
@@ -189,9 +199,7 @@ mod tests {
         let token = lease.token;
         {
             let mut guard = slot.lock_state();
-            guard.value = Some(Box::new(7_u32) as Box<dyn core::any::Any + Send + Sync>);
-            guard.building = false;
-            guard.owner_token = 0;
+            guard.set_ready(Box::new(7_u32) as Box<dyn core::any::Any + Send + Sync>);
         }
         lease.disarm();
         drop(SingletonLease {
@@ -201,10 +209,10 @@ mod tests {
         });
         let guard = slot.lock_state();
         assert!(
-            guard.value.is_some(),
+            guard.ready().is_some(),
             "published value survives a stale drop"
         );
-        assert!(!guard.building);
+        assert!(guard.ready().is_some());
     }
 
     #[test]
@@ -216,8 +224,8 @@ mod tests {
             "a second racing attempt must not become owner"
         );
         assert_eq!(
-            slot.lock_state().owner_token,
-            lease.token,
+            slot.lock_state().building().map(|attempt| attempt.token),
+            Some(lease.token),
             "the active lease is unchanged"
         );
         drop(lease);
@@ -236,7 +244,7 @@ mod tests {
         drop(stale);
         {
             let mut guard = slot.lock_state();
-            guard.waiters.insert(7, None);
+            guard.insert_waiter(7, None);
         }
         let SingletonLeaseHandoff::Acquired(lease) = slot.try_begin_lease_for_waiter(7) else {
             panic!("idle uncancelled waiter takes lease");
@@ -247,11 +255,17 @@ mod tests {
             armed: true,
         });
         let guard = slot.lock_state();
-        assert!(guard.building, "stale lease must not clear handoff owner");
-        assert_eq!(guard.owner_token, lease.token);
+        assert!(
+            guard.building().is_some(),
+            "stale lease must not clear handoff owner"
+        );
+        assert_eq!(
+            guard.building().map(|attempt| attempt.token),
+            Some(lease.token)
+        );
         drop(guard);
         drop(lease);
-        assert!(!slot.lock_state().building);
+        assert!(slot.lock_state().is_idle());
 
         // The other side of the linearization point: once the handoff grants
         // the lease, the registration is already gone in the same lock hold,
@@ -260,57 +274,57 @@ mod tests {
         let slot = SingletonSlot::new();
         {
             let mut guard = slot.lock_state();
-            guard.waiters.insert(7, None);
+            guard.insert_waiter(7, None);
         }
         let SingletonLeaseHandoff::Acquired(lease) = slot.try_begin_lease_for_waiter(7) else {
             panic!("idle, uncancelled waiter must take the lease");
         };
         {
             let guard = slot.lock_state();
-            assert!(guard.building);
-            assert_eq!(guard.owner_token, lease.token);
+            assert!(guard.building().is_some());
+            assert_eq!(
+                guard.building().map(|attempt| attempt.token),
+                Some(lease.token)
+            );
             assert!(
-                guard.waiters.is_empty(),
+                guard.waiters_is_empty(),
                 "registration ends in the same lock hold that grants the lease"
             );
-            assert!(guard.cancelled_waiter_tokens.is_empty());
+            assert!(guard.cancellations_is_empty());
         }
         slot.cancel_waiter(7);
         let guard = slot.lock_state();
         assert!(
-            guard.building,
+            guard.building().is_some(),
             "late cancellation cannot steal the new owner's lease"
         );
-        assert_eq!(guard.owner_token, lease.token);
+        assert_eq!(
+            guard.building().map(|attempt| attempt.token),
+            Some(lease.token)
+        );
         assert!(
-            guard.cancelled_waiter_tokens.is_empty(),
+            guard.cancellations_is_empty(),
             "a late cancel records nothing"
         );
         drop(guard);
 
         drop(lease);
         assert!(
-            !slot.lock_state().building,
+            slot.lock_state().is_idle(),
             "the owner lease releases normally"
         );
     }
 
     #[test]
     fn handoff_decision_table() {
-        use std::collections::{HashMap, HashSet};
-
         fn state(building: bool, published: bool, cancelled: &[u64]) -> SingletonState {
-            SingletonState {
-                value: published.then(|| Box::new(1_u32) as Box<dyn core::any::Any + Send + Sync>),
-                building,
-                owner: None,
-                owner_attempt: None,
-                owner_token: 0,
-                next_owner_token: 0,
-                waiters: HashMap::new(),
-                cancelled_waiter_tokens: cancelled.iter().copied().collect::<HashSet<_>>(),
-                next_waiter_token: 0,
+            let mut state = SingletonState::idle_for_test(cancelled);
+            if building {
+                state.set_building(std::thread::current().id(), None, 0);
+            } else if published {
+                state.set_ready(Box::new(1_u32));
             }
+            state
         }
 
         // (building, published, cancelled tokens, waiter token, expected)

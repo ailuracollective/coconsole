@@ -11,7 +11,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use coconsole_container::{
-    ConstructorMode, DependencyGraphError, FrozenServices, ResolveError, ServiceDescriptor,
+    ConstructorMode, GeneratedServiceDescriptor, Registry, RegistryError, ResolveError,
     ServiceIdentity, ServiceLifetime, Services,
 };
 
@@ -48,21 +48,21 @@ fn resolves_owned_transient_separately_and_propagates_constructor_failure() {
     const BROKEN_ID: ServiceIdentity<Local> = ServiceIdentity::new("broken");
     const UNREQUESTED_ID: ServiceIdentity<Local> = ServiceIdentity::new("unrequested");
 
-    let local_desc = ServiceDescriptor::generated(
+    let local_desc = GeneratedServiceDescriptor::generated(
         LOCAL_ID,
         ServiceLifetime::Transient,
         ConstructorMode::Sync,
         &[],
         build_local as fn() -> Local,
     );
-    let broken_desc = ServiceDescriptor::generated(
+    let broken_desc = GeneratedServiceDescriptor::generated(
         BROKEN_ID,
         ServiceLifetime::Transient,
         ConstructorMode::Sync,
         &[],
         build_broken as fn() -> Result<Local, &'static str>,
     );
-    let unrequested_desc = ServiceDescriptor::generated(
+    let unrequested_desc = GeneratedServiceDescriptor::generated(
         UNREQUESTED_ID,
         ServiceLifetime::Transient,
         ConstructorMode::Sync,
@@ -74,16 +74,18 @@ fn resolves_owned_transient_separately_and_propagates_constructor_failure() {
     services.register(local_desc).unwrap();
     services.register(broken_desc).unwrap();
     services.register(unrequested_desc).unwrap();
-    let registry = services.freeze();
+    let registry = services.freeze().unwrap();
 
     // An unrequested transient remains unconstructed (freeze/register did not
     // construct it either).
     assert_eq!(BUILDS.load(Ordering::SeqCst), 0);
 
     let a = registry
+        .resolver()
         .resolve_transient::<Local, fn() -> Local>(LOCAL_ID)
         .expect("local transient resolves");
     let b = registry
+        .resolver()
         .resolve_transient::<Local, fn() -> Local>(LOCAL_ID)
         .expect("second local transient resolves");
 
@@ -96,8 +98,9 @@ fn resolves_owned_transient_separately_and_propagates_constructor_failure() {
     assert_eq!(BUILDS.load(Ordering::SeqCst), 2);
 
     // A constructor error reaches the caller with no fallback instance.
-    let Err(err) =
-        registry.resolve_transient::<Local, fn() -> Result<Local, &'static str>>(BROKEN_ID)
+    let Err(err) = registry
+        .resolver()
+        .resolve_transient::<Local, fn() -> Result<Local, &'static str>>(BROKEN_ID)
     else {
         panic!("broken constructor must fail");
     };
@@ -109,7 +112,7 @@ const SELF_ID: ServiceIdentity<u32> = ServiceIdentity::new("self-reentrant");
 
 static ENTRIES: AtomicUsize = AtomicUsize::new(0);
 
-type SelfCtor = fn(&FrozenServices) -> Result<u32, ResolveError<std::convert::Infallible>>;
+type SelfCtor = fn(&Registry) -> Result<u32, ResolveError<std::convert::Infallible>>;
 
 /// Unwrap one [`ResolveError::Constructor`] layer.
 ///
@@ -123,24 +126,35 @@ fn peel_one(
         ResolveError::Graph { error } => ResolveError::Graph { error },
         ResolveError::Constructor(inner) => inner,
         ResolveError::Dependency(inner) => inner,
-        ResolveError::Missing { name } => ResolveError::Missing { name },
-        ResolveError::TypeMismatch { name } => ResolveError::TypeMismatch { name },
-        ResolveError::LifetimeMismatch { name, found } => {
-            ResolveError::LifetimeMismatch { name, found }
+        ResolveError::Structural(RegistryError::Missing { name }) => {
+            ResolveError::Structural(RegistryError::Missing { name })
         }
-        ResolveError::ModeMismatch { name, found } => ResolveError::ModeMismatch { name, found },
+        ResolveError::Structural(RegistryError::TypeMismatch { name }) => {
+            ResolveError::Structural(RegistryError::TypeMismatch { name })
+        }
+        ResolveError::Structural(RegistryError::LifetimeMismatch { name, found }) => {
+            ResolveError::Structural(RegistryError::LifetimeMismatch { name, found })
+        }
+        ResolveError::Structural(RegistryError::ModeMismatch { name, found }) => {
+            ResolveError::Structural(RegistryError::ModeMismatch { name, found })
+        }
         ResolveError::Cancelled { name } => ResolveError::Cancelled { name },
+        ResolveError::Reentrant { name } => ResolveError::Reentrant { name },
+        _ => unreachable!("fixture only produces concrete resolution variants"),
     }
 }
 
 fn build_self_reentrant(
-    services: &FrozenServices,
+    services: &Registry,
 ) -> Result<u32, ResolveError<std::convert::Infallible>> {
     ENTRIES.fetch_add(1, Ordering::SeqCst);
     // The constructor re-resolves its own service instead of returning a
     // value. With no declared dependency, the static graph stays acyclic,
     // so only the runtime depth bound can stop the chain.
-    match services.resolve_transient::<u32, SelfCtor>(SELF_ID) {
+    match services
+        .resolver()
+        .resolve_transient::<u32, SelfCtor>(SELF_ID)
+    {
         Ok(value) => Ok(value),
         Err(error) => Err(peel_one(error)),
     }
@@ -150,7 +164,7 @@ fn build_self_reentrant(
 fn self_reentrant_transient_fails_as_cycle_instead_of_overflowing() {
     ENTRIES.store(0, Ordering::SeqCst);
 
-    let descriptor = ServiceDescriptor::generated(
+    let descriptor = GeneratedServiceDescriptor::generated(
         SELF_ID,
         ServiceLifetime::Transient,
         ConstructorMode::Sync,
@@ -159,12 +173,14 @@ fn self_reentrant_transient_fails_as_cycle_instead_of_overflowing() {
     );
     let mut services = Services::new();
     services.register(descriptor).unwrap();
-    let registry = services.freeze();
+    let registry = services.freeze().unwrap();
 
     // Static validation alone cannot see this cycle: nothing is declared.
     assert!(registry.validate().is_ok());
 
-    let result = registry.resolve_transient::<u32, SelfCtor>(SELF_ID);
+    let result = registry
+        .resolver()
+        .resolve_transient::<u32, SelfCtor>(SELF_ID);
 
     // The reentrant chain must terminate with a typed cycle error, not a
     // stack overflow (which would abort the whole test process).
@@ -174,13 +190,10 @@ fn self_reentrant_transient_fails_as_cycle_instead_of_overflowing() {
     assert!(
         matches!(
             err,
-            ResolveError::Graph {
-                error: DependencyGraphError::Cycle { .. }
-            } | ResolveError::Constructor(ResolveError::Graph {
-                error: DependencyGraphError::Cycle { .. }
-            })
+            ResolveError::Reentrant { .. }
+                | ResolveError::Constructor(ResolveError::Reentrant { .. })
         ),
-        "expected a graph cycle error, got {err:?}"
+        "expected a reentrant-resolution error, got {err:?}"
     );
     // The constructor ran a bounded number of times before the guard fired.
     let entries = ENTRIES.load(Ordering::SeqCst);

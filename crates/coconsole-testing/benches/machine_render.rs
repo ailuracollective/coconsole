@@ -210,7 +210,7 @@ fn main() {
         .register(console_decl::console::SERVICE)
         .expect("console service registers");
     let fail_notes_app = Application::new("tool")
-        .services(diag_services.freeze())
+        .services(diag_services.freeze().unwrap())
         .commands(
             Commands::compose(|commands| {
                 commands.register(fail_with_notes::COMMAND);

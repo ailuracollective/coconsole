@@ -302,7 +302,7 @@ fn text_invocation_reads_through_the_injected_console() {
     let mut services = Services::new();
     services.register(declarations::console::SERVICE).unwrap();
     let app = Application::new("tool")
-        .services(services.freeze())
+        .services(services.freeze().unwrap())
         .root(read_probe::COMMAND)
         .unwrap();
 
@@ -324,7 +324,7 @@ fn caller_noninteractive_console_still_refuses_under_a_text_invocation() {
         .register(noninteractive_declarations::console::SERVICE)
         .unwrap();
     let app = Application::new("tool")
-        .services(services.freeze())
+        .services(services.freeze().unwrap())
         .root(read_probe::COMMAND)
         .unwrap();
 
@@ -348,7 +348,7 @@ fn machine_mode_read_refuses_with_the_classified_outcome() {
     let mut services = Services::new();
     services.register(declarations::console::SERVICE).unwrap();
     let app = Application::new("tool")
-        .services(services.freeze())
+        .services(services.freeze().unwrap())
         .root(read_probe::COMMAND)
         .unwrap();
 
@@ -375,7 +375,7 @@ fn machine_mode_read_refuses_on_the_async_path() {
     let mut services = Services::new();
     services.register(declarations::console::SERVICE).unwrap();
     let app = Application::new("tool")
-        .services(services.freeze())
+        .services(services.freeze().unwrap())
         .root(read_probe_async::COMMAND)
         .unwrap();
 

@@ -43,20 +43,18 @@ pub use coconsole_macros::singleton;
 pub use commands::{CommandSet, Commands, RegistrationError};
 pub use hooks::{HookEntry, HookRegistrationError, HookSet, Hooks};
 
-pub use crate::execution::CancellationToken;
+pub use crate::execution::{CancellationSource, CancellationToken};
 pub use crate::exit_policy::{CommandErrorExitCode, InvalidCustomCode, custom_error, exit_code};
 pub use coconsole_core::capability::{Availability, Capability, CapabilityBoundary};
 pub use coconsole_core::error::CommandError;
 pub use coconsole_core::identity::InvalidApplicationName;
-pub use coconsole_core::lifecycle::{
-    Authorization, CancellationSource, ExecutionContext, HookKind, LifecyclePhase, Plan,
-    PlannedDecision, PlannedOutcome, ProtectionBlocked, planned_decision,
-};
+pub use coconsole_core::lifecycle::{ExecutionContext, HookKind, LifecyclePhase};
 pub use coconsole_core::outcome::SecondaryFailure;
 
 pub use application::{Application, CommandApplication, ProcessOutcome, RootApplication};
 pub use coconsole_container::{
-    ConstructorFailure, FrozenServices, ResolveError, ServiceRegistrationError, Services,
+    ConstructorFailure, DependencyGraphError, DescriptorView, Registry, RegistryError,
+    ResolveError, Resolver, ServiceCompositionError, ServiceRegistrationError, Services,
     SyncTransientConstructor, TraitResolveError, TypedInvokeError,
 };
 pub use coconsole_macros::console;
@@ -93,7 +91,10 @@ pub use console::{
     ColorChoice, Console, ConsoleInput, MessageLevel, Streams, TerminalCapabilities,
     TerminalEnvironment,
 };
-pub use execution::{Confirmer, run_planned};
+pub use execution::{
+    Authorization, Confirmer, Plan, PlannedDecision, PlannedOutcome, ProtectionBlocked,
+    planned_decision, run_planned,
+};
 pub use input::Secret;
 pub use machine_error::{
     MachineDiagnostic, MachineError, MachineErrorDocument, MachineErrorKind,
@@ -144,8 +145,9 @@ pub mod __internal {
     };
     pub use crate::execution::{
         AsyncAdapter, GlobalFlags, SyncAdapter, SyncOutcome, execute_nested, execute_nested_async,
-        execute_root, execute_root_async, generated_globals, generated_invocation_context,
-        missing_service_registry, resolve_service_error, take_globals, validate_sync_handler,
+        execute_root, execute_root_async, generated_globals, generated_invocation_cancellation,
+        generated_invocation_context, missing_service_registry, resolve_service_error,
+        take_globals, validate_sync_handler,
     };
     #[cfg(feature = "tokio")]
     pub use crate::execution::{TokioFlavor, execute_nested_tokio, execute_root_tokio};
@@ -168,7 +170,7 @@ pub mod __internal {
 
     #[cfg(feature = "json")]
     pub use crate::commands::command_output::serialize_json;
-    pub use crate::execution::CancellationToken;
+    pub use crate::execution::{CancellationSource, CancellationToken};
     pub use crate::output::{
         MachineCapable, NativeReturn, NativeValue, OutputMode, PreservedNative, RenderOutcome,
         invoke_native, invoke_native_async, invoke_native_async_erased,
@@ -177,19 +179,22 @@ pub mod __internal {
         normalize_command_output_preserved_for, normalize_native_return,
         preserve_erased_native_return, render_text,
     };
+    pub use coconsole_container::__macro_support::{
+        CaptureConstructorFailure, ConstructorFailureValue, EraseErrorMessage, EraseErrorPayload,
+        ErasedAsyncFuture, ErasedAsyncServiceInvoker, ErasedErrorValue, ErasedInvokeError,
+        ErasedServiceInvoker, GeneratedBinding, GeneratedServiceDescriptor,
+        TypedAsyncServiceInvoker, TypedServiceInvoker, erase_binding, erase_binding_async,
+        erase_binding_none, erase_dependency_error, erase_error, erase_trait_resolution_error,
+        generated_binding, generated_binding_with_async,
+    };
     pub use coconsole_container::{
-        CaptureConstructorFailure, ConstructorFailureValue, ConstructorMode, DependencyKind,
-        DependencyOwnership, DependencyRequest, EraseErrorMessage, EraseErrorPayload,
-        ErasedAsyncServiceInvoker, ErasedErrorValue, ErasedInvokeError, ErasedServiceInvoker,
-        FrozenServices, ResolveError, ServiceDescriptor, ServiceIdentity, ServiceIdentityRef,
-        ServiceLifetime, TypedAsyncServiceInvoker, TypedInvokeError, TypedServiceInvoker,
-        erase_binding, erase_binding_async, erase_binding_none, erase_dependency_error,
-        erase_error, erase_trait_resolution_error, generated_binding, generated_binding_with_async,
+        ConstructorMode, DependencyKind, DependencyOwnership, DependencyRequest, DescriptorView,
+        Registry, RegistryError, ResolveError, Resolver, ServiceDescriptor, ServiceIdentity,
+        ServiceIdentityRef, ServiceLifetime, TypedInvokeError,
     };
     pub use coconsole_core::capability::{Availability, Capability, CapabilityBoundary};
     pub use coconsole_core::lifecycle::{
-        CancellationSource, ExecutionContext, Hook, HookInvoker, HookKind, HookMetadata,
-        LifecyclePhase,
+        ExecutionContext, Hook, HookInvoker, HookKind, HookMetadata, LifecyclePhase,
     };
     pub use coconsole_core::outcome::{CommandOutcome, SecondaryFailure};
 

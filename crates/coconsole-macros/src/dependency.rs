@@ -58,7 +58,7 @@ pub(crate) fn dependency_call(
     } else {
         quote!((#facade::__internal::ServiceIdentity::<#service_ty>::new(#dep_name)))
     };
-    quote!(.#method #args #await_suffix)
+    quote!(.resolver().#method #args #await_suffix)
 }
 
 /// One `let` binding resolving a dependency into `local`, propagating
