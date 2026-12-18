@@ -8,13 +8,16 @@ the entry point. Requirements are in the
 
 The service registry behind the declarative facade: generated descriptors are
 recorded without construction, frozen into an immutable registry, validated as
-a declared graph, and resolved through typed or erased invokers.
+a declared graph, and resolved through typed or erased invokers. Wait-for graph
+coordination and cross-task cycle detection live in `coconsole-runtime`.
 
 ## Module map
 
 | Module | Responsibility |
 | --- | --- |
 | `registry` | Composition (`Services`), frozen `Registry`, borrowed `Resolver`, explicit replacement, graph validation entry points |
+| `registry::storage` | Metadata-only frozen storage: entries, first-wins name index, projected graph |
+| `registry::registration` | Generated descriptors and erased invokers accepted by registration |
 | `registry::graph` | Declared-graph projection, cycle and sync/async validation with deterministic paths |
 | `descriptor` | Constructor modes, lifetimes and service descriptors |
 | `identity` | Typed service identities |
@@ -23,7 +26,6 @@ a declared graph, and resolved through typed or erased invokers.
 | `binding` | Generated trait bindings and constructor-failure capture |
 | `erased_error` | Erased error payloads preserving sources where supported |
 | `registry::singleton_slot` | Lazy singleton slots: lease, handoff, waiter wakeup |
-| `registry::wait_edges` | Wait-for graph coordination and cross-task cycle detection |
 
 ## Invariants
 

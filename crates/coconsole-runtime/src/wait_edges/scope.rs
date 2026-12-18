@@ -1,57 +1,9 @@
-//! Resolution attempts and thread-local attempt ancestry: one chain is
-//! one attempt, and nested resolutions reuse the ambient attempt.
+//! Thread-local resolution ancestry and poll-scoped installation.
 
 use std::cell::RefCell;
-use std::sync::Arc;
 
-use super::coordinator::{Coordinator, Shared};
-
-/// One live resolution chain. Dropping it removes any edge still attributed
-/// to it (for example after an unwinding constructor).
-pub(crate) struct Attempt {
-    pub(super) id: u64,
-    pub(super) shared: Shared,
-}
-
-impl Attempt {
-    /// The shareable node identity recorded by slots this chain owns.
-    pub(crate) fn identity(&self) -> AttemptIdentity {
-        AttemptIdentity {
-            id: self.id,
-            shared: self.shared.clone(),
-        }
-    }
-}
-
-impl Drop for Attempt {
-    fn drop(&mut self) {
-        let mut state = self.shared.lock();
-        let stale: Vec<u64> = state
-            .edges
-            .iter()
-            .filter(|(_, (from, to, _, _))| *from == self.id || *to == self.id)
-            .map(|(id, _)| *id)
-            .collect();
-        for id in stale {
-            state.edges.remove(&id);
-            state.inactive_edges.remove(&id);
-        }
-    }
-}
-
-/// Cheap copy of an attempt's node identity, stored by owned singleton slots.
-#[derive(Clone)]
-pub(crate) struct AttemptIdentity {
-    pub(super) id: u64,
-    pub(super) shared: Shared,
-}
-
-impl AttemptIdentity {
-    /// Whether both identities name the same attempt node in the same graph.
-    pub(crate) fn is_same(&self, other: &Self) -> bool {
-        self.id == other.id && Arc::ptr_eq(&self.shared.state, &other.shared.state)
-    }
-}
+use super::attempt::{Attempt, AttemptIdentity};
+use super::coordinator::Coordinator;
 
 thread_local! {
     /// Ambient ancestry of the resolution chain running on this thread:
@@ -67,13 +19,13 @@ thread_local! {
 /// The outermost resolution creates the attempt; nested resolutions reuse it.
 /// Dropping the outermost scope (normally or while unwinding) clears the
 /// thread-local identity and releases the attempt's leftover edges.
-pub(crate) struct AttemptScope {
+pub struct AttemptScope {
     _attempt: Option<Attempt>,
 }
 
 impl AttemptScope {
     /// Enters the ambient attempt scope, reusing any ambient attempt.
-    pub(crate) fn enter(coordinator: &Coordinator) -> Self {
+    pub fn enter(coordinator: &Coordinator) -> Self {
         let attempt = CURRENT_ATTEMPT.with(|cell| {
             let mut cell = cell.borrow_mut();
             if !cell.is_empty() {
@@ -106,14 +58,14 @@ impl Drop for AttemptScope {
 /// keep the enclosing identity (the chain-reuse rule); dropping the guard
 /// restores whatever was there before, which is nothing at the outermost
 /// poll of the chain.
-pub(crate) struct InstalledAttempt {
+pub struct InstalledAttempt {
     /// Whether this guard pushed the identity (restored on drop).
     installed: bool,
 }
 
 impl InstalledAttempt {
     /// Installs `identity` as ambient for this poll; restores on drop.
-    pub(crate) fn install(identity: &AttemptIdentity) -> Self {
+    pub fn install(identity: &AttemptIdentity) -> Self {
         let installed = CURRENT_ATTEMPT.with(|cell| {
             let mut cell = cell.borrow_mut();
             let top = cell.last();
@@ -140,7 +92,7 @@ impl Drop for InstalledAttempt {
 
 /// Identity of the resolution chain running on this thread, if any: the
 /// innermost ambient identity (the top of the ancestry stack).
-pub(crate) fn current_attempt() -> Option<AttemptIdentity> {
+pub fn current_attempt() -> Option<AttemptIdentity> {
     CURRENT_ATTEMPT.with(|cell| cell.borrow().last().cloned())
 }
 
@@ -155,10 +107,10 @@ thread_local! {
 
 /// Frame marking one constructor poll on this thread; popped on drop,
 /// including during unwinding.
-pub(crate) struct ConstructorFrame;
+pub struct ConstructorFrame;
 
 /// Marks this thread as constructing (`slot`, `token`) until the frame drops.
-pub(crate) fn enter_constructor(slot: usize, token: u64) -> ConstructorFrame {
+pub fn enter_constructor(slot: usize, token: u64) -> ConstructorFrame {
     CONSTRUCTOR_STACK.with(|cell| cell.borrow_mut().push((slot, token)));
     ConstructorFrame
 }
@@ -172,18 +124,17 @@ impl Drop for ConstructorFrame {
 }
 
 /// Whether `(slot, token)` is on this thread's constructor stack.
-pub(crate) fn in_constructor(slot: usize, token: u64) -> bool {
+pub fn in_constructor(slot: usize, token: u64) -> bool {
     CONSTRUCTOR_STACK.with(|cell| cell.borrow().contains(&(slot, token)))
 }
 
 #[cfg(test)]
 mod tests {
-    use crate::registry::wait_edges::Coordinator;
+    use super::{AttemptScope, current_attempt};
+    use crate::wait_edges::Coordinator;
 
     #[test]
     fn attempt_scope_is_reused_by_nested_resolution_and_cleared_after() {
-        use super::{AttemptScope, current_attempt};
-
         let c = Coordinator::new();
         assert!(current_attempt().is_none());
         {
@@ -207,8 +158,6 @@ mod tests {
 
     #[test]
     fn attempt_scope_clears_the_thread_identity_while_unwinding() {
-        use super::{AttemptScope, current_attempt};
-
         let c = Coordinator::new();
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let _scope = AttemptScope::enter(&c);

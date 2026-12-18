@@ -3,18 +3,22 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::binding::generated::GeneratedBinding;
+use crate::binding::GeneratedBinding;
+use crate::descriptor::ConstructorMode;
 use crate::registry::entries::{Entry, EntryPayload};
 use crate::registry::errors::{ServiceCompositionError, ServiceRegistrationError};
-use crate::registry::frozen::Registry;
-use crate::{ConstructorMode, GeneratedServiceDescriptor};
+use crate::registry::frozen::{ErasedInvokers, Registry};
+use crate::registry::registration::GeneratedServiceDescriptor;
 
-/// One staged entry plus its registration sequence number.
+/// One staged entry plus its registration sequence number and, for a
+/// concrete service, its erased invokers.
 struct StagedEntry {
     /// Monotonic declaration order assigned at registration/replacement.
     sequence: u64,
     /// Entry ready for freezing.
     entry: Entry,
+    /// Erased invokers for a concrete service; `None` for binding entries.
+    invokers: Option<ErasedInvokers>,
 }
 
 /// Mutable composition of generated service declarations.
@@ -120,7 +124,7 @@ impl Services {
     ) {
         let name = service.identity().name();
         let bindings = service.bindings();
-        let (descriptor, invocation) = service.into_parts();
+        let (descriptor, invokers, invocation) = service.into_parts();
         let sequence = self.next_sequence;
         self.next_sequence += 1;
         self.entries.insert(
@@ -134,15 +138,22 @@ impl Services {
                         invocation: Box::new(invocation),
                     },
                 },
+                invokers: Some(invokers),
             },
         );
         for binding in bindings {
-            let entry = GeneratedBinding::entry(binding);
+            let entry = Entry::binding(binding);
             let binding_name = entry.name;
             let sequence = self.next_sequence;
             self.next_sequence += 1;
-            self.entries
-                .insert(binding_name, StagedEntry { sequence, entry });
+            self.entries.insert(
+                binding_name,
+                StagedEntry {
+                    sequence,
+                    entry,
+                    invokers: None,
+                },
+            );
         }
     }
 
@@ -285,7 +296,14 @@ impl Services {
     pub fn freeze(self) -> Result<Registry, ServiceCompositionError> {
         let mut staged: Vec<StagedEntry> = self.entries.into_values().collect();
         staged.sort_by_key(|entry| entry.sequence);
-        let entries = staged.into_iter().map(|staged| staged.entry).collect();
-        Registry::new(entries).map_err(ServiceCompositionError::from)
+        let mut entries = Vec::with_capacity(staged.len());
+        let mut invokers = BTreeMap::new();
+        for staged in staged {
+            if let Some(erased) = staged.invokers {
+                invokers.insert(staged.entry.name, erased);
+            }
+            entries.push(staged.entry);
+        }
+        Registry::new(entries, invokers).map_err(ServiceCompositionError::from)
     }
 }

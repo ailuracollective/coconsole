@@ -2,10 +2,21 @@
 
 use std::sync::Arc;
 
-use crate::registry::ResolveError;
-use crate::registry::wait_edges::{AttemptScope, Coordinator, WaitError, current_attempt};
+use crate::registry::errors::ResolveError;
+use coconsole_runtime::wait_edges::{AttemptScope, Coordinator, WaitError, current_attempt};
 
-use super::{SingletonLeaseHandoff, SingletonSlot, SingletonWaiter, SlotState};
+use super::{SingletonLeaseHandoff, SingletonSlot, SingletonState, SingletonWaiter, SlotState};
+
+/// Clones a published instance when the slot already holds one.
+fn published<T: 'static>(state: &SingletonState) -> Option<Arc<T>> {
+    state.ready().map(|existing| {
+        Arc::clone(
+            existing
+                .downcast_ref::<Arc<T>>()
+                .expect("singleton cache type matches descriptor"),
+        )
+    })
+}
 
 /// Shared singleton coordination for typed and erased resolution.
 ///
@@ -31,11 +42,8 @@ where
     // before entering the scope, so lock ordering is unchanged.
     {
         let guard = cache.lock_state();
-        if let Some(existing) = guard.ready() {
-            let arc = existing
-                .downcast_ref::<Arc<T>>()
-                .expect("singleton cache type matches descriptor");
-            return Ok(Arc::clone(arc));
+        if let Some(arc) = published::<T>(&guard) {
+            return Ok(arc);
         }
     }
     let _attempt = AttemptScope::enter(coordinator);
@@ -46,11 +54,7 @@ where
     let mut waiter: Option<SingletonWaiter<'_>> = None;
     loop {
         let mut guard = cache.lock_state();
-        if let Some(existing) = guard.ready() {
-            let arc = existing
-                .downcast_ref::<Arc<T>>()
-                .expect("singleton cache type matches descriptor");
-            let arc = Arc::clone(arc);
+        if let Some(arc) = published::<T>(&guard) {
             drop(guard);
             return Ok(arc);
         }

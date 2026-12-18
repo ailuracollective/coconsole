@@ -1,13 +1,11 @@
 //! Static projection and validation of frozen service descriptors.
 
-mod analysis;
-mod error;
-mod node;
-mod projection;
-mod validation;
+pub(crate) mod analysis;
+pub(crate) mod error;
+pub(crate) mod node;
+pub(crate) mod validation;
 
 pub use error::DependencyGraphError;
-pub use node::DependencyNode;
-pub use projection::DependencyGraph;
+pub use node::{DependencyGraph, DependencyNode};
 
 pub(crate) use analysis::GraphAnalysis;

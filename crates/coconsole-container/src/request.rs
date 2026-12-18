@@ -3,7 +3,16 @@
 
 use std::any::TypeId;
 
-use crate::{DependencyKind, ServiceIdentityRef};
+use crate::identity::ServiceIdentityRef;
+
+/// Whether a dependency must be present for resolution to succeed.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub enum DependencyKind {
+    /// Resolution fails when the dependency is absent.
+    Required,
+    /// Resolution returns `None` only when the dependency is absent.
+    Optional,
+}
 
 /// Ownership mode requested for a declared dependency.
 ///

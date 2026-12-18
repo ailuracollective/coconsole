@@ -1,18 +1,12 @@
-//! Service descriptors: inspection-only manual descriptors and generated
-//! descriptors accepted by the service registry.
-//!
-//! A manual [`ServiceDescriptor`] can be inspected but never registered.
-//! Macro-emitted declarations produce a [`GeneratedServiceDescriptor`],
-//! which carries the invocation contract and erased invokers needed by the
-//! frozen registry. [`ErasedDescriptor`] is the concrete, non-polymorphic
-//! metadata stored in frozen entries; its invokers are a closed enum rather
-//! than a trait object.
+//! Service descriptor metadata: inspection-only manual descriptors, the
+//! concrete metadata stored in frozen entries, and its inspection view.
+//! Generated descriptors and erased invokers live with registration.
 
 use std::any::TypeId;
 
-use crate::binding::generated::GeneratedBinding;
-use crate::invocation::{ErasedAsyncServiceInvoker, ErasedServiceInvoker, Invocation};
-use crate::{DependencyRequest, ServiceIdentity};
+use crate::identity::ServiceIdentity;
+use crate::invocation::Invocation;
+use crate::request::DependencyRequest;
 
 /// Lifetime of a declared service.
 ///
@@ -33,15 +27,6 @@ pub enum ConstructorMode {
     Sync,
     /// The constructor is asynchronous. Polling/execution is external.
     Async,
-}
-
-/// Whether a dependency must be present for resolution to succeed.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
-pub enum DependencyKind {
-    /// Resolution fails when the dependency is absent.
-    Required,
-    /// Resolution returns `None` only when the dependency is absent.
-    Optional,
 }
 
 /// Inspection-only descriptor for a declared service.
@@ -155,210 +140,6 @@ impl<T: ?Sized, I> ServiceDescriptor<T, I> {
     }
 }
 
-/// Macro-emitted descriptor accepted by service registration and replacement.
-///
-/// Producers are declaration macros through `generated(...)` plus the
-/// `with_*` builder methods; manual construction through
-/// [`ServiceDescriptor::new`] cannot reach this type.
-pub struct GeneratedServiceDescriptor<T: ?Sized, I> {
-    /// Core descriptor metadata and typed invocation contract.
-    descriptor: ServiceDescriptor<T, I>,
-    /// Generated trait bindings published by this entry.
-    bindings: &'static [GeneratedBinding],
-    /// Erased invokers attached by the declaration macro.
-    invokers: ErasedInvokers,
-}
-
-impl<T: ?Sized, I: core::fmt::Debug> core::fmt::Debug for GeneratedServiceDescriptor<T, I> {
-    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        formatter
-            .debug_struct("GeneratedServiceDescriptor")
-            .field("identity", &self.descriptor.identity)
-            .field("lifetime", &self.descriptor.lifetime)
-            .field("constructor_mode", &self.descriptor.constructor_mode)
-            .field("dependencies", &self.descriptor.dependencies)
-            .field("invocation", &self.descriptor.invocation)
-            .field("bindings", &self.bindings)
-            .field("invokers", &self.invokers)
-            .finish()
-    }
-}
-
-impl<T: ?Sized, I: Copy> Copy for GeneratedServiceDescriptor<T, I> {}
-
-impl<T: ?Sized, I: Clone> Clone for GeneratedServiceDescriptor<T, I> {
-    fn clone(&self) -> Self {
-        Self {
-            descriptor: self.descriptor.clone(),
-            bindings: self.bindings,
-            invokers: self.invokers,
-        }
-    }
-}
-
-impl<T: ?Sized, I> GeneratedServiceDescriptor<T, I> {
-    /// Creates a generated descriptor with no erased invokers or bindings.
-    #[doc(hidden)]
-    pub const fn generated(
-        identity: ServiceIdentity<T>,
-        lifetime: ServiceLifetime,
-        constructor_mode: ConstructorMode,
-        dependencies: &'static [DependencyRequest],
-        invocation: I,
-    ) -> Self {
-        Self {
-            descriptor: ServiceDescriptor::new(
-                identity,
-                lifetime,
-                constructor_mode,
-                dependencies,
-                invocation,
-            ),
-            bindings: &[],
-            invokers: ErasedInvokers::None,
-        }
-    }
-
-    /// Attaches the erased synchronous invoker emitted by a declaration.
-    #[doc(hidden)]
-    pub const fn with_erased_invoker(mut self, invoker: ErasedServiceInvoker) -> Self {
-        self.invokers = self.invokers.with_sync(invoker);
-        self
-    }
-
-    /// Attaches the erased asynchronous invoker emitted by an async declaration.
-    #[doc(hidden)]
-    pub const fn with_erased_async_invoker(mut self, invoker: ErasedAsyncServiceInvoker) -> Self {
-        self.invokers = self.invokers.with_async(invoker);
-        self
-    }
-
-    /// Attaches only the trait views emitted by a singleton declaration.
-    #[doc(hidden)]
-    pub const fn with_generated_bindings(mut self, bindings: &'static [GeneratedBinding]) -> Self {
-        self.bindings = bindings;
-        self
-    }
-
-    /// The declared service identity.
-    pub const fn identity(&self) -> ServiceIdentity<T> {
-        self.descriptor.identity()
-    }
-
-    /// The declared lifetime.
-    pub const fn lifetime(&self) -> ServiceLifetime {
-        self.descriptor.lifetime()
-    }
-
-    /// The declared constructor mode.
-    pub const fn constructor_mode(&self) -> ConstructorMode {
-        self.descriptor.constructor_mode()
-    }
-
-    /// Ordered dependency requests as declared by the constructor.
-    pub const fn dependencies(&self) -> &'static [DependencyRequest] {
-        self.descriptor.dependencies()
-    }
-
-    /// The opaque invocation contract.
-    pub const fn invocation(&self) -> &Invocation<I> {
-        self.descriptor.invocation()
-    }
-
-    /// Generated trait bindings published by this declaration.
-    pub(crate) const fn bindings(&self) -> &'static [GeneratedBinding] {
-        self.bindings
-    }
-
-    /// Erased invoker contract attached to this descriptor.
-    pub(crate) const fn invokers(&self) -> ErasedInvokers {
-        self.invokers
-    }
-
-    /// Consumes the generated descriptor into the registry's concrete
-    /// metadata projection and typed invocation contract.
-    pub(crate) fn into_parts(self) -> (ErasedDescriptor, Invocation<I>)
-    where
-        T: 'static,
-    {
-        let ServiceDescriptor {
-            lifetime,
-            constructor_mode,
-            dependencies,
-            invocation,
-            ..
-        } = self.descriptor;
-        (
-            ErasedDescriptor {
-                type_id: TypeId::of::<T>(),
-                lifetime,
-                constructor_mode,
-                dependencies,
-                invokers: self.invokers,
-            },
-            invocation,
-        )
-    }
-}
-
-/// Closed set of erased invokers carried by a generated descriptor.
-#[derive(Clone, Copy, Debug)]
-pub(crate) enum ErasedInvokers {
-    /// No erased invoker attached.
-    None,
-    /// Synchronous erased invoker only.
-    Sync(ErasedServiceInvoker),
-    /// Asynchronous erased invoker only.
-    Async(ErasedAsyncServiceInvoker),
-    /// Both synchronous and asynchronous erased invokers.
-    Both {
-        /// Synchronous erased invoker.
-        sync: ErasedServiceInvoker,
-        /// Asynchronous erased invoker.
-        asynchronous: ErasedAsyncServiceInvoker,
-    },
-}
-
-impl ErasedInvokers {
-    /// Adds or replaces the synchronous erased invoker.
-    pub(crate) const fn with_sync(self, invoker: ErasedServiceInvoker) -> Self {
-        match self {
-            Self::Async(asynchronous) | Self::Both { asynchronous, .. } => Self::Both {
-                sync: invoker,
-                asynchronous,
-            },
-            Self::None | Self::Sync(_) => Self::Sync(invoker),
-        }
-    }
-
-    /// Adds or replaces the asynchronous erased invoker.
-    pub(crate) const fn with_async(self, invoker: ErasedAsyncServiceInvoker) -> Self {
-        match self {
-            Self::Sync(sync) | Self::Both { sync, .. } => Self::Both {
-                sync,
-                asynchronous: invoker,
-            },
-            Self::None | Self::Async(_) => Self::Async(invoker),
-        }
-    }
-
-    /// The synchronous erased invoker, when attached.
-    pub(crate) const fn sync(self) -> Option<ErasedServiceInvoker> {
-        match self {
-            Self::Sync(sync) | Self::Both { sync, .. } => Some(sync),
-            Self::None | Self::Async(_) => None,
-        }
-    }
-
-    /// The asynchronous erased invoker, when attached.
-    pub(crate) const fn asynchronous(self) -> Option<ErasedAsyncServiceInvoker> {
-        match self {
-            Self::Async(asynchronous) | Self::Both { asynchronous, .. } => Some(asynchronous),
-            Self::None | Self::Sync(_) => None,
-        }
-    }
-}
-
 /// Concrete metadata stored by a frozen service entry.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct ErasedDescriptor {
@@ -370,8 +151,6 @@ pub(crate) struct ErasedDescriptor {
     pub(crate) constructor_mode: ConstructorMode,
     /// Ordered dependency requests as declared.
     pub(crate) dependencies: &'static [DependencyRequest],
-    /// Erased invokers attached by the declaration macro.
-    pub(crate) invokers: ErasedInvokers,
 }
 
 /// Public, non-generic inspection view of one registered service descriptor.
@@ -424,9 +203,13 @@ mod tests {
     use crate::__macro_support::{
         ErasedAsyncFuture, ErasedInvokeError, erase_binding_none, generated_binding,
     };
-    use crate::DependencyRequest;
-    use crate::binding::generated::GeneratedBinding;
-    use crate::request::DependencyOwnership;
+    use crate::binding::GeneratedBinding;
+    use crate::identity::ServiceIdentityRef;
+    use crate::registry::frozen::{
+        ErasedAsyncServiceInvoker, ErasedInvokers, ErasedServiceInvoker, Registry,
+    };
+    use crate::registry::registration::GeneratedServiceDescriptor;
+    use crate::request::{DependencyKind, DependencyOwnership, DependencyRequest};
 
     use super::*;
 
@@ -456,7 +239,7 @@ mod tests {
     const NO_DEPS: &[DependencyRequest] = &[];
 
     const ONE_DEP: &[DependencyRequest] = &[DependencyRequest::required_typed(
-        crate::ServiceIdentityRef::new("db"),
+        ServiceIdentityRef::new("db"),
         TypeId::of::<u32>(),
         DependencyOwnership::Owned,
     )];
@@ -491,11 +274,11 @@ mod tests {
         )
     }
 
-    fn erase_one(_services: &crate::Registry) -> Result<Box<dyn Any>, ErasedInvokeError> {
+    fn erase_one(_services: &Registry) -> Result<Box<dyn Any>, ErasedInvokeError> {
         Ok(Box::new(1u32))
     }
 
-    fn erase_one_async<'a>(_services: &'a crate::Registry) -> ErasedAsyncFuture<'a> {
+    fn erase_one_async<'a>(_services: &'a Registry) -> ErasedAsyncFuture<'a> {
         Box::pin(async move { Ok(Box::new(1u32) as Box<dyn Any>) })
     }
 
@@ -542,9 +325,9 @@ mod tests {
         let deps = generated.dependencies();
         assert_eq!(deps.len(), 2);
         assert_eq!(deps[0].identity().name(), "db");
-        assert_eq!(deps[0].kind(), crate::DependencyKind::Required);
+        assert_eq!(deps[0].kind(), DependencyKind::Required);
         assert_eq!(deps[1].identity().name(), "feature-flag");
-        assert_eq!(deps[1].kind(), crate::DependencyKind::Optional);
+        assert_eq!(deps[1].kind(), DependencyKind::Optional);
         let _invocation = generated.invocation();
         assert_eq!(ASYNC_CTOR_CALLS.load(Ordering::Relaxed), 0);
         let _ = build_cache;
@@ -584,20 +367,20 @@ mod tests {
             NO_DEPS,
             build_one,
         );
-        let plain_invokers = plain.into_parts().0.invokers;
+        let plain_invokers = plain.into_parts().1;
         assert!(matches!(plain_invokers, ErasedInvokers::None));
         assert!(plain_invokers.sync().is_none());
         assert!(plain_invokers.asynchronous().is_none());
 
         let erased = plain.with_erased_invoker(erase_one);
-        let erased_invokers = erased.into_parts().0.invokers;
+        let erased_invokers = erased.into_parts().1;
         assert!(std::ptr::fn_addr_eq(
             erased_invokers.sync().expect("sync invoker"),
             erase_one as ErasedServiceInvoker,
         ));
         assert!(erased_invokers.asynchronous().is_none());
         let with_async = erased.with_erased_async_invoker(erase_one_async);
-        let both = with_async.into_parts().0.invokers;
+        let both = with_async.into_parts().1;
         assert!(std::ptr::fn_addr_eq(
             both.sync().expect("sync invoker"),
             erase_one as ErasedServiceInvoker,
@@ -614,7 +397,7 @@ mod tests {
             build_one,
         )
         .with_erased_async_invoker(erase_one_async);
-        let only_async = async_only.into_parts().0.invokers;
+        let only_async = async_only.into_parts().1;
         assert!(only_async.sync().is_none());
         assert!(std::ptr::fn_addr_eq(
             only_async.asynchronous().expect("async invoker"),

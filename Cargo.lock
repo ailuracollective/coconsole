@@ -330,6 +330,7 @@ dependencies = [
 name = "coconsole-container"
 version = "0.0.0"
 dependencies = [
+ "coconsole-runtime",
  "coconsole-test-support",
  "proptest",
  "thiserror",
@@ -355,6 +356,10 @@ dependencies = [
  "syn 3.0.10",
  "trybuild",
 ]
+
+[[package]]
+name = "coconsole-runtime"
+version = "0.0.0"
 
 [[package]]
 name = "coconsole-test-support"

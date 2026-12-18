@@ -10,6 +10,7 @@ publish.workspace = true
 
 [dependencies]
 thiserror = "2"
+coconsole-runtime = { path = "../coconsole-runtime" }
 
 [dev-dependencies]
 # Pinned to the 1.11 line: 1.12 requires rustc 1.88, above this
@@ -19,9 +20,6 @@ proptest = "=1.12.0"
 # in-repo tests; never part of the container's normal dependency graph.
 coconsole-test-support = { path = "../coconsole-test-support" }
 
-[[bench]]
-name = "resolution_scaling"
-harness = false
 
 [lints]
 workspace = true

@@ -9,6 +9,7 @@ import sys
 CORE = "coconsole-core"
 FACADE = "coconsole"
 CONTAINER = "coconsole-container"
+RUNTIME = "coconsole-runtime"
 CONFIG = "coconsole-config"
 VALIDATION = "coconsole-validation"
 MACROS = "coconsole-macros"
@@ -17,7 +18,8 @@ TEST_SUPPORT = "coconsole-test-support"
 CLI = "coconsole-cli"
 ALLOWED = {
     CORE: (set(), set()),
-    CONTAINER: ({CORE}, {CORE, TEST_SUPPORT}),
+    CONTAINER: ({CORE, RUNTIME}, {CORE, TEST_SUPPORT}),
+    RUNTIME: (set(), set()),
     CONFIG: ({CORE, VALIDATION}, {CORE, VALIDATION}),
     VALIDATION: (set(), set()),
     # Normal macros -> validation edge enables only its

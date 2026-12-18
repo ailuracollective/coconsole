@@ -37,6 +37,7 @@ primitives.
 | `coconsole` | Public declarative facade, application composition and Clap adapter |
 | `coconsole-core` | Parser- and runtime-neutral contracts for identity, metadata, lifecycle phases, hook declarations and outcomes |
 | `coconsole-container` | Service graph validation and dependency resolution |
+| `coconsole-runtime` | Wait-for graph coordination and cross-task cycle detection; runtime-neutral |
 | `coconsole-macros` | Declarative attributes/derives, descriptors and generated adapters |
 | `coconsole-config` | Typed TOML configuration, environment, paths and persistence |
 | `coconsole-testing` | Isolated application fixtures and assertions |

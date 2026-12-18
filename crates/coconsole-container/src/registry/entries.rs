@@ -2,7 +2,7 @@
 
 use std::any::Any;
 
-use crate::binding::generated::GeneratedBinding;
+use crate::binding::GeneratedBinding;
 use crate::descriptor::ErasedDescriptor;
 
 /// Kind of a frozen registry entry.
@@ -21,6 +21,21 @@ pub(crate) struct Entry {
     pub(crate) name: &'static str,
     /// Concrete-service or trait-binding payload.
     pub(crate) payload: EntryPayload,
+}
+
+impl Entry {
+    /// Builds the frozen entry for one generated binding, running its
+    /// erasures once.
+    pub(crate) fn binding(binding: &'static GeneratedBinding) -> Self {
+        Self {
+            name: binding.name(),
+            payload: EntryPayload::Binding(Box::new(BindingEntry {
+                binding,
+                resolve: (binding.erase)(),
+                resolve_async: (binding.erase_async)(),
+            })),
+        }
+    }
 }
 
 /// Frozen payload: a concrete service or a trait binding view onto one.

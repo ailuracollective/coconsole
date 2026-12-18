@@ -3,7 +3,7 @@
 
 use std::task::Waker;
 
-use crate::registry::wait_edges::current_attempt;
+use coconsole_runtime::wait_edges::current_attempt;
 
 use super::{BuildingAttempt, SingletonSlot, SingletonState, SlotState};
 

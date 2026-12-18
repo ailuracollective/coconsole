@@ -3,6 +3,7 @@ members = [
     "crates/coconsole",
     "crates/coconsole-core",
     "crates/coconsole-container",
+    "crates/coconsole-runtime",
     "crates/coconsole-macros",
     "crates/coconsole-config",
     "crates/coconsole-validation",

@@ -6,11 +6,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use super::attempt::{Attempt, AttemptIdentity};
-use super::edge::{LeaseKey, WaitEdge};
+use super::edge::WaitEdge;
+use super::shared::{LeaseKey, Shared, State};
 
 #[derive(Debug, PartialEq, Eq)]
 /// Wait-graph registration failures.
-pub(crate) enum WaitError {
+pub enum WaitError {
     /// Inserting this wait would close a cycle; the path names each waited
     /// service in order, starting and ending with the edge's own key.
     Cycle { path: Vec<&'static str> },
@@ -19,35 +20,8 @@ pub(crate) enum WaitError {
     Foreign,
 }
 
-#[derive(Clone)]
-/// Graph state shared by every attempt/edge of one coordinator.
-pub(super) struct Shared {
-    /// Edges map and inactive-edge set behind a mutex.
-    pub(super) state: Arc<Mutex<State>>,
-    /// Next edge id to hand out (ids start at 1).
-    pub(super) next_edge: Arc<AtomicU64>,
-}
-
-impl Shared {
-    /// Locks the graph state, recovering from a poisoned mutex.
-    pub(super) fn lock(&self) -> std::sync::MutexGuard<'_, State> {
-        self.state
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner())
-    }
-}
-
-/// Live wait edges by id: `(from, to, waited service, lease key)`.
-pub(super) struct State {
-    pub(super) edges: HashMap<u64, (u64, u64, &'static str, LeaseKey)>,
-    /// Edges whose waited-on lease has ended (published or released). They
-    /// stay registered until their waiter drops them, but cycle detection
-    /// must skip them: the wait they described is already satisfied.
-    pub(super) inactive_edges: HashSet<u64>,
-}
-
 /// Shared wait-for graph: edges, inactive edges, and id counters.
-pub(crate) struct Coordinator {
+pub struct Coordinator {
     /// Graph state shared with every attempt/edge of this registry.
     shared: Shared,
     /// Next attempt id to hand out (ids start at 1).
@@ -62,7 +36,7 @@ impl Default for Coordinator {
 
 impl Coordinator {
     /// Creates an empty coordinator; attempt and edge ids start at 1.
-    pub(crate) fn new() -> Self {
+    pub fn new() -> Self {
         Self {
             shared: Shared {
                 state: Arc::new(Mutex::new(State {
@@ -77,7 +51,7 @@ impl Coordinator {
 
     /// Starts one resolution chain. Nested resolution on the same thread keeps
     /// the enclosing attempt instead of starting another.
-    pub(crate) fn attempt(&self) -> Attempt {
+    pub fn attempt(&self) -> Attempt {
         let id = self.next_attempt.fetch_add(1, Ordering::Relaxed) + 1;
         Attempt {
             id,
@@ -90,7 +64,7 @@ impl Coordinator {
     /// The caller must hold the waited slot's state lock while calling this and
     /// while parking, so the owner cannot publish between the edge insertion and
     /// the wait. The returned guard removes the edge when dropped.
-    pub(crate) fn wait_for(
+    pub fn wait_for(
         &self,
         from: &AttemptIdentity,
         to: &AttemptIdentity,
@@ -122,7 +96,7 @@ impl Coordinator {
     /// or ended, so no cycle can pass through those edges anymore. Edges
     /// awaiting other leases of the same attempt stay active. Edges stay in
     /// the map until dropped by their waiters.
-    pub(crate) fn invalidate_edges_for_lease(&self, lease: LeaseKey) {
+    pub fn invalidate_edges_for_lease(&self, lease: LeaseKey) {
         let mut state = self.shared.lock();
         let stale: Vec<u64> = state
             .edges
@@ -174,7 +148,7 @@ fn cycle_path(state: &State, start: u64, target: u64) -> Option<Vec<&'static str
 
 #[cfg(test)]
 mod tests {
-    use crate::registry::wait_edges::{Coordinator, LeaseKey, WaitError};
+    use crate::wait_edges::{Coordinator, LeaseKey, WaitError};
     use std::sync::mpsc;
     use std::thread;
 

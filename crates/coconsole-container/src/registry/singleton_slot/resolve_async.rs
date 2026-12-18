@@ -6,8 +6,8 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::task::Poll;
 
-use crate::registry::ResolveError;
-use crate::registry::wait_edges::{
+use crate::registry::errors::ResolveError;
+use coconsole_runtime::wait_edges::{
     Coordinator, InstalledAttempt, LeaseKey, WaitEdge, WaitError, current_attempt,
     enter_constructor, in_constructor,
 };
@@ -232,18 +232,19 @@ where
 #[cfg(test)]
 mod tests {
     use crate::registry::singleton_slot::SingletonSlot;
-    use crate::registry::wait_edges::Coordinator;
+    use coconsole_runtime::wait_edges::Coordinator;
 
     #[test]
     fn async_waiter_refreshes_edge_to_replacement_owner() {
         use super::resolve_singleton_async_cached_values;
-        use crate::registry::wait_edges::{AttemptScope, LeaseKey, WaitError, current_attempt};
+        use coconsole_runtime::wait_edges::{AttemptScope, LeaseKey, WaitError, current_attempt};
         use std::future::Future;
         use std::pin::Pin;
         use std::sync::Arc;
         use std::task::{Context, Poll, Waker};
 
-        async fn pending_build() -> Result<Arc<u32>, crate::ResolveError<std::convert::Infallible>>
+        async fn pending_build()
+        -> Result<Arc<u32>, crate::registry::errors::ResolveError<std::convert::Infallible>>
         {
             std::future::pending().await
         }

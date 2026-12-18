@@ -2,17 +2,16 @@
 
 use std::sync::Arc;
 
-use crate::descriptor::ErasedDescriptor;
-use crate::registry::errors::ResolveError;
-use crate::registry::frozen::Registry;
+use crate::descriptor::{ConstructorMode, ServiceLifetime};
+use crate::erased_error::ErasedConstructorError;
+use crate::identity::ServiceIdentity;
+use crate::registry::errors::{RegistryError, ResolveError};
+use crate::registry::frozen::{ErasedInvokers, Registry};
 use crate::registry::resolver::{
     Resolver, erased_outcome, invoke_erased_value, poll_depth_guarded,
 };
 use crate::registry::singleton_slot::resolve_singleton_async_cached;
-use crate::{
-    AsyncTransientConstructor, ConstructorMode, ErasedConstructorError, ServiceIdentity,
-    ServiceLifetime,
-};
+use crate::registry::traits::AsyncTransientConstructor;
 
 impl Resolver<'_> {
     /// Resolves an asynchronous transient service, constructing a new owned `T`.
@@ -67,8 +66,8 @@ impl Resolver<'_> {
     ) -> Result<T, ResolveError<ErasedConstructorError>> {
         poll_depth_guarded(identity.name(), async move {
             self.registry.validate_graph()?;
-            let descriptor = self.prepare_erased(identity, ServiceLifetime::Transient, true)?;
-            invoke_erased_async_value(descriptor, self.registry, identity.name()).await
+            let invokers = self.prepare_erased(identity, ServiceLifetime::Transient, true)?;
+            invoke_erased_async_value(invokers, self.registry, identity.name()).await
         })
         .await
     }
@@ -82,12 +81,12 @@ impl Resolver<'_> {
         let name = identity.name();
         poll_depth_guarded(name, async move {
             self.registry.validate_graph()?;
-            let descriptor = self.prepare_erased(identity, ServiceLifetime::Singleton, true)?;
+            let invokers = self.prepare_erased(identity, ServiceLifetime::Singleton, true)?;
             let cache = self
                 .registry
                 .singleton_slot(name)
                 .expect("every concrete service has a singleton slot");
-            let build = move || invoke_erased_async_value(descriptor, self.registry, name);
+            let build = move || invoke_erased_async_value(invokers, self.registry, name);
             resolve_singleton_async_cached(self.registry.coordinator(), name, cache, build).await
         })
         .await
@@ -97,18 +96,18 @@ impl Resolver<'_> {
 /// Asynchronous counterpart of [`invoke_erased_value`]: async invoker
 /// when present, else sync for sync declarations, else `ModeMismatch`.
 async fn invoke_erased_async_value<T: 'static>(
-    descriptor: &ErasedDescriptor,
+    invokers: ErasedInvokers,
     services: &Registry,
     name: &'static str,
 ) -> Result<T, ResolveError<ErasedConstructorError>> {
-    if let Some(invoker) = descriptor.invokers.asynchronous() {
+    if let Some(invoker) = invokers.asynchronous() {
         erased_outcome(invoker(services).await, name)
-    } else if descriptor.constructor_mode == ConstructorMode::Sync {
-        invoke_erased_value(descriptor, services, name)
+    } else if invokers.sync().is_some() {
+        invoke_erased_value(invokers, services, name)
     } else {
         // An async declaration with no async invoker must not silently run
         // through a synchronous invoker: report the mode mismatch instead.
-        Err(crate::RegistryError::ModeMismatch {
+        Err(RegistryError::ModeMismatch {
             name,
             found: ConstructorMode::Async,
         }

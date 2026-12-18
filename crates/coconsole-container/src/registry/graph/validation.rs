@@ -5,10 +5,12 @@
 
 use std::any::TypeId;
 
-use crate::registry::NameIndex;
-use crate::{DependencyGraph, DependencyGraphError, DependencyNode};
+use crate::descriptor::{ConstructorMode, ServiceLifetime};
+use crate::registry::index::NameIndex;
+use crate::request::{DependencyKind, DependencyOwnership, UnknownDependency};
 
-use super::projection::build_node_index;
+use super::error::DependencyGraphError;
+use super::node::{DependencyGraph, DependencyNode, build_node_index};
 
 /// Node registered under `name`, if any. First duplicate names win through
 /// the shared `NameIndex` policy.
@@ -87,7 +89,7 @@ pub(crate) fn validate_indexed(
         for dep in node.dependencies {
             let target_name = dep.identity().name();
             let Some(target) = node_at(nodes, index, target_name) else {
-                if dep.kind() == crate::DependencyKind::Required {
+                if dep.kind() == DependencyKind::Required {
                     return Err(DependencyGraphError::MissingRequired {
                         service: node.name,
                         dependency: target_name,
@@ -96,8 +98,8 @@ pub(crate) fn validate_indexed(
                 continue;
             };
 
-            let legacy_unknown = dep.ownership() == crate::DependencyOwnership::Unknown
-                && dep.type_id() == TypeId::of::<crate::UnknownDependency>();
+            let legacy_unknown = dep.ownership() == DependencyOwnership::Unknown
+                && dep.type_id() == TypeId::of::<UnknownDependency>();
             if !legacy_unknown && dep.type_id() != target.type_id {
                 return Err(DependencyGraphError::TypeMismatch {
                     service: node.name,
@@ -108,9 +110,9 @@ pub(crate) fn validate_indexed(
             }
 
             let expected = match dep.ownership() {
-                crate::DependencyOwnership::Shared => Some(crate::ServiceLifetime::Singleton),
-                crate::DependencyOwnership::Owned => Some(crate::ServiceLifetime::Transient),
-                crate::DependencyOwnership::Unknown => None,
+                DependencyOwnership::Shared => Some(ServiceLifetime::Singleton),
+                DependencyOwnership::Owned => Some(ServiceLifetime::Transient),
+                DependencyOwnership::Unknown => None,
             };
             if let Some(expected) = expected
                 && target.lifetime != expected
@@ -126,7 +128,7 @@ pub(crate) fn validate_indexed(
     }
 
     for (root_pos, root) in nodes.iter().enumerate() {
-        if root.constructor_mode != crate::ConstructorMode::Sync || !reachable[root_pos] {
+        if root.constructor_mode != ConstructorMode::Sync || !reachable[root_pos] {
             continue;
         }
         if let Some(path) = sync_async_path(root, root_pos, nodes, index, reachable) {
@@ -152,7 +154,7 @@ pub(crate) fn validate_sync_handler_indexed(
         let Some(root) = node_at(nodes, index, root_name) else {
             continue;
         };
-        if root.constructor_mode == crate::ConstructorMode::Async {
+        if root.constructor_mode == ConstructorMode::Async {
             return Err(DependencyGraphError::SyncAsyncIncompatibility {
                 path: vec![handler, root.name],
             });
@@ -185,8 +187,8 @@ pub(super) fn sync_async_reachable(nodes: &[DependencyNode], index: &NameIndex) 
         for target in successors(node, nodes, index) {
             let target_pos = position(index, target.name);
             predecessors[target_pos].push(pos);
-            if node.constructor_mode == crate::ConstructorMode::Sync
-                && target.constructor_mode == crate::ConstructorMode::Async
+            if node.constructor_mode == ConstructorMode::Sync
+                && target.constructor_mode == ConstructorMode::Async
                 && !reachable[pos]
             {
                 reachable[pos] = true;
@@ -196,7 +198,7 @@ pub(super) fn sync_async_reachable(nodes: &[DependencyNode], index: &NameIndex) 
     }
     while let Some(pos) = queue.pop() {
         for &pred in &predecessors[pos] {
-            if nodes[pred].constructor_mode == crate::ConstructorMode::Sync && !reachable[pred] {
+            if nodes[pred].constructor_mode == ConstructorMode::Sync && !reachable[pred] {
                 reachable[pred] = true;
                 queue.push(pred);
             }
@@ -235,11 +237,11 @@ fn sync_async_path(
         }
         visited[mark] = true;
         for target in successors(current, nodes, index) {
-            if target.constructor_mode == crate::ConstructorMode::Async {
+            if target.constructor_mode == ConstructorMode::Async {
                 path.push(target.name);
                 return true;
             }
-            if target.constructor_mode == crate::ConstructorMode::Sync
+            if target.constructor_mode == ConstructorMode::Sync
                 && reachable[position(index, target.name)]
             {
                 path.push(target.name);
@@ -318,7 +320,8 @@ fn declared_cycle_path(nodes: &[DependencyNode], index: &NameIndex) -> Option<Ve
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ConstructorMode, DependencyRequest, EntryKind, ServiceLifetime};
+    use crate::registry::entries::EntryKind;
+    use crate::request::DependencyRequest;
 
     fn node(
         name: &'static str,

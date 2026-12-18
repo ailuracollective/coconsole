@@ -2,6 +2,9 @@
 
 use std::any::TypeId;
 
+use crate::descriptor::ServiceLifetime;
+use crate::request::DependencyOwnership;
+
 /// Error returned when a declared dependency graph is invalid.
 #[derive(Clone, Debug, Eq, PartialEq)]
 #[non_exhaustive]
@@ -31,9 +34,9 @@ pub enum DependencyGraphError {
         /// Dependency identity.
         dependency: &'static str,
         /// Ownership requested by the dependency.
-        requested: crate::DependencyOwnership,
+        requested: DependencyOwnership,
         /// Lifetime of the registered target.
-        found: crate::ServiceLifetime,
+        found: ServiceLifetime,
     },
     /// A synchronous service transitively depends on an asynchronous service.
     SyncAsyncIncompatibility {

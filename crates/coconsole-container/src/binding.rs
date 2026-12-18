@@ -1,10 +1,16 @@
-//! Capturing constructor failures across the erased binding boundary.
+//! Macro-emitted trait bindings and constructor-failure capture.
+//!
+//! [`GeneratedBinding`] carries the alias declaration and erased resolvers
+//! emitted for a trait binding; [`ConstructorFailure`] preserves constructor
+//! errors across the erased binding boundary.
 
+use std::any::{Any, TypeId};
 use std::cell::Cell;
 use std::error::Error;
 use std::fmt;
 
-use crate::registry::ResolveError;
+use crate::descriptor::ConstructorMode;
+use crate::registry::errors::ResolveError;
 
 /// Constructor failure with its original error retained behind a trait object.
 ///
@@ -49,9 +55,7 @@ impl ConstructorFailure {
             "constructor returned an error",
         )))
     }
-}
 
-impl ConstructorFailure {
     fn as_error(&self) -> &(dyn Error + 'static) {
         match &self.0 {
             ConstructorFailureInner::SendSync(error) => error.as_ref(),
@@ -133,6 +137,91 @@ impl<E: Into<Box<dyn Error + Send + Sync>>> CaptureConstructorFailure
 /// Trait bindings share the same error variants as concrete resolutions.
 pub type TraitResolveError = ResolveError<ConstructorFailure>;
 
+/// Erased resolver placeholder for bindings without a resolver of this mode.
+#[doc(hidden)]
+pub fn erase_binding_none() -> Box<dyn Any + Send + Sync> {
+    Box::new(()) as Box<dyn Any + Send + Sync>
+}
+
+/// Macro-emitted trait alias declaration carried by a descriptor.
+#[derive(Clone, Copy, Debug)]
+#[doc(hidden)]
+pub struct GeneratedBinding {
+    /// Trait or alias key this binding answers to.
+    pub(crate) name: &'static str,
+    /// Concrete service the binding resolves to.
+    pub(crate) target: &'static str,
+    /// Type identity of the trait view.
+    pub(crate) type_id: TypeId,
+    /// Resolution mode of the targeted concrete service.
+    mode: ConstructorMode,
+    /// Runs the stored sync resolver into a boxed payload.
+    pub(crate) erase: fn() -> Box<dyn Any + Send + Sync>,
+    /// Runs the stored async resolver into a boxed payload.
+    pub(crate) erase_async: fn() -> Box<dyn Any + Send + Sync>,
+}
+
+impl GeneratedBinding {
+    /// Trait or alias key this binding answers to.
+    pub(crate) const fn name(&self) -> &'static str {
+        self.name
+    }
+
+    /// Concrete service the binding resolves to.
+    pub(crate) const fn target(&self) -> &'static str {
+        self.target
+    }
+
+    /// Type identity of the trait view.
+    pub(crate) const fn type_id(&self) -> TypeId {
+        self.type_id
+    }
+
+    /// Resolution mode of the targeted concrete service.
+    pub(crate) const fn constructor_mode(&self) -> ConstructorMode {
+        self.mode
+    }
+}
+
+/// ABI for generated registrations only; not a user-defined factory protocol.
+#[doc(hidden)]
+pub const fn generated_binding(
+    name: &'static str,
+    target: &'static str,
+    type_id: TypeId,
+    erase: fn() -> Box<dyn Any + Send + Sync>,
+) -> GeneratedBinding {
+    generated_binding_with_async(
+        name,
+        target,
+        type_id,
+        ConstructorMode::Sync,
+        erase,
+        erase_binding_none,
+    )
+}
+
+/// ABI for generated registrations carrying both resolution modes; not a
+/// user-defined factory protocol.
+#[doc(hidden)]
+pub const fn generated_binding_with_async(
+    name: &'static str,
+    target: &'static str,
+    type_id: TypeId,
+    mode: ConstructorMode,
+    erase: fn() -> Box<dyn Any + Send + Sync>,
+    erase_async: fn() -> Box<dyn Any + Send + Sync>,
+) -> GeneratedBinding {
+    GeneratedBinding {
+        name,
+        target,
+        type_id,
+        mode,
+        erase,
+        erase_async,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -156,5 +245,14 @@ mod tests {
             .expect("plain source retained");
         assert_eq!(format!("{source}"), "plain");
         assert_eq!(plain.into_erased().unwrap_err(), "plain");
+    }
+
+    #[test]
+    fn generated_binding_exposes_metadata_fields() {
+        let binding = generated_binding("reader", "svc", TypeId::of::<u32>(), erase_binding_none);
+        assert_eq!(binding.name(), "reader");
+        assert_eq!(binding.target(), "svc");
+        assert_eq!(binding.type_id(), TypeId::of::<u32>());
+        assert_eq!(binding.constructor_mode(), ConstructorMode::Sync);
     }
 }

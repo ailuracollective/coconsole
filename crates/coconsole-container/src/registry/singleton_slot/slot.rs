@@ -3,7 +3,7 @@
 use std::sync::{Mutex, MutexGuard};
 use std::task::Waker;
 
-use crate::registry::wait_edges::{Coordinator, LeaseKey};
+use coconsole_runtime::wait_edges::{Coordinator, LeaseKey};
 
 use super::state::{BuildingAttempt, SingletonState, SlotState};
 

@@ -23,8 +23,13 @@ deny = ["clap", "clap_builder", "clap_derive", "tokio", "tokio-macros", "ctrlc",
 
 [[crate]]
 name = "coconsole-container"
-allow = ["coconsole-core"]
+allow = ["coconsole-core", "coconsole-runtime"]
 allow_dev = ["coconsole-core", "coconsole-test-support"]
+
+[[crate]]
+name = "coconsole-runtime"
+allow = []
+allow_dev = []
 
 [[crate]]
 name = "coconsole-config"

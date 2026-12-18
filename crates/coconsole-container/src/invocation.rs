@@ -1,28 +1,38 @@
-//! Erased invocation contracts: boxed results and dependency-failure
-//! payloads crossing the typed/erased boundary.
+//! Invocation contracts: the opaque typed invocation value and the erased
+//! invocation error/future boundary.
 
 use std::any::Any;
 use std::future::Future;
 use std::pin::Pin;
 
-use crate::Registry;
-
-/// Erased synchronous invocation emitted by a service declaration.
+/// Opaque invocation contract carried by a service descriptor.
 ///
-/// Boxes the constructed value; failures carry the source where the error
-/// type supports it (see [`ErasedConstructorError`]).
-#[doc(hidden)]
-pub type ErasedServiceInvoker = fn(&Registry) -> Result<Box<dyn Any>, ErasedInvokeError>;
+/// Generated code constructs this value; consumers inspect the descriptor
+/// without calling it. The wrapped value is intentionally not executable
+/// through this contract.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Invocation<I> {
+    /// The opaque generated invocation value.
+    inner: I,
+}
+
+impl<I> Invocation<I> {
+    /// Wraps a generated invocation contract.
+    pub const fn new(inner: I) -> Self {
+        Self { inner }
+    }
+
+    /// Borrows the opaque invocation contract.
+    pub const fn as_inner(&self) -> &I {
+        &self.inner
+    }
+}
 
 /// Boxed future returned by an erased asynchronous invoker. Polling it is
 /// the executor's job; sync constructors inside may block the polling thread.
 #[doc(hidden)]
 pub type ErasedAsyncFuture<'a> =
     Pin<Box<dyn Future<Output = Result<Box<dyn Any>, ErasedInvokeError>> + Send + 'a>>;
-
-/// Function pointer erasing an asynchronous constructor invocation.
-#[doc(hidden)]
-pub type ErasedAsyncServiceInvoker = for<'a> fn(&'a Registry) -> ErasedAsyncFuture<'a>;
 
 /// Failure mode of an erased invocation.
 #[doc(hidden)]

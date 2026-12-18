@@ -87,6 +87,7 @@ The workspace implements the declarative framework:
   integration, lifecycle hooks, text output.
 - `coconsole-core`: contracts.
 - `coconsole-container`: dependency injection.
+- `coconsole-runtime`: wait-for graph coordination for resolution.
 - `coconsole-macros`: procedural macros (`#[command]`, `#[service]`,
   `#[singleton]`, hook attributes).
 

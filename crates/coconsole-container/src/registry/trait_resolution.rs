@@ -1,12 +1,40 @@
 //! Trait-binding resolution over the frozen registry: resolving a declared
 //! trait key without naming the implementation or constructor.
 
+use std::any::Any;
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
 
-use crate::binding::failure::TraitResolveError;
-use crate::binding::generated::{AsyncResolveBinding, ResolveBinding};
+use crate::binding::TraitResolveError;
 
-use crate::registry::errors::ResolveError;
+use crate::registry::errors::{RegistryError, ResolveError};
+use crate::registry::frozen::Registry;
+
+/// Erased synchronous trait-binding resolver stored by generated bindings.
+pub(crate) type ResolveBinding<T> = fn(&Registry) -> Result<Arc<T>, TraitResolveError>;
+
+/// Erased asynchronous trait-binding resolver stored by generated bindings.
+pub(crate) type AsyncResolveBinding<T> =
+    for<'a> fn(
+        &'a Registry,
+    ) -> Pin<Box<dyn Future<Output = Result<Arc<T>, TraitResolveError>> + Send + 'a>>;
+
+/// Stores the macro's typed resolver, not an instance of the service.
+#[doc(hidden)]
+pub fn erase_binding<T: ?Sized + 'static>(
+    resolve: ResolveBinding<T>,
+) -> Box<dyn Any + Send + Sync> {
+    Box::new(resolve) as Box<dyn Any + Send + Sync>
+}
+
+/// Stores the macro's typed asynchronous resolver, not an instance.
+#[doc(hidden)]
+pub fn erase_binding_async<T: ?Sized + 'static>(
+    resolve: AsyncResolveBinding<T>,
+) -> Box<dyn Any + Send + Sync> {
+    Box::new(resolve) as Box<dyn Any + Send + Sync>
+}
 
 use super::resolver::{Resolver, poll_depth_guarded};
 
@@ -18,13 +46,10 @@ impl Resolver<'_> {
     ) -> Result<Arc<T>, TraitResolveError> {
         let _depth_guard = self.begin_resolution(name)?;
         let entry = self.binding_entry(name)?;
-        let resolve =
-            entry
-                .resolve
-                .downcast_ref::<ResolveBinding<T>>()
-                .ok_or(ResolveError::from(crate::RegistryError::TypeMismatch {
-                    name,
-                }))?;
+        let resolve = entry
+            .resolve
+            .downcast_ref::<ResolveBinding<T>>()
+            .ok_or(ResolveError::from(RegistryError::TypeMismatch { name }))?;
         resolve(self.registry)
     }
 

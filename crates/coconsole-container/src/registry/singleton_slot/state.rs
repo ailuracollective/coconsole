@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::task::Waker;
 use std::thread::ThreadId;
 
-use crate::registry::wait_edges::AttemptIdentity;
+use coconsole_runtime::wait_edges::AttemptIdentity;
 
 /// One in-progress construction attempt holding the slot's lease.
 #[derive(Clone)]

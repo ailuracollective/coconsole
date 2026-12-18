@@ -2,13 +2,12 @@
 
 use std::sync::OnceLock;
 
-use crate::registry::NameIndex;
-use crate::registry::entries::{Entry, EntryPayload};
-use crate::{EntryKind, ServiceLifetime};
+use crate::descriptor::ServiceLifetime;
+use crate::registry::entries::{Entry, EntryKind, EntryPayload};
+use crate::registry::index::NameIndex;
 
 use super::error::DependencyGraphError;
-use super::node::DependencyNode;
-use super::projection::{DependencyGraph, build_node_index};
+use super::node::{DependencyGraph, DependencyNode, build_node_index};
 use super::validation::{sync_async_reachable, validate_indexed, validate_sync_handler_indexed};
 
 /// Immutable declared-graph projection and memoized validation.

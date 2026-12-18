@@ -62,7 +62,7 @@ mod tests {
     use crate::registry::singleton_slot::{
         SingletonLeaseHandoff, SlotState, resolve_singleton_cached,
     };
-    use crate::registry::wait_edges::Coordinator;
+    use coconsole_runtime::wait_edges::Coordinator;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::mpsc;

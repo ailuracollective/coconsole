@@ -15,13 +15,13 @@ pub(crate) const MAX_RESOLUTION_DEPTH: u32 = 256;
 /// Entering increments the thread-local depth; dropping decrements it
 /// (including during unwinding), so a failed or panicking constructor never
 /// leaks depth into later resolutions on the same thread.
-pub(crate) struct ResolutionDepthGuard;
+pub struct ResolutionDepthGuard;
 
 impl ResolutionDepthGuard {
     /// Enters one resolution step. Returns `None` when the chain already sits
     /// at [`MAX_RESOLUTION_DEPTH`]; callers map that to a cycle error instead
     /// of recursing further.
-    pub(crate) fn enter() -> Option<Self> {
+    pub fn enter() -> Option<Self> {
         RESOLUTION_DEPTH.with(|cell| {
             let depth = cell.get();
             if depth >= MAX_RESOLUTION_DEPTH {

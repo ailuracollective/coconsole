@@ -2,8 +2,8 @@
 
 use thiserror::Error;
 
-use crate::registry::graph;
-use crate::{ConstructorMode, ServiceLifetime};
+use crate::descriptor::{ConstructorMode, ServiceLifetime};
+use crate::registry::graph::error::DependencyGraphError;
 
 /// Structural lookup/shape failure against a concrete registry entry.
 #[derive(Clone, Debug, Eq, Error, PartialEq)]
@@ -48,7 +48,7 @@ pub enum ResolveError<E> {
     #[error("invalid declared dependency graph: {error}")]
     Graph {
         /// The declared-graph validation failure.
-        error: graph::DependencyGraphError,
+        error: DependencyGraphError,
     },
     /// A dependency of the requested service failed to resolve.
     #[error("{0}")]
@@ -142,7 +142,7 @@ pub enum ServiceCompositionError {
     Registration(#[from] ServiceRegistrationError),
     /// The completed composition failed declared-graph validation.
     #[error(transparent)]
-    Graph(#[from] graph::DependencyGraphError),
+    Graph(#[from] DependencyGraphError),
 }
 
 #[cfg(test)]
@@ -153,7 +153,7 @@ mod tests {
     fn cancelled_display_names_the_service_and_has_no_source() {
         use std::error::Error as _;
 
-        let waiter: ResolveError<crate::ErasedConstructorError> =
+        let waiter: ResolveError<crate::erased_error::ErasedConstructorError> =
             ResolveError::Cancelled { name: "cache" };
         assert_eq!(
             format!("{waiter}"),
@@ -166,7 +166,9 @@ mod tests {
     fn reentrant_display_names_the_service_and_has_no_source() {
         use std::error::Error as _;
 
-        let error = ResolveError::<crate::ErasedConstructorError>::Reentrant { name: "cache" };
+        let error = ResolveError::<crate::erased_error::ErasedConstructorError>::Reentrant {
+            name: "cache",
+        };
         assert_eq!(
             format!("{error}"),
             "reentrant resolution of service 'cache' is not permitted"
@@ -176,7 +178,7 @@ mod tests {
 
     #[test]
     fn wait_cycle_display_joins_the_runtime_path() {
-        let error = ResolveError::<crate::ErasedConstructorError>::WaitCycle {
+        let error = ResolveError::<crate::erased_error::ErasedConstructorError>::WaitCycle {
             path: vec!["a", "b", "a"],
         };
         assert_eq!(format!("{error}"), "resolution wait cycle: a -> b -> a");

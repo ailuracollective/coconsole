@@ -1,22 +1,10 @@
 //! One registered wait-for edge between two leases; dropping it (owner
 //! publication, waiter cancellation, or unwinding) retires the edge.
 
-use super::coordinator::Shared;
-
-/// Identity of the lease a wait edge awaits: the owning slot plus the lease
-/// token granted for that attempt. Edges are retired per lease, not per
-/// attempt, so publishing a nested singleton cannot deactivate a live wait
-/// on a sibling singleton owned by the same attempt.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct LeaseKey {
-    /// Slot address (`SingletonSlot` pointer) of the waited-on lease.
-    pub(crate) slot: usize,
-    /// Owner token of the waited-on lease.
-    pub(crate) token: u64,
-}
+use super::shared::Shared;
 
 /// One live wait-for edge; dropping it retires the edge.
-pub(crate) struct WaitEdge {
+pub struct WaitEdge {
     /// Coordinator-assigned edge id (unique per coordinator).
     pub(super) edge_id: u64,
     /// Graph state this edge is registered in.
@@ -33,7 +21,7 @@ impl Drop for WaitEdge {
 
 #[cfg(test)]
 mod tests {
-    use crate::registry::wait_edges::{Coordinator, LeaseKey};
+    use crate::wait_edges::{Coordinator, LeaseKey};
 
     #[test]
     fn drop_does_not_erase_wrong_edge() {

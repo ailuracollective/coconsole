@@ -13,7 +13,8 @@ edges require a documented need and architectural review before adoption.
 | Consumer | Responsibility | Allowed normal internal dependencies | Allowed internal dev dependencies |
 | --- | --- | --- | --- |
 | `coconsole-core` | Parser- and runtime-neutral contracts for identity, metadata, lifecycle phases, hook declarations and failures | None | None |
-| `coconsole-container` | Service registry, graph validation, ownership and resolution; no command dispatch | `coconsole-core` | `coconsole-core`, `coconsole-test-support` |
+| `coconsole-container` | Service registry, graph validation, ownership and resolution; no command dispatch | `coconsole-core`, `coconsole-runtime` | `coconsole-core`, `coconsole-test-support` |
+| `coconsole-runtime` | Runtime coordination for dependency resolution: wait-for graph, cross-task cycle detection and resolution depth; runtime-neutral (std threads, condvars, wakers; no executor) | None | None |
 | `coconsole-config` | Typed configuration declaration (07.03 implemented), format-neutral source adapter contract and default TOML file adapter (07.04 implemented), injectable environment snapshot and source adapter (07.08 implemented), native application path resolution (07.14 implemented; the config -> `coconsole-core` edge carries the `ApplicationIdentity` slug, and `dirs` is confined to `src/paths.rs`), SPEC-19 merging on the ADR-33-selected `config` engine behind a stamped-source wrapper (07.11 implemented), environment mapping, TOML load/store (planned beyond those surfaces); no CLI parsing | `coconsole-core`, `coconsole-validation` (optional behind the off-by-default `validation` feature) | `coconsole-core`, `coconsole-validation` |
 | `coconsole-validation` | Reusable primitive validation rules shared by configuration and (later) command input: garde-backed per-type entry points (1:1 with garde's rules; feature-gated garde rules behind same-named features, `full` opts in), `ValidationError`, and the `Validator` contract | None | None |
 | `coconsole-macros` | Procedural macros and generated descriptor/invocation adapters | `coconsole-validation` (`macro-support` feature only, host-side) | `coconsole`, `coconsole-config`, `coconsole-validation` (dev-only, UI tests) |
@@ -26,7 +27,7 @@ A dependency on a proc-macro crate is normally a Cargo dependency, compiled for
 the build host rather than linked into the consumer binary as runtime logic. Put
 end-to-end facade/macro coverage in downstream fixtures or the testing crate,
 not a reverse dev edge from the facade or macros to testing. One valid
-topological order is test-support, core/macros/validation,
+topological order is test-support, core/macros/validation/runtime,
 container/config, facade, testing, then CLI (including dev edges).
 The normal graph reachable from the public facade must never
 include testing, test-support, or CLI. Core must not
