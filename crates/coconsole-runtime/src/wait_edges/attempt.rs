@@ -1,19 +1,19 @@
 //! Resolution attempts: one chain is one attempt, sharing a node
-//! identity with the slots it owns.
+//! identity with the leases it owns.
 
 use std::sync::Arc;
 
 use super::shared::Shared;
 
 /// One live resolution chain. Dropping it removes any edge still attributed
-/// to it (for example after an unwinding constructor).
+/// to it (for example after an unwinding active frame).
 pub struct Attempt {
     pub(super) id: u64,
     pub(super) shared: Shared,
 }
 
 impl Attempt {
-    /// The shareable node identity recorded by slots this chain owns.
+    /// The shareable node identity recorded by leases this chain owns.
     pub fn identity(&self) -> AttemptIdentity {
         AttemptIdentity {
             id: self.id,
@@ -38,7 +38,7 @@ impl Drop for Attempt {
     }
 }
 
-/// Cheap copy of an attempt's node identity, stored by owned singleton slots.
+/// Cheap copy of an attempt's node identity, stored by owned leases.
 #[derive(Clone)]
 pub struct AttemptIdentity {
     pub(super) id: u64,

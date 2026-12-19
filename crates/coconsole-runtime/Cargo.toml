@@ -1,6 +1,6 @@
 [package]
 name = "coconsole-runtime"
-description = "Runtime coordination for dependency resolution: wait-for graph and cross-task cycle detection."
+description = "Runtime coordination for dependency resolution: wait-for graph, scopes and cycle detection."
 version = "0.0.0"
 edition.workspace = true
 rust-version.workspace = true

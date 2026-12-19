@@ -1,6 +1,7 @@
-//! Service descriptor metadata: inspection-only manual descriptors, the
-//! concrete metadata stored in frozen entries, and its inspection view.
-//! Generated descriptors and erased invokers live with registration.
+//! Service descriptor metadata: the descriptor carried by a generated
+//! declaration, the concrete metadata stored in frozen entries, and its
+//! inspection view. Generated descriptors and erased invokers live with
+//! registration.
 
 use std::any::TypeId;
 
@@ -29,14 +30,13 @@ pub enum ConstructorMode {
     Async,
 }
 
-/// Inspection-only descriptor for a declared service.
+/// Descriptor metadata carried by a generated service declaration.
 ///
-/// Built by [`ServiceDescriptor::new`] for inspection; it cannot be passed
-/// to [`crate::Services::register`], which accepts only generated
-/// descriptors. The descriptor is inspectable without executing constructor
-/// code; the invocation contract is opaque and type-checked at the
-/// declaration site.
-pub struct ServiceDescriptor<T: ?Sized, I> {
+/// Constructed only within this crate; registration accepts only
+/// [`crate::GeneratedServiceDescriptor`] values. The descriptor is inspectable
+/// without executing constructor code, and its invocation contract is opaque
+/// and type-checked at the declaration site.
+pub(crate) struct ServiceDescriptor<T: ?Sized, I> {
     /// Declared service identity.
     pub(crate) identity: ServiceIdentity<T>,
     /// Declared lifetime (transient or singleton).
@@ -77,28 +77,8 @@ impl<T: ?Sized, I: Clone> Clone for ServiceDescriptor<T, I> {
 }
 
 impl<T: ?Sized, I> ServiceDescriptor<T, I> {
-    /// Creates an inspection-only manual descriptor.
-    ///
-    /// A manual descriptor is not accepted by registration; generated
-    /// descriptors are the only registrable type:
-    ///
-    /// ```compile_fail,E0308
-    /// use coconsole_container::{ConstructorMode, ServiceDescriptor, ServiceIdentity, ServiceLifetime, Services};
-    ///
-    /// struct App;
-    /// fn build() -> App { App }
-    ///
-    /// let manual = ServiceDescriptor::new(
-    ///     ServiceIdentity::<App>::new("app"),
-    ///     ServiceLifetime::Transient,
-    ///     ConstructorMode::Sync,
-    ///     &[],
-    ///     build as fn() -> App,
-    /// );
-    /// let mut services = Services::new();
-    /// services.register(manual).unwrap();
-    /// ```
-    pub const fn new(
+    /// Creates the descriptor metadata carried by a generated declaration.
+    pub(crate) const fn new(
         identity: ServiceIdentity<T>,
         lifetime: ServiceLifetime,
         constructor_mode: ConstructorMode,
@@ -115,27 +95,27 @@ impl<T: ?Sized, I> ServiceDescriptor<T, I> {
     }
 
     /// The declared service identity.
-    pub const fn identity(&self) -> ServiceIdentity<T> {
+    pub(crate) const fn identity(&self) -> ServiceIdentity<T> {
         self.identity
     }
 
     /// The declared lifetime.
-    pub const fn lifetime(&self) -> ServiceLifetime {
+    pub(crate) const fn lifetime(&self) -> ServiceLifetime {
         self.lifetime
     }
 
     /// The declared constructor mode.
-    pub const fn constructor_mode(&self) -> ConstructorMode {
+    pub(crate) const fn constructor_mode(&self) -> ConstructorMode {
         self.constructor_mode
     }
 
     /// Ordered dependency requests as declared by the constructor.
-    pub const fn dependencies(&self) -> &'static [DependencyRequest] {
+    pub(crate) const fn dependencies(&self) -> &'static [DependencyRequest] {
         self.dependencies
     }
 
     /// The opaque invocation contract.
-    pub const fn invocation(&self) -> &Invocation<I> {
+    pub(crate) const fn invocation(&self) -> &Invocation<I> {
         &self.invocation
     }
 }

@@ -36,7 +36,8 @@ pub fn erase_binding_async<T: ?Sized + 'static>(
     Box::new(resolve) as Box<dyn Any + Send + Sync>
 }
 
-use super::resolver::{Resolver, poll_depth_guarded};
+use super::resolver::Resolver;
+use coconsole_runtime::wait_edges::poll_depth_guarded;
 
 impl Resolver<'_> {
     /// Resolves a declared trait key without naming the implementation or constructor.
@@ -65,23 +66,26 @@ impl Resolver<'_> {
         self,
         name: &'static str,
     ) -> Result<Arc<T>, TraitResolveError> {
-        poll_depth_guarded(name, async move {
-            self.registry.validate_graph()?;
-            let entry = self.binding_entry(name)?;
-            if let Some(resolve_async) =
-                entry.resolve_async.downcast_ref::<AsyncResolveBinding<T>>()
-            {
-                return resolve_async(self.registry).await;
-            }
-            let resolve =
-                entry
-                    .resolve
-                    .downcast_ref::<ResolveBinding<T>>()
-                    .ok_or(ResolveError::from(crate::RegistryError::TypeMismatch {
-                        name,
-                    }))?;
-            resolve(self.registry)
-        })
+        poll_depth_guarded(
+            async move {
+                self.registry.validate_graph()?;
+                let entry = self.binding_entry(name)?;
+                if let Some(resolve_async) =
+                    entry.resolve_async.downcast_ref::<AsyncResolveBinding<T>>()
+                {
+                    return resolve_async(self.registry).await;
+                }
+                let resolve =
+                    entry
+                        .resolve
+                        .downcast_ref::<ResolveBinding<T>>()
+                        .ok_or(ResolveError::from(crate::RegistryError::TypeMismatch {
+                            name,
+                        }))?;
+                resolve(self.registry)
+            },
+            || TraitResolveError::Reentrant { name },
+        )
         .await
     }
 }

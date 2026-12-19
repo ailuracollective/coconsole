@@ -390,7 +390,7 @@ fn build_sync_root() -> u32 {
 const IMPL_ASYNC_ID: ServiceIdentity<Impl> = ServiceIdentity::new("implsvc_async");
 
 #[test]
-fn validate_sync_handler_rejects_async_roots_and_transitive_async() {
+fn validate_sync_roots_rejects_async_roots_and_transitive_async() {
     const ASYNC_SVC: ServiceIdentity<u32> = ServiceIdentity::new("async_svc");
 
     let mut services = Services::new();
@@ -406,24 +406,20 @@ fn validate_sync_handler_rejects_async_roots_and_transitive_async() {
     let registry = services.freeze().unwrap();
 
     let err = registry
-        .validate_sync_handler("handler", &["async_svc"])
+        .validate_sync_roots(&["async_svc"])
         .expect_err("async root rejected");
     assert_eq!(
         err,
         DependencyGraphError::SyncAsyncIncompatibility {
-            path: vec!["handler", "async_svc"]
+            path: vec!["async_svc"]
         }
     );
 
-    assert!(
-        registry
-            .validate_sync_handler("handler", &["missing_root"])
-            .is_ok()
-    );
+    assert!(registry.validate_sync_roots(&["missing_root"]).is_ok());
 }
 
 #[test]
-fn validate_sync_handler_accepts_all_sync_chains() {
+fn validate_sync_roots_accepts_all_sync_chains() {
     const LEAF: ServiceIdentity<u32> = ServiceIdentity::new("leaf");
     const ROOT: ServiceIdentity<u32> = ServiceIdentity::new("root");
     const DEPS: &[DependencyRequest] = &[DependencyRequest::required_typed(
@@ -453,12 +449,12 @@ fn validate_sync_handler_accepts_all_sync_chains() {
         .unwrap();
     let registry = services.freeze().unwrap();
 
-    assert!(registry.validate_sync_handler("handler", &["root"]).is_ok());
+    assert!(registry.validate_sync_roots(&["root"]).is_ok());
     assert!(registry.validate().is_ok());
 }
 
 #[test]
-fn validate_sync_handler_repeated_calls_on_same_registry_are_deterministic() {
+fn validate_sync_roots_repeated_calls_on_same_registry_are_deterministic() {
     const ASYNC_SVC: ServiceIdentity<u32> = ServiceIdentity::new("async_svc");
     const ISOLATED: ServiceIdentity<u32> = ServiceIdentity::new("isolated");
 
@@ -484,28 +480,20 @@ fn validate_sync_handler_repeated_calls_on_same_registry_are_deterministic() {
     let registry = services.freeze().unwrap();
     assert!(registry.validate().is_ok());
 
-    // Repeated handler validation of the same frozen registry must report the
+    // Repeated root validation of the same frozen registry must report the
     // identical diagnostic, while unrelated and missing roots stay valid.
     for _ in 0..3 {
         let err = registry
-            .validate_sync_handler("handler", &["async_svc"])
+            .validate_sync_roots(&["async_svc"])
             .expect_err("async root rejected on every call");
         assert_eq!(
             err,
             DependencyGraphError::SyncAsyncIncompatibility {
-                path: vec!["handler", "async_svc"]
+                path: vec!["async_svc"]
             }
         );
-        assert!(
-            registry
-                .validate_sync_handler("handler", &["isolated"])
-                .is_ok()
-        );
-        assert!(
-            registry
-                .validate_sync_handler("handler", &["missing_root"])
-                .is_ok()
-        );
+        assert!(registry.validate_sync_roots(&["isolated"]).is_ok());
+        assert!(registry.validate_sync_roots(&["missing_root"]).is_ok());
     }
 }
 
@@ -581,7 +569,7 @@ fn validate_rejects_unknown_ownership_with_mismatched_type() {
 }
 
 #[test]
-fn validate_sync_handler_follows_binding_edges_to_async() {
+fn validate_sync_roots_follows_binding_edges_to_async() {
     let binding = generated_binding(
         "reader",
         "implsvc_async",

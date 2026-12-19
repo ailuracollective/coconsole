@@ -8,8 +8,7 @@ use std::task::Poll;
 
 use crate::registry::errors::ResolveError;
 use coconsole_runtime::wait_edges::{
-    Coordinator, InstalledAttempt, LeaseKey, WaitEdge, WaitError, current_attempt,
-    enter_constructor, in_constructor,
+    Coordinator, LeaseKey, WaitEdge, WaitError, enter_lease_frame, lease_frame_active,
 };
 
 use super::{SingletonLease, SingletonSlot, SingletonWaiter};
@@ -36,14 +35,8 @@ where
     B: FnOnce() -> F + Send + 'a,
     F: Future<Output = Result<V, ResolveError<E>>> + Send + 'a,
 {
-    let (attempt_owned, identity) = match current_attempt() {
-        Some(identity) => (None, identity),
-        None => {
-            let attempt = coordinator.attempt();
-            let identity = attempt.identity();
-            (Some(attempt), identity)
-        }
-    };
+    let attempt_context = coordinator.attempt_context();
+    let identity = attempt_context.identity().clone();
     let mut build = Some(build);
     let mut build_fut: Option<Pin<Box<F>>> = None;
     let mut lease: Option<SingletonLease<'a>> = None;
@@ -51,23 +44,22 @@ where
     let mut edge: Option<WaitEdge> = None;
     let mut edge_lease: Option<LeaseKey> = None;
     let mut finished = false;
-    // Kept alive for the whole resolution so dropping the future removes
-    // this chain's leftover wait edges, mirroring `AttemptScope`.
-    let _attempt_owned = attempt_owned;
+    // Held for the whole resolution so dropping the future removes this
+    // chain's leftover wait edges.
     std::future::poll_fn(move |cx| {
         if finished {
             return Poll::Pending;
         }
-        let _installed = InstalledAttempt::install(&identity);
+        let _installed = attempt_context.install();
         loop {
             if let Some(mut future) = build_fut.take() {
                 // The lease lives in the future between polls but guards
                 // construction only during this poll; the taken build
                 // future is never polled twice.
                 let mut lease_guard = lease.take();
-                let _frame = lease_guard.as_ref().map(|lease| {
-                    enter_constructor(std::ptr::from_ref(cache) as usize, lease.token)
-                });
+                let _frame = lease_guard
+                    .as_ref()
+                    .map(|lease| enter_lease_frame(cache.lease_key_for_token(lease.token)));
                 let polled = future.as_mut().poll(cx);
                 if matches!(polled, Poll::Pending) {
                     lease = lease_guard.take();
@@ -136,7 +128,7 @@ where
                 // frame popped, so they wait instead of falsely cycling.
                 if attempt.attempt.as_ref().is_some_and(|owner| {
                     owner.is_same(&identity)
-                        && in_constructor(std::ptr::from_ref(cache) as usize, attempt.token)
+                        && lease_frame_active(cache.lease_key_for_token(attempt.token))
                 }) {
                     drop(guard);
                     waiter = None;
@@ -155,10 +147,7 @@ where
                     // Refresh a stale edge when the waited-on lease
                     // changes token: track the lease, not just the
                     // attempt, or cycle detection misses this live wait.
-                    let current_lease = LeaseKey {
-                        slot: std::ptr::from_ref(cache) as usize,
-                        token: attempt.token,
-                    };
+                    let current_lease = cache.lease_key_for_token(attempt.token);
                     if edge_lease.is_some_and(|lease| lease != current_lease) {
                         edge = None;
                         edge_lease = None;
@@ -309,7 +298,7 @@ mod tests {
 
         poll_pending(&mut waiter_b);
 
-        let res = coordinator.wait_for(&id_c, &id_b, "svc", LeaseKey { slot: 0, token: 0 });
+        let res = coordinator.wait_for(&id_c, &id_b, "svc", LeaseKey::new(0, 0));
         assert!(
             matches!(res, Err(WaitError::Cycle { .. })),
             "waiter edge must have refreshed to the replacement owner"

@@ -16,7 +16,7 @@ mod registry;
 mod request;
 
 pub use binding::{ConstructorFailure, TraitResolveError};
-pub use descriptor::{ConstructorMode, DescriptorView, ServiceDescriptor, ServiceLifetime};
+pub use descriptor::{ConstructorMode, DescriptorView, ServiceLifetime};
 pub use erased_error::ErasedConstructorError;
 pub use identity::{ServiceIdentity, ServiceIdentityRef};
 pub use invocation::Invocation;

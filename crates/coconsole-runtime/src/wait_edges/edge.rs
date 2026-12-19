@@ -30,20 +30,10 @@ mod tests {
         let b = c.attempt();
         let c2 = c.attempt();
         let e1 = c
-            .wait_for(
-                &a.identity(),
-                &b.identity(),
-                "one",
-                LeaseKey { slot: 0, token: 0 },
-            )
+            .wait_for(&a.identity(), &b.identity(), "one", LeaseKey::new(0, 0))
             .unwrap();
         let e2 = c
-            .wait_for(
-                &b.identity(),
-                &c2.identity(),
-                "two",
-                LeaseKey { slot: 0, token: 0 },
-            )
+            .wait_for(&b.identity(), &c2.identity(), "two", LeaseKey::new(0, 0))
             .unwrap();
         assert_eq!(c.wait_edge_count(), 2);
         drop(e1);
@@ -62,12 +52,7 @@ mod tests {
         let b2 = std::sync::Arc::clone(&b);
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let _edge = c2
-                .wait_for(
-                    &a2.identity(),
-                    &b2.identity(),
-                    "svc",
-                    LeaseKey { slot: 0, token: 0 },
-                )
+                .wait_for(&a2.identity(), &b2.identity(), "svc", LeaseKey::new(0, 0))
                 .unwrap();
             panic!("boom");
         }));

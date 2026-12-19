@@ -4,9 +4,7 @@
 //! resolution are implemented in sibling modules on the same `Resolver`.
 
 use std::any::TypeId;
-use std::future::Future;
 use std::sync::Arc;
-use std::task::Poll;
 
 use crate::binding::TraitResolveError;
 use crate::descriptor::{ConstructorMode, ErasedDescriptor, ServiceLifetime};
@@ -195,26 +193,6 @@ impl<'a> Resolver<'a> {
             invoke_erased_value(invokers, self.registry, name)
         })
     }
-}
-
-/// Poll-scoped depth accounting for async resolution: the guard is entered
-/// on each poll and dropped when the poll returns, so thread-local depth
-/// never leaks across awaits or thread migration. Nested polls made while
-/// an outer guard is installed still accumulate.
-pub(crate) fn poll_depth_guarded<'a, T, E, F>(
-    name: &'static str,
-    fut: F,
-) -> impl Future<Output = Result<T, ResolveError<E>>> + Send + 'a
-where
-    F: Future<Output = Result<T, ResolveError<E>>> + Send + 'a,
-{
-    let mut fut = Box::pin(fut);
-    std::future::poll_fn(move |cx| {
-        let Some(_guard) = ResolutionDepthGuard::enter() else {
-            return Poll::Ready(Err(ResolveError::Reentrant { name }));
-        };
-        fut.as_mut().poll(cx)
-    })
 }
 
 /// Enters one resolution step or reports reentrant resolution.

@@ -8,7 +8,7 @@ use crate::registry::index::NameIndex;
 
 use super::error::DependencyGraphError;
 use super::node::{DependencyGraph, DependencyNode, build_node_index};
-use super::validation::{sync_async_reachable, validate_indexed, validate_sync_handler_indexed};
+use super::validation::{sync_async_reachable, validate_indexed, validate_sync_roots_indexed};
 
 /// Immutable declared-graph projection and memoized validation.
 pub(crate) struct GraphAnalysis {
@@ -75,18 +75,12 @@ impl GraphAnalysis {
         }
     }
 
-    /// Validates the dependencies reachable from a synchronous handler.
-    pub(crate) fn validate_sync_handler(
+    /// Validates that the dependencies reachable from synchronous roots are
+    /// all synchronous.
+    pub(crate) fn validate_sync_roots(
         &self,
-        handler: &'static str,
         roots: &[&'static str],
     ) -> Result<(), DependencyGraphError> {
-        validate_sync_handler_indexed(
-            handler,
-            roots,
-            self.graph.nodes(),
-            &self.index,
-            &self.sync_reachable,
-        )
+        validate_sync_roots_indexed(roots, self.graph.nodes(), &self.index, &self.sync_reachable)
     }
 }

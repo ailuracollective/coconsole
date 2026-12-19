@@ -61,9 +61,9 @@ impl Coordinator {
 
     /// Registers a wait edge from the waiting attempt to the owning attempt.
     ///
-    /// The caller must hold the waited slot's state lock while calling this and
-    /// while parking, so the owner cannot publish between the edge insertion and
-    /// the wait. The returned guard removes the edge when dropped.
+    /// The caller must hold the waited resource's state lock while calling this
+    /// and while parking, so the owner cannot finish between the edge insertion
+    /// and the wait. The returned guard removes the edge when dropped.
     pub fn wait_for(
         &self,
         from: &AttemptIdentity,
@@ -158,20 +158,10 @@ mod tests {
         let a = c.attempt();
         let b = c.attempt();
         let edge = c
-            .wait_for(
-                &a.identity(),
-                &b.identity(),
-                "b",
-                LeaseKey { slot: 0, token: 0 },
-            )
+            .wait_for(&a.identity(), &b.identity(), "b", LeaseKey::new(0, 0))
             .unwrap();
         assert_eq!(c.wait_edge_count(), 1);
-        let err = match c.wait_for(
-            &b.identity(),
-            &a.identity(),
-            "a",
-            LeaseKey { slot: 0, token: 0 },
-        ) {
+        let err = match c.wait_for(&b.identity(), &a.identity(), "a", LeaseKey::new(0, 0)) {
             Err(error) => error,
             Ok(_) => panic!("a cycle must be rejected"),
         };
@@ -187,12 +177,7 @@ mod tests {
         let a2 = c.attempt();
         let b2 = c.attempt();
         let e = c
-            .wait_for(
-                &a2.identity(),
-                &b2.identity(),
-                "svc",
-                LeaseKey { slot: 0, token: 0 },
-            )
+            .wait_for(&a2.identity(), &b2.identity(), "svc", LeaseKey::new(0, 0))
             .unwrap();
         drop(e);
         assert_eq!(c.wait_edge_count(), 0);
@@ -205,27 +190,12 @@ mod tests {
         let b = c.attempt();
         let cc = c.attempt();
         let e1 = c
-            .wait_for(
-                &a.identity(),
-                &b.identity(),
-                "x",
-                LeaseKey { slot: 0, token: 0 },
-            )
+            .wait_for(&a.identity(), &b.identity(), "x", LeaseKey::new(0, 0))
             .unwrap();
         let e2 = c
-            .wait_for(
-                &b.identity(),
-                &cc.identity(),
-                "y",
-                LeaseKey { slot: 0, token: 0 },
-            )
+            .wait_for(&b.identity(), &cc.identity(), "y", LeaseKey::new(0, 0))
             .unwrap();
-        let res = c.wait_for(
-            &cc.identity(),
-            &a.identity(),
-            "z",
-            LeaseKey { slot: 0, token: 0 },
-        );
+        let res = c.wait_for(&cc.identity(), &a.identity(), "z", LeaseKey::new(0, 0));
         assert!(matches!(res, Err(WaitError::Cycle { .. })));
         drop(e2);
         drop(e1);
@@ -242,7 +212,7 @@ mod tests {
                 &waiter.identity(),
                 &owner.identity(),
                 "svc",
-                LeaseKey { slot: 0, token: 0 },
+                LeaseKey::new(0, 0),
             )
             .unwrap();
         assert_eq!(c.wait_edge_count(), 1);
@@ -272,24 +242,14 @@ mod tests {
         let first = thread::spawn(move || {
             entered.wait();
             let edge = c1
-                .wait_for(
-                    &a.identity(),
-                    &b.identity(),
-                    "svc",
-                    LeaseKey { slot: 0, token: 0 },
-                )
+                .wait_for(&a.identity(), &b.identity(), "svc", LeaseKey::new(0, 0))
                 .expect("first edge");
             ready_tx.send(()).unwrap();
             checked_rx.recv().expect("reciprocal edge was checked");
             drop(edge);
             assert_eq!(c1.wait_edge_count(), 0);
             let retry = c1
-                .wait_for(
-                    &b.identity(),
-                    &a.identity(),
-                    "svc",
-                    LeaseKey { slot: 0, token: 0 },
-                )
+                .wait_for(&b.identity(), &a.identity(), "svc", LeaseKey::new(0, 0))
                 .expect("retry after cleanup");
             drop(retry);
             assert_eq!(c1.wait_edge_count(), 0);
@@ -301,12 +261,7 @@ mod tests {
             entered2.wait();
             ready_rx.recv().expect("first edge is live");
             assert!(matches!(
-                c2.wait_for(
-                    &b2.identity(),
-                    &a2.identity(),
-                    "svc",
-                    LeaseKey { slot: 0, token: 0 }
-                ),
+                c2.wait_for(&b2.identity(), &a2.identity(), "svc", LeaseKey::new(0, 0)),
                 Err(WaitError::Cycle { .. })
             ));
             assert_eq!(c2.wait_edge_count(), 1);
@@ -332,22 +287,12 @@ mod tests {
         let a = c1.attempt();
         let b = c2.attempt();
         assert!(matches!(
-            c1.wait_for(
-                &a.identity(),
-                &b.identity(),
-                "svc",
-                LeaseKey { slot: 0, token: 0 }
-            ),
+            c1.wait_for(&a.identity(), &b.identity(), "svc", LeaseKey::new(0, 0)),
             Err(WaitError::Foreign)
         ));
         assert_eq!(c1.wait_edge_count(), 0);
         assert!(matches!(
-            c2.wait_for(
-                &b.identity(),
-                &a.identity(),
-                "svc",
-                LeaseKey { slot: 0, token: 0 }
-            ),
+            c2.wait_for(&b.identity(), &a.identity(), "svc", LeaseKey::new(0, 0)),
             Err(WaitError::Foreign)
         ));
         assert_eq!(c2.wait_edge_count(), 0);

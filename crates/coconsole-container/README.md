@@ -26,13 +26,14 @@ cargo test -p coconsole-container --tests --locked
 ## What this crate does not do
 
 - **No manual declarations**: services are declared by the facade macros;
-  manual descriptors are inspection-only and cannot reach `register`.
+  generated descriptors are the only registration-facing values, and raw
+  descriptors are not publicly constructible.
 - **No construction during validation**: graph validation and
-  `validate_sync_handler` inspect declarations only.
+  `validate_sync_roots` inspect declarations only.
 - **No mutation after freeze**: a frozen registry cannot be re-registered
   into; replacement happens atomically before freeze.
-- **No parsing or execution**: CLI concerns belong to the facade; this crate
-  only resolves services.
+- **No parsing, handler dispatch or execution**: command concerns belong to the
+  facade; this crate only resolves services.
 
 ## License
 

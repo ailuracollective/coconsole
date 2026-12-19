@@ -250,13 +250,10 @@ impl Registry {
         self.storage.validate_graph()
     }
 
-    /// Validates the dependencies reachable from a synchronous handler.
-    pub fn validate_sync_handler(
-        &self,
-        handler: &'static str,
-        roots: &[&'static str],
-    ) -> Result<(), DependencyGraphError> {
-        self.storage.validate_sync_handler(handler, roots)
+    /// Validates that the dependencies reachable from synchronous roots are
+    /// all synchronous.
+    pub fn validate_sync_roots(&self, roots: &[&'static str]) -> Result<(), DependencyGraphError> {
+        self.storage.validate_sync_roots(roots)
     }
 
     /// Shared wait coordinator for singleton resolutions.

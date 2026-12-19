@@ -7,11 +7,10 @@ use crate::erased_error::ErasedConstructorError;
 use crate::identity::ServiceIdentity;
 use crate::registry::errors::{RegistryError, ResolveError};
 use crate::registry::frozen::{ErasedInvokers, Registry};
-use crate::registry::resolver::{
-    Resolver, erased_outcome, invoke_erased_value, poll_depth_guarded,
-};
+use crate::registry::resolver::{Resolver, erased_outcome, invoke_erased_value};
 use crate::registry::singleton_slot::resolve_singleton_async_cached;
 use crate::registry::traits::AsyncTransientConstructor;
+use coconsole_runtime::wait_edges::poll_depth_guarded;
 
 impl Resolver<'_> {
     /// Resolves an asynchronous transient service, constructing a new owned `T`.
@@ -19,16 +18,23 @@ impl Resolver<'_> {
         self,
         identity: ServiceIdentity<T>,
     ) -> Result<T, ResolveError<I::Error>> {
-        poll_depth_guarded(identity.name(), async move {
-            self.registry.validate_graph()?;
-            let invocation =
-                self.prepare_typed::<T, I, I::Error>(identity, ServiceLifetime::Transient, false)?;
-            invocation
-                .as_inner()
-                .call(self.registry)
-                .await
-                .map_err(I::into_resolve_error)
-        })
+        let name = identity.name();
+        poll_depth_guarded(
+            async move {
+                self.registry.validate_graph()?;
+                let invocation = self.prepare_typed::<T, I, I::Error>(
+                    identity,
+                    ServiceLifetime::Transient,
+                    false,
+                )?;
+                invocation
+                    .as_inner()
+                    .call(self.registry)
+                    .await
+                    .map_err(I::into_resolve_error)
+            },
+            || ResolveError::Reentrant { name },
+        )
         .await
     }
 
@@ -41,20 +47,27 @@ impl Resolver<'_> {
         identity: ServiceIdentity<T>,
     ) -> Result<Arc<T>, ResolveError<I::Error>> {
         let name = identity.name();
-        poll_depth_guarded(name, async move {
-            self.registry.validate_graph()?;
-            let invocation =
-                self.prepare_typed::<T, I, I::Error>(identity, ServiceLifetime::Singleton, false)?;
-            let cache = self
-                .registry
-                .singleton_slot(name)
-                .expect("every concrete service has a singleton slot");
-            let build = move || {
-                let invocation = invocation.as_inner().call(self.registry);
-                async move { invocation.await.map_err(I::into_resolve_error) }
-            };
-            resolve_singleton_async_cached(self.registry.coordinator(), name, cache, build).await
-        })
+        poll_depth_guarded(
+            async move {
+                self.registry.validate_graph()?;
+                let invocation = self.prepare_typed::<T, I, I::Error>(
+                    identity,
+                    ServiceLifetime::Singleton,
+                    false,
+                )?;
+                let cache = self
+                    .registry
+                    .singleton_slot(name)
+                    .expect("every concrete service has a singleton slot");
+                let build = move || {
+                    let invocation = invocation.as_inner().call(self.registry);
+                    async move { invocation.await.map_err(I::into_resolve_error) }
+                };
+                resolve_singleton_async_cached(self.registry.coordinator(), name, cache, build)
+                    .await
+            },
+            || ResolveError::Reentrant { name },
+        )
         .await
     }
 
@@ -64,11 +77,15 @@ impl Resolver<'_> {
         self,
         identity: ServiceIdentity<T>,
     ) -> Result<T, ResolveError<ErasedConstructorError>> {
-        poll_depth_guarded(identity.name(), async move {
-            self.registry.validate_graph()?;
-            let invokers = self.prepare_erased(identity, ServiceLifetime::Transient, true)?;
-            invoke_erased_async_value(invokers, self.registry, identity.name()).await
-        })
+        let name = identity.name();
+        poll_depth_guarded(
+            async move {
+                self.registry.validate_graph()?;
+                let invokers = self.prepare_erased(identity, ServiceLifetime::Transient, true)?;
+                invoke_erased_async_value(invokers, self.registry, name).await
+            },
+            || ResolveError::Reentrant { name },
+        )
         .await
     }
 
@@ -79,16 +96,20 @@ impl Resolver<'_> {
         identity: ServiceIdentity<T>,
     ) -> Result<Arc<T>, ResolveError<ErasedConstructorError>> {
         let name = identity.name();
-        poll_depth_guarded(name, async move {
-            self.registry.validate_graph()?;
-            let invokers = self.prepare_erased(identity, ServiceLifetime::Singleton, true)?;
-            let cache = self
-                .registry
-                .singleton_slot(name)
-                .expect("every concrete service has a singleton slot");
-            let build = move || invoke_erased_async_value(invokers, self.registry, name);
-            resolve_singleton_async_cached(self.registry.coordinator(), name, cache, build).await
-        })
+        poll_depth_guarded(
+            async move {
+                self.registry.validate_graph()?;
+                let invokers = self.prepare_erased(identity, ServiceLifetime::Singleton, true)?;
+                let cache = self
+                    .registry
+                    .singleton_slot(name)
+                    .expect("every concrete service has a singleton slot");
+                let build = move || invoke_erased_async_value(invokers, self.registry, name);
+                resolve_singleton_async_cached(self.registry.coordinator(), name, cache, build)
+                    .await
+            },
+            || ResolveError::Reentrant { name },
+        )
         .await
     }
 }

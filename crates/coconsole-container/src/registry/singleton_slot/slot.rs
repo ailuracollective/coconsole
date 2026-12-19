@@ -45,20 +45,20 @@ impl SingletonSlot {
         }
     }
 
+    /// Opaque lease key for one active lease token on this slot.
+    pub(super) fn lease_key_for_token(&self, token: u64) -> LeaseKey {
+        LeaseKey::new(std::ptr::from_ref(self) as usize, token)
+    }
+
     /// Retires wait edges awaiting this slot's lease `token`.
     pub(super) fn invalidate_edges(&self, token: u64) {
-        self.coordinator.invalidate_edges_for_lease(LeaseKey {
-            slot: std::ptr::from_ref(self) as usize,
-            token,
-        });
+        self.coordinator
+            .invalidate_edges_for_lease(self.lease_key_for_token(token));
     }
 
     /// The lease key edges waiting on this attempt's slot carry.
     pub(super) fn lease_key(&self, attempt: &BuildingAttempt) -> LeaseKey {
-        LeaseKey {
-            slot: std::ptr::from_ref(self) as usize,
-            token: attempt.token,
-        }
+        self.lease_key_for_token(attempt.token)
     }
 
     /// Locks the slot state, recovering from a poisoned mutex: a panicked

@@ -14,8 +14,7 @@ use crate::request::DependencyRequest;
 /// Macro-emitted descriptor accepted by service registration and replacement.
 ///
 /// Producers are declaration macros through `generated(...)` plus the
-/// `with_*` builder methods; manual construction through
-/// [`ServiceDescriptor::new`] cannot reach this type.
+/// `with_*` builder methods; raw descriptor metadata cannot reach this type.
 pub struct GeneratedServiceDescriptor<T: ?Sized, I> {
     /// Core descriptor metadata and typed invocation contract.
     descriptor: ServiceDescriptor<T, I>,

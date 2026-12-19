@@ -4,6 +4,7 @@ use std::cell::RefCell;
 
 use super::attempt::{Attempt, AttemptIdentity};
 use super::coordinator::Coordinator;
+use super::shared::LeaseKey;
 
 thread_local! {
     /// Ambient ancestry of the resolution chain running on this thread:
@@ -47,6 +48,48 @@ impl Drop for AttemptScope {
                 let _ = cell.borrow_mut().pop();
             });
         }
+    }
+}
+
+/// Resolution attempt identity held by a polled future across polls.
+///
+/// Creation reuses an ambient attempt when the future is created inside one;
+/// otherwise it owns a fresh attempt whose drop removes leftover wait edges.
+pub struct AttemptContext {
+    identity: AttemptIdentity,
+    _owned: Option<Attempt>,
+}
+
+impl Coordinator {
+    /// Captures the ambient attempt or starts a fresh owned attempt for a
+    /// future that may move between threads and polls.
+    pub fn attempt_context(&self) -> AttemptContext {
+        match current_attempt() {
+            Some(identity) => AttemptContext {
+                identity,
+                _owned: None,
+            },
+            None => {
+                let attempt = self.attempt();
+                let identity = attempt.identity();
+                AttemptContext {
+                    identity,
+                    _owned: Some(attempt),
+                }
+            }
+        }
+    }
+}
+
+impl AttemptContext {
+    /// Identity installed into the ambient scope for each poll.
+    pub fn identity(&self) -> &AttemptIdentity {
+        &self.identity
+    }
+
+    /// Installs this attempt as ambient for the current poll; restores on drop.
+    pub fn install(&self) -> InstalledAttempt {
+        InstalledAttempt::install(&self.identity)
     }
 }
 
@@ -97,35 +140,35 @@ pub fn current_attempt() -> Option<AttemptIdentity> {
 }
 
 thread_local! {
-    /// Singleton constructors currently being polled on this thread, as
-    /// `(slot, lease token)` frames. A sibling poll runs after the first
-    /// child's frame popped, so only a resolution nested inside the
-    /// owner's own constructor poll sees its frame: that distinguishes a
-    /// recursive self-wait (cycle) from a sibling branch (wait).
-    static CONSTRUCTOR_STACK: RefCell<Vec<(usize, u64)>> = const { RefCell::new(Vec::new()) };
+    /// Leases currently executing as active work frames on this thread. A
+    /// sibling poll runs after the first child's frame popped, so only a
+    /// resolution nested inside the owner's own active frame sees it: that
+    /// distinguishes a recursive self-wait (cycle) from a sibling branch
+    /// (wait).
+    static ACTIVE_LEASE_FRAMES: RefCell<Vec<LeaseKey>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Frame marking one constructor poll on this thread; popped on drop,
-/// including during unwinding.
-pub struct ConstructorFrame;
+/// Frame marking one lease as actively executing on this thread; popped on
+/// drop, including during unwinding.
+pub struct LeaseFrame;
 
-/// Marks this thread as constructing (`slot`, `token`) until the frame drops.
-pub fn enter_constructor(slot: usize, token: u64) -> ConstructorFrame {
-    CONSTRUCTOR_STACK.with(|cell| cell.borrow_mut().push((slot, token)));
-    ConstructorFrame
+/// Marks `lease` as actively executing until the returned frame drops.
+pub fn enter_lease_frame(lease: LeaseKey) -> LeaseFrame {
+    ACTIVE_LEASE_FRAMES.with(|cell| cell.borrow_mut().push(lease));
+    LeaseFrame
 }
 
-impl Drop for ConstructorFrame {
+impl Drop for LeaseFrame {
     fn drop(&mut self) {
-        CONSTRUCTOR_STACK.with(|cell| {
+        ACTIVE_LEASE_FRAMES.with(|cell| {
             let _ = cell.borrow_mut().pop();
         });
     }
 }
 
-/// Whether `(slot, token)` is on this thread's constructor stack.
-pub fn in_constructor(slot: usize, token: u64) -> bool {
-    CONSTRUCTOR_STACK.with(|cell| cell.borrow().contains(&(slot, token)))
+/// Whether `lease` is currently active on this thread.
+pub fn lease_frame_active(lease: LeaseKey) -> bool {
+    ACTIVE_LEASE_FRAMES.with(|cell| cell.borrow().contains(&lease))
 }
 
 #[cfg(test)]
@@ -154,6 +197,43 @@ mod tests {
             current_attempt().is_none(),
             "dropping the outermost scope clears the thread identity"
         );
+    }
+
+    #[test]
+    fn attempt_context_reuses_ambient_attempt_and_owns_fresh_identity_otherwise() {
+        use super::{LeaseKey, enter_lease_frame, lease_frame_active};
+
+        let coordinator = Coordinator::new();
+        let fresh = coordinator.attempt_context();
+        let fresh_id = fresh.identity().clone();
+        assert!(current_attempt().is_none());
+        {
+            let _installed = fresh.install();
+            assert!(
+                current_attempt().is_some_and(|ambient| ambient.is_same(&fresh_id)),
+                "installed context becomes the ambient identity"
+            );
+        }
+        assert!(current_attempt().is_none());
+
+        {
+            let _scope = AttemptScope::enter(&coordinator);
+            let ambient = current_attempt().expect("outer attempt");
+            let reused = coordinator.attempt_context();
+            assert!(
+                reused.identity().is_same(&ambient),
+                "ambient attempt is reused"
+            );
+        }
+
+        let lease = LeaseKey::new(1, 7);
+        let other = LeaseKey::new(1, 8);
+        assert!(!lease_frame_active(lease));
+        let frame = enter_lease_frame(lease);
+        assert!(lease_frame_active(lease));
+        assert!(!lease_frame_active(other));
+        drop(frame);
+        assert!(!lease_frame_active(lease));
     }
 
     #[test]

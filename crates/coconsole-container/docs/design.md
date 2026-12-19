@@ -9,7 +9,8 @@ the entry point. Requirements are in the
 The service registry behind the declarative facade: generated descriptors are
 recorded without construction, frozen into an immutable registry, validated as
 a declared graph, and resolved through typed or erased invokers. Wait-for graph
-coordination and cross-task cycle detection live in `coconsole-runtime`.
+coordination, attempt and poll scopes, active-lease frames, cross-task cycle
+detection and resolution-depth guards live in `coconsole-runtime`.
 
 ## Module map
 
@@ -18,19 +19,20 @@ coordination and cross-task cycle detection live in `coconsole-runtime`.
 | `registry` | Composition (`Services`), frozen `Registry`, borrowed `Resolver`, explicit replacement, graph validation entry points |
 | `registry::storage` | Metadata-only frozen storage: entries, first-wins name index, projected graph |
 | `registry::registration` | Generated descriptors and erased invokers accepted by registration |
-| `registry::graph` | Declared-graph projection, cycle and sync/async validation with deterministic paths |
+| `registry::graph` | Declared-graph projection, cycle and sync/async root validation with deterministic paths |
 | `descriptor` | Constructor modes, lifetimes and service descriptors |
 | `identity` | Typed service identities |
 | `request` | Dependency requests and ownership |
-| `invocation` | Typed/erased sync and async invoker contracts and error channels |
+| `invocation` | Opaque typed invocation value and erased invocation error/future boundary |
 | `binding` | Generated trait bindings and constructor-failure capture |
 | `erased_error` | Erased error payloads preserving sources where supported |
 | `registry::singleton_slot` | Lazy singleton slots: lease, handoff, waiter wakeup |
+| `registry::frozen` | Frozen registry state and erased invoker contracts |
 
 ## Invariants
 
-- Registration accepts generated declarations only; manual descriptors are
-  inspection-only.
+- Registration accepts generated declarations only; raw descriptors are
+  crate-private and cannot reach registration.
 - No constructor runs during registration, freeze or declared-graph
   validation.
 - Duplicate keys are rejected; replacement is explicit and atomic before

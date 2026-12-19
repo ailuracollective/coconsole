@@ -1,6 +1,6 @@
 [package]
 name = "coconsole-container"
-description = "Dependency resolution scaffold."
+description = "Parser-neutral service registry and dependency resolution."
 version = "0.0.0"
 edition.workspace = true
 rust-version.workspace = true

@@ -15,10 +15,10 @@ mod shared;
 
 pub use attempt::{Attempt, AttemptIdentity};
 pub use coordinator::{Coordinator, WaitError};
-pub use depth_guard::ResolutionDepthGuard;
+pub use depth_guard::{ResolutionDepthGuard, poll_depth_guarded};
 pub use edge::WaitEdge;
 pub use scope::{
-    AttemptScope, ConstructorFrame, InstalledAttempt, current_attempt, enter_constructor,
-    in_constructor,
+    AttemptContext, AttemptScope, InstalledAttempt, LeaseFrame, current_attempt, enter_lease_frame,
+    lease_frame_active,
 };
 pub use shared::LeaseKey;

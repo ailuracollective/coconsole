@@ -13,7 +13,7 @@ use crate::core_contracts::error::CommandError;
 use crate::core_contracts::lifecycle::{CommandPath, ExecutionContext};
 use crate::output::OutputMode;
 use crate::parser::Invocation;
-use coconsole_container::{Registry, ResolveError};
+use coconsole_container::{DependencyGraphError, Registry, ResolveError};
 
 /// Tokio runtime flavor selected declaratively before running.
 ///
@@ -152,12 +152,19 @@ pub fn validate_sync_handler(
     let Some(services) = services else {
         return Ok(());
     };
-    services
-        .validate_sync_handler(handler, roots)
-        .map_err(|error| {
-            CommandError::general(format!("invalid declared dependency graph: {error}"))
-                .with_source(error)
-        })
+    services.validate_sync_roots(roots).map_err(|error| {
+        let error = match error {
+            DependencyGraphError::SyncAsyncIncompatibility { mut path } => {
+                let mut handler_path = Vec::with_capacity(path.len() + 1);
+                handler_path.push(handler);
+                handler_path.append(&mut path);
+                DependencyGraphError::SyncAsyncIncompatibility { path: handler_path }
+            }
+            other => other,
+        };
+        CommandError::general(format!("invalid declared dependency graph: {error}"))
+            .with_source(error)
+    })
 }
 
 /// Maps a service resolution failure to a general command failure.

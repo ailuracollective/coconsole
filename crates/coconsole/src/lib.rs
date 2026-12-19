@@ -193,8 +193,8 @@ pub mod __internal {
     };
     pub use coconsole_container::{
         ConstructorMode, DependencyKind, DependencyOwnership, DependencyRequest, DescriptorView,
-        Registry, RegistryError, ResolveError, Resolver, ServiceDescriptor, ServiceIdentity,
-        ServiceIdentityRef, ServiceLifetime, TypedInvokeError,
+        Registry, RegistryError, ResolveError, Resolver, ServiceIdentity, ServiceIdentityRef,
+        ServiceLifetime, TypedInvokeError,
     };
     pub use coconsole_core::lifecycle::{HookKind, HookMetadata, LifecyclePhase};
     pub use coconsole_core::outcome::{CommandOutcome, SecondaryFailure};

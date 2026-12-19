@@ -79,8 +79,8 @@ fn graph_properties() {
                 prop_assert_eq!(arbitrary.validate(), Ok(()));
                 let roots: Vec<&'static str> = NAMES.iter().take(node_count).copied().collect();
                 prop_assert_eq!(
-                    arbitrary.validate_sync_handler("handler", &roots),
-                    arbitrary.validate_sync_handler("handler", &roots),
+                    arbitrary.validate_sync_roots(&roots),
+                    arbitrary.validate_sync_roots(&roots),
                 );
             }
             Err(ServiceCompositionError::Graph(_)) => {}

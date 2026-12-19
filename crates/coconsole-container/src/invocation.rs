@@ -39,7 +39,7 @@ pub type ErasedAsyncFuture<'a> =
 #[non_exhaustive]
 pub enum ErasedInvokeError {
     /// The descriptor carries no erased invoker for the requested mode (for
-    /// example a manual descriptor).
+    /// example a descriptor registered without one).
     Unsupported,
     /// A dependency of the requested service failed to resolve. The payload
     /// carries that resolution failure (with the failing dependency key),

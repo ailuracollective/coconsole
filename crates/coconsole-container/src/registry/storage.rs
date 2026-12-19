@@ -100,12 +100,12 @@ impl Storage {
         })
     }
 
-    /// Validates the dependencies reachable from a synchronous handler.
-    pub(crate) fn validate_sync_handler(
+    /// Validates that the dependencies reachable from synchronous roots are
+    /// all synchronous.
+    pub(crate) fn validate_sync_roots(
         &self,
-        handler: &'static str,
         roots: &[&'static str],
     ) -> Result<(), DependencyGraphError> {
-        self.graph.validate_sync_handler(handler, roots)
+        self.graph.validate_sync_roots(roots)
     }
 }

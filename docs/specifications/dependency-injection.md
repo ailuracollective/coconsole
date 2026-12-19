@@ -149,12 +149,12 @@ so the whole chain stays inspectable (`missing_service_registry` covers the
 separate no-registry case). No separate diagnostics transport exists.
 
 Supported declaration and ownership paths are exactly the ones above:
-generated descriptors registered before freeze (manual descriptors are
-inspection-only and cannot reach registration), explicit replacement of a
-concrete service key before freeze only (a generated trait binding is a view,
-never a replacement target), and typed or erased resolution against the frozen
-registry, which share semantics and the singleton cache. Optional means
-absence-only `None` (SPEC-10).
+generated descriptors registered before freeze (manual descriptor construction
+is not part of the public API and cannot reach registration), explicit
+replacement of a concrete service key before freeze only (a generated trait
+binding is a view, never a replacement target), and typed or erased resolution
+against the frozen registry, which share semantics and the singleton cache.
+Optional means absence-only `None` (SPEC-10).
 
 Asynchronous constructors cannot be resolved synchronously — a synchronous chain
 reaching one is rejected at validation with its path, and resolving an

@@ -4,16 +4,24 @@ use std::collections::{HashMap, HashSet};
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex};
 
-/// Identity of the lease a wait edge awaits: the owning slot plus the lease
-/// token granted for that attempt. Edges are retired per lease, not per
-/// attempt, so publishing a nested singleton cannot deactivate a live wait
-/// on a sibling singleton owned by the same attempt.
+/// Opaque identity of the lease a wait edge awaits: a caller-supplied
+/// resource identifier plus the token of the active lease on that resource.
+/// Edges are retired per lease, not per attempt, so publishing one lease
+/// cannot deactivate a live wait on another lease owned by the same attempt.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct LeaseKey {
-    /// Slot address (`SingletonSlot` pointer) of the waited-on lease.
-    pub slot: usize,
-    /// Owner token of the waited-on lease.
-    pub token: u64,
+    /// Caller-supplied resource identifier for the waited-on lease.
+    resource: usize,
+    /// Token identifying the active lease on that resource.
+    token: u64,
+}
+
+impl LeaseKey {
+    /// Creates a lease key from a caller-supplied resource identifier and
+    /// lease token.
+    pub const fn new(resource: usize, token: u64) -> Self {
+        Self { resource, token }
+    }
 }
 
 #[derive(Clone)]

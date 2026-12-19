@@ -1,6 +1,6 @@
 //! Declared-graph validation over projected nodes: cycle detection and
-//! sync-handler mode checks. Projection from frozen entries and the
-//! Frozen-registry validation entry points live with the registry
+//! sync/async root reachability. Projection from frozen entries and the
+//! frozen-registry validation entry points live with the registry
 //! (`registry::frozen`); this module owns the graph algorithms.
 
 use std::any::TypeId;
@@ -57,24 +57,20 @@ impl DependencyGraph {
         validate_indexed(nodes, &index, &reachable)
     }
 
-    /// Validates the dependencies reachable from a synchronous handler
-    /// without constructing services.
+    /// Validates that the dependencies reachable from synchronous roots are
+    /// all synchronous, without constructing services.
     ///
-    /// Each root is one injected handler dependency identity, examined in
-    /// declaration order. A root whose registered constructor is async, or
-    /// a sync dependency chain from a root to an async service (following
-    /// binding targets), is rejected with the handler name prepended to
-    /// the dependency path. Roots with no registered node are left to
-    /// resolution, which reports the missing registration.
-    pub fn validate_sync_handler(
-        &self,
-        handler: &'static str,
-        roots: &[&'static str],
-    ) -> Result<(), DependencyGraphError> {
+    /// Each root is a declared service identity, examined in declaration
+    /// order. A root whose registered constructor is async, or a sync
+    /// dependency chain from a root to an async service (following binding
+    /// targets), is rejected with the dependency path starting at that root.
+    /// Roots with no registered node are left to resolution, which reports
+    /// the missing registration.
+    pub fn validate_sync_roots(&self, roots: &[&'static str]) -> Result<(), DependencyGraphError> {
         let nodes = self.nodes();
         let index = build_node_index(nodes);
         let reachable = sync_async_reachable(nodes, &index);
-        validate_sync_handler_indexed(handler, roots, nodes, &index, &reachable)
+        validate_sync_roots_indexed(roots, nodes, &index, &reachable)
     }
 }
 
@@ -143,8 +139,7 @@ pub(crate) fn validate_indexed(
     Ok(())
 }
 
-pub(crate) fn validate_sync_handler_indexed(
-    handler: &'static str,
+pub(crate) fn validate_sync_roots_indexed(
     roots: &[&'static str],
     nodes: &[DependencyNode],
     index: &NameIndex,
@@ -156,18 +151,15 @@ pub(crate) fn validate_sync_handler_indexed(
         };
         if root.constructor_mode == ConstructorMode::Async {
             return Err(DependencyGraphError::SyncAsyncIncompatibility {
-                path: vec![handler, root.name],
+                path: vec![root.name],
             });
         }
         let root_pos = position(index, root.name);
         if !reachable[root_pos] {
             continue;
         }
-        if let Some(mut path) = sync_async_path(root, root_pos, nodes, index, reachable) {
-            let mut handler_path = Vec::with_capacity(path.len() + 1);
-            handler_path.push(handler);
-            handler_path.append(&mut path);
-            return Err(DependencyGraphError::SyncAsyncIncompatibility { path: handler_path });
+        if let Some(path) = sync_async_path(root, root_pos, nodes, index, reachable) {
+            return Err(DependencyGraphError::SyncAsyncIncompatibility { path });
         }
     }
 

@@ -7,8 +7,8 @@ use std::any::TypeId;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use coconsole_container::{
-    ConstructorMode, DependencyRequest, GeneratedServiceDescriptor, ServiceDescriptor,
-    ServiceIdentity, ServiceLifetime, ServiceRegistrationError, Services,
+    ConstructorMode, DependencyRequest, GeneratedServiceDescriptor, ServiceIdentity,
+    ServiceLifetime, ServiceRegistrationError, Services,
 };
 
 struct Cache;
@@ -104,14 +104,6 @@ fn builder_errors_remain_distinct_from_a_usable_frozen_registry() {
         .descriptor::<Cache>(ServiceIdentity::<Cache>::new("cache"))
         .expect("accepted descriptor remains inspectable");
     assert_eq!(preserved.name(), "cache");
-    let manual = ServiceDescriptor::new(
-        ServiceIdentity::<Cache>::new("manual"),
-        ServiceLifetime::Transient,
-        ConstructorMode::Sync,
-        &[],
-        build as fn() -> Cache,
-    );
-    assert_eq!(manual.identity().name(), "manual");
 }
 const NO_DEPS: &[DependencyRequest] = &[];
 

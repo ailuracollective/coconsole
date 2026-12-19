@@ -1,4 +1,3 @@
-use crate::common::{ConstructorMode, ServiceDescriptor, ServiceIdentity, ServiceLifetime};
 use coconsole::Services;
 mod common;
 
@@ -77,26 +76,6 @@ fn registers_only_generated_declarations_without_constructing_services() {
     let unregistered_name = declarations::unregistered::SERVICE.identity().name();
     assert!(!services.contains(unregistered_name));
     assert_eq!(CONSTRUCTIONS.load(Ordering::SeqCst), 0);
-}
-
-#[test]
-fn manual_descriptor_is_inspection_only() {
-    fn constructor() -> Handwritten {
-        Handwritten
-    }
-    struct Handwritten;
-
-    let descriptor = ServiceDescriptor::new(
-        ServiceIdentity::<Handwritten>::new("handwritten"),
-        ServiceLifetime::Transient,
-        ConstructorMode::Sync,
-        &[],
-        constructor as fn() -> Handwritten,
-    );
-    assert_eq!(descriptor.identity().name(), "handwritten");
-    assert_eq!(descriptor.lifetime(), ServiceLifetime::Transient);
-    assert_eq!(descriptor.constructor_mode(), ConstructorMode::Sync);
-    assert!(descriptor.dependencies().is_empty());
 }
 
 #[test]
