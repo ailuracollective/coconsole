@@ -1,5 +1,5 @@
 {
-  "crates/coconsole": "0.0.0",
+  "crates/coconsole": "0.1.0",
   "crates/coconsole-cli": "0.0.0",
   "crates/coconsole-config": "0.0.0",
   "crates/coconsole-container": "0.0.0",
