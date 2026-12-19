@@ -363,7 +363,7 @@ version = "0.0.0"
 
 [[package]]
 name = "coconsole-test-support"
-version = "0.0.0"
+version = "0.1.0"
 
 [[package]]
 name = "coconsole-testing"
