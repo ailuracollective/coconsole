@@ -122,7 +122,7 @@ fn adapter_impl(
                 .strip_prefix("r#")
                 .unwrap_or(&parameter.name.to_string())
                 .to_string();
-            let optional = coconsole_validation::macro_support::is_option_type(parameter.ty);
+            let optional = crate::validate::is_option_type(parameter.ty);
             locals_by_name.insert(key, (local.clone(), optional));
         }
         let mut statements = Vec::new();
@@ -140,11 +140,11 @@ fn adapter_impl(
                     .unwrap_or(&other.to_string())
                     .to_string();
                 match locals_by_name.get(&key) {
-                    Some((local, optional)) => coconsole_validation::macro_support::SiblingAccess {
+                    Some((local, optional)) => crate::validate::SiblingAccess {
                         access: quote!(&#local),
                         optional: *optional,
                     },
-                    None => coconsole_validation::macro_support::SiblingAccess {
+                    None => crate::validate::SiblingAccess {
                         access: quote!(&#other),
                         optional: false,
                     },
@@ -162,11 +162,7 @@ fn adapter_impl(
                 &sibling,
             ));
         }
-        coconsole_validation::macro_support::command_validation_block(
-            statements,
-            &validation,
-            facade,
-        )
+        crate::validate::command_validation_block(statements, &validation, facade)
     } else {
         TokenStream::new()
     };

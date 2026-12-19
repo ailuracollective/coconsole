@@ -26,7 +26,7 @@ cargo test -p coconsole-validation --locked
 - **No configuration loading**: it validates values; `coconsole-config` loads
   and merges them.
 - **No command parsing**: `#[validate(...)]` grammar parsing lives in
-  `macro_support` behind the off-by-default `macro-support` feature.
+  `coconsole-macros`; this crate only exposes the runtime entry points.
 - **No extra garde surface**: features mirror garde's own names; default builds
   stay on garde's minimal tree.
 - **No value leakage**: built-in rules never include the offending value, and

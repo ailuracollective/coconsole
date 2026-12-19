@@ -4,9 +4,10 @@ use proc_macro2::TokenStream;
 use quote::{quote, quote_spanned};
 use syn::{Attribute, Expr, Ident, LitStr, Meta, Result, Type};
 
+use crate::support::{parse_options, unsupported};
+
 use super::generate::family_of;
 use super::rules;
-use super::support::unsupported;
 
 /// Target-type family a rule can apply to.
 #[derive(Clone, Copy, PartialEq)]
@@ -29,10 +30,7 @@ pub trait RuleState {
     fn check_bounds(&self) -> Result<()> {
         Ok(())
     }
-    /// Whether generated code needs the `Validator` trait in scope.
-    fn needs_validator_import(&self, _family: Option<Family>) -> bool {
-        false
-    }
+
     /// Whether this rule checks the field itself even when it
     /// is spelled `Option<T>` (garde `required`): generation
     /// then sees `&self.field` and is not wrapped in `Some`
@@ -192,18 +190,10 @@ impl Validators {
         Ok(())
     }
 
-    /// Whether generated code needs the `Validator` trait imported.
-    pub fn needs_validator_import(&self, ty: &Type) -> bool {
-        let family = family_of(ty);
-        self.states
-            .iter()
-            .flatten()
-            .any(|state| state.needs_validator_import(family))
-    }
-
     /// Generated check statements for one field, in registry
     /// order, wrapped for `Option` fields when spelled so.
     /// Access is through `self` (the `Config` shape).
+    #[cfg(test)]
     pub fn generate_for_field(
         &self,
         ident: &Ident,
@@ -316,7 +306,7 @@ pub fn parse_validate_attribute(attrs: &[Attribute], ty: &Type) -> Result<Valida
                 "validate attribute needs an option; use #[validate(...)]",
             ));
         };
-        let parsed = super::support::parse_options(list.tokens.clone())?;
+        let parsed = parse_options(list.tokens.clone())?;
         if parsed.is_empty() {
             return Err(unsupported(
                 &attr.meta,

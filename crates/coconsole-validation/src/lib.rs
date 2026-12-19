@@ -22,18 +22,13 @@
 //! uphold the same rule for their own messages (see
 //! [`Validator`]).
 //!
-//! The `#[validate(...)]` grammar parsing and code
-//! generation live in [`macro_support`] behind the
-//! off-by-default `macro-support` feature, so runtime
-//! consumers never compile syn/quote; `coconsole-macros`
-//! enables that feature and delegates, keeping every piece
-//! of validation logic in this crate.
+//! The `#[validate(...)]` grammar parsing and code generation live
+//! in `coconsole-macros`; runtime consumers never compile syn/quote
+//! through this crate. Generated code calls the per-type entry
+//! points this crate exposes.
 
 mod error;
 mod validator;
-
-#[cfg(feature = "macro-support")]
-pub mod macro_support;
 
 pub mod types;
 

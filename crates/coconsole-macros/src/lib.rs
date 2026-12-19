@@ -19,6 +19,7 @@ mod service;
 mod signature;
 mod support;
 mod type_check;
+mod validate;
 
 /// Generates a `CommandOutput` implementation for a custom output type.
 ///

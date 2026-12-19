@@ -3,7 +3,7 @@
 use syn::{Attribute, FnArg, Ident, Pat, Result, ReturnType, Signature, Type};
 
 use crate::support::{ungroup, unsupported};
-use coconsole_validation::macro_support::Validators;
+use crate::validate::Validators;
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Mode {
@@ -234,7 +234,7 @@ fn parameter(input: &FnArg) -> Result<Parameter<'_>> {
         ));
     }
     let validators = if matches!(source, Source::Positional | Source::Flag) {
-        coconsole_validation::macro_support::parse_validate_attribute(&input.attrs, &input.ty)?
+        crate::validate::parse_validate_attribute(&input.attrs, &input.ty)?
     } else if let Some(attr) = input
         .attrs
         .iter()

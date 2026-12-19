@@ -6,8 +6,9 @@
 
 use syn::Type;
 
+use crate::support::{single_argument, ungroup};
+
 use super::Family;
-use super::support::{single_argument, ungroup};
 
 const NUMERIC_SPELLINGS: &[&str] = &[
     "u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64", "i128", "isize", "f32",

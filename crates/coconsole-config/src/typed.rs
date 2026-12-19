@@ -40,6 +40,7 @@ use serde_core::ser::{
     SerializeTuple, SerializeTupleStruct, SerializeTupleVariant, Serializer,
 };
 
+use crate::engine::{table_with_keys, value_with_keys};
 use crate::source::{SourceDocument, Value};
 
 /// A typed-extraction failure, rebuilt redacted (ADR-33 duty 3):
@@ -138,7 +139,7 @@ where
     T: DeserializeOwned,
 {
     let origin = document.origin().to_string();
-    let root = engine_from_neutral(&Value::Table(document.root().clone()), Some(&origin));
+    let root = engine_from_table(document.root(), Some(&origin));
     root.try_deserialize::<T>()
         .map_err(|_| DeserializeError::type_error::<T>(Some(origin)))
 }
@@ -148,26 +149,18 @@ where
 /// directly on the converted value, so no engine path grammar
 /// ever parses them (canonicalization is the merge layer's duty
 /// in 07.11, not extraction's).
+fn literal_key(key: &str) -> String {
+    key.to_owned()
+}
+
 fn engine_from_neutral(value: &Value, origin: Option<&String>) -> config::Value {
-    let kind = match value {
-        Value::Null => config::ValueKind::Nil,
-        Value::Bool(flag) => config::ValueKind::Boolean(*flag),
-        Value::Int(number) => config::ValueKind::I64(*number),
-        Value::Float(number) => config::ValueKind::Float(*number),
-        Value::String(text) => config::ValueKind::String(text.clone()),
-        Value::Array(items) => config::ValueKind::Array(
-            items
-                .iter()
-                .map(|item| engine_from_neutral(item, origin))
-                .collect(),
-        ),
-        Value::Table(table) => config::ValueKind::Table(
-            table
-                .iter()
-                .map(|(key, item)| (key.clone(), engine_from_neutral(item, origin)))
-                .collect(),
-        ),
-    };
+    value_with_keys(value, origin, literal_key)
+}
+
+/// Converts a neutral table directly, avoiding a temporary cloned
+/// `Value::Table` before the engine values are built.
+fn engine_from_table(table: &BTreeMap<String, Value>, origin: Option<&String>) -> config::Value {
+    let kind = config::ValueKind::Table(table_with_keys(table, origin, literal_key));
     config::Value::new(origin, kind)
 }
 

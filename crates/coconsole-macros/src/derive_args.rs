@@ -57,10 +57,7 @@ pub(crate) fn expand(item: DeriveInput) -> Result<TokenStream> {
                 ));
             }
             signature::require_explicit_type(&field.ty)?;
-            let validators = coconsole_validation::macro_support::parse_validate_attribute(
-                &field.attrs,
-                &field.ty,
-            )?;
+            let validators = crate::validate::parse_validate_attribute(&field.attrs, &field.ty)?;
             Ok(signature::Parameter {
                 name: field_name,
                 ty: &field.ty,
@@ -89,7 +86,7 @@ pub(crate) fn expand(item: DeriveInput) -> Result<TokenStream> {
             .map(|field| {
                 (
                     support::declared_name(field.name).value(),
-                    coconsole_validation::macro_support::is_option_type(field.ty),
+                    crate::validate::is_option_type(field.ty),
                 )
             })
             .collect();
@@ -110,7 +107,7 @@ pub(crate) fn expand(item: DeriveInput) -> Result<TokenStream> {
                     .strip_prefix("r#")
                     .unwrap_or(&other.to_string())
                     .to_string();
-                coconsole_validation::macro_support::SiblingAccess {
+                crate::validate::SiblingAccess {
                     access: quote!(&#parsed_local.#other),
                     optional: sibling_optional.get(&key).copied().unwrap_or(false),
                 }
@@ -128,11 +125,7 @@ pub(crate) fn expand(item: DeriveInput) -> Result<TokenStream> {
                 &sibling,
             ));
         }
-        coconsole_validation::macro_support::command_validation_block(
-            statements,
-            &validation,
-            &facade,
-        )
+        crate::validate::command_validation_block(statements, &validation, &facade)
     } else {
         proc_macro2::TokenStream::new()
     };

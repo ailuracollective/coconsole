@@ -11,69 +11,7 @@
 //! `secret` (07.13), and secret handling reads `secret` (07.21).
 //! Loading, merging, and persistence are not part of this contract.
 
-// The canonical `ValidationError` is defined by the
-// independent `coconsole-validation` crate; with the
-// `validation` feature on it is re-exported at this crate's
-// root (and used by the `Config` trait below) so command
-// input and other consumers validate through the same error
-// type. Without the feature, this crate owns a minimal
-// fallback with the identical API, keeping the trait
-// signature stable with no validation dependency in the
-// tree; the two definitions never coexist in one build.
-#[cfg(feature = "validation")]
 use coconsole_validation::ValidationError;
-
-#[cfg(not(feature = "validation"))]
-use std::fmt;
-
-/// Validation failure for one field (fallback definition used
-/// when the `validation` feature is off; see the module note
-/// above). Carries the field name/path and the rule's
-/// message — never the offending value. Mirrors the canonical
-/// type in `coconsole-validation`, including its documented
-/// manual-impl exception to the `thiserror` convention.
-#[cfg(not(feature = "validation"))]
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ValidationError {
-    field: String,
-    message: String,
-}
-
-#[cfg(not(feature = "validation"))]
-impl ValidationError {
-    /// Builds a failure for `field` with the rule-provided
-    /// `message` (never a field value).
-    pub fn new(field: impl Into<String>, message: impl Into<String>) -> Self {
-        Self {
-            field: field.into(),
-            message: message.into(),
-        }
-    }
-
-    /// The field (or canonical path) that failed.
-    pub fn field(&self) -> &str {
-        &self.field
-    }
-
-    /// The rule-provided failure message.
-    pub fn message(&self) -> &str {
-        &self.message
-    }
-}
-
-#[cfg(not(feature = "validation"))]
-impl fmt::Display for ValidationError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.field.is_empty() {
-            f.write_str(&self.message)
-        } else {
-            write!(f, "{}: {}", self.field, self.message)
-        }
-    }
-}
-
-#[cfg(not(feature = "validation"))]
-impl std::error::Error for ValidationError {}
 
 /// Declaration metadata for one leaf configuration field.
 ///

@@ -19,16 +19,15 @@ input, with one error type and one `Validator` contract.
   include the offending value, and custom validators must uphold the same rule.
 - `Validator`: the contract for stateful or domain checks that are not free
   functions.
-- `macro_support` (behind the off-by-default `macro-support` feature): the
-  `#[validate(...)]` grammar parser and code generation. `coconsole-macros`
-  enables it and delegates, so runtime consumers never compile `syn`/`quote`.
+- No macro-support module: the `#[validate(...)]` grammar parser and code
+  generation live in `coconsole-macros`, so runtime consumers never compile
+  `syn`/`quote` through this crate.
 
 ## Feature matrix
 
 Features mirror garde's own names. `default = ["garde"]` keeps default builds on
 garde's minimal tree; `full` opts into every rule (`email`, `email-idna`, `url`,
 `credit-card`, `phone-number`, `pattern`, `unicode`, `rust_decimal`).
-`macro-support` is separate from the runtime rules.
 
 ## Invariants
 

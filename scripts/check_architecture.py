@@ -22,10 +22,9 @@ ALLOWED = {
     RUNTIME: (set(), set()),
     CONFIG: ({CORE, VALIDATION}, {CORE, VALIDATION}),
     VALIDATION: (set(), set()),
-    # Normal macros -> validation edge enables only its
-    # macro-support feature (host-only syn/quote); dev-only
-    # facade/config edges serve the trybuild UI tests.
-    MACROS: ({VALIDATION}, {FACADE, CONFIG, VALIDATION}),
+    # Macros own their host-side validation grammar; dev-only
+    # facade/config/validation edges serve the trybuild UI tests.
+    MACROS: (set(), {FACADE, CONFIG, VALIDATION}),
     FACADE: ({CORE, CONTAINER, CONFIG, MACROS}, {CORE, CONTAINER, CONFIG, MACROS, TEST_SUPPORT}),
     TESTING: ({FACADE, CORE}, {FACADE, CORE}),
     TEST_SUPPORT: (set(), set()),

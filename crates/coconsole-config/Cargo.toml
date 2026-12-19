@@ -10,14 +10,12 @@ publish.workspace = true
 
 [features]
 default = []
-# Opt-in validation support: with the feature on, this crate
-# re-exports `coconsole-validation`'s types/entry points at its
-# root and `Config::validate` reports the canonical
-# `ValidationError`; with it off (the default), no validation
-# crate or garde enters the consumer's tree and the trait
-# reports a minimal config-owned `ValidationError` with the
-# same API (see declaration.rs).
-validation = ["dep:coconsole-validation"]
+# Opt-in garde-backed validation surface: `ValidationError` always
+# comes from `coconsole-validation` (default features off, so no
+# garde enters the minimal tree); with this feature on, the crate
+# also re-exports validation's `Validator`/`types` entry points and
+# enables garde through the validation crate.
+validation = ["coconsole-validation/garde"]
 # Opt-in environment extraction (07.08): with the feature on, this
 # crate exposes the injectable environment snapshot (`Environment`,
 # `ProcessEnvironment`) and the `EnvironmentSource` adapter; with
@@ -29,7 +27,7 @@ environment = []
 
 [dependencies]
 coconsole-core = { path = "../coconsole-core" }
-coconsole-validation = { path = "../coconsole-validation", optional = true }
+coconsole-validation = { path = "../coconsole-validation", default-features = false }
 # The locked 1.2.3 line (07.04 retest; the workspace Cargo.lock pins
 # 1.2.3+spec-1.1.0). `serde_core` lands with 07.02 (the typed
 # extraction trait bounds); `dirs` lands with 07.14 (paths): it

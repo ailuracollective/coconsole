@@ -66,10 +66,11 @@
 //! shows external adapter authors how to validate an adapter
 //! against the source contract.
 //!
-//! Validation is opt-in: enable the `validation` feature
-//! to use `#[validate(...)]` on config fields; without it
-//! no validation crate (or garde) enters the tree and the
-//! declaration surface is exactly as below.
+//! Validation errors always come from the independent
+//! `coconsole-validation` crate through its lightweight
+//! `ValidationError`; enabling the `validation` feature turns
+//! on its garde-backed validators and re-exports its
+//! `Validator`/`types` entry points at this crate's root.
 //!
 //! This crate never depends on the facade: consumers derive
 //! `Config` via the facade re-export, and the generated code
@@ -78,6 +79,7 @@
 
 pub mod adapters;
 pub mod declaration;
+mod engine;
 #[cfg(feature = "environment")]
 pub mod environment;
 mod error;
@@ -86,20 +88,17 @@ pub mod paths;
 mod source;
 pub mod typed;
 
-/// Per-type validation entry points and the canonical
-/// `ValidationError`/`Validator` contract, re-exported from
-/// the independent `coconsole-validation` crate when the
-/// `validation` feature is on, so generated code can route
-/// spelled primitive fields to their subtype validators
-/// (`types::int`, `types::float`, ...). With the feature
-/// off (the default) none of this exists and `Config`
-/// reports the fallback `ValidationError` owned by
-/// `declaration` (identical API).
-#[cfg(feature = "validation")]
-pub use coconsole_validation::{ValidationError, Validator, types};
+/// Canonical validation failure type owned by the independent
+/// `coconsole-validation` crate; always re-exported so `Config`
+/// and the rest of configuration share one type.
+pub use coconsole_validation::ValidationError;
 
-#[cfg(not(feature = "validation"))]
-pub use declaration::ValidationError;
+/// Per-type validation entry points and the `Validator` contract,
+/// exposed when the garde-backed `validation` feature is on, so
+/// generated code can route spelled primitive fields to their
+/// subtype validators (`types::int`, `types::float`, ...).
+#[cfg(feature = "validation")]
+pub use coconsole_validation::{Validator, types};
 
 #[cfg(feature = "environment")]
 pub use adapters::environment::EnvironmentSource;

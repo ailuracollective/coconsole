@@ -10,8 +10,8 @@ use proc_macro2::{Span, TokenStream};
 use quote::quote;
 use syn::{Expr, Ident, LitStr, Meta, Result};
 
-use super::support::unsupported;
-use super::{Family, GenCtx, RuleState};
+use super::{GenCtx, RuleState};
+use crate::support::unsupported;
 
 /// Shared state for repeatable expression options
 /// (`function = <path>`, `custom = <expr>`): each rule
@@ -22,7 +22,6 @@ pub(crate) struct ExprListState {
     option: &'static str,
     validate: fn(&Expr) -> Result<()>,
     generate: fn(&GenCtx, &[Expr]) -> Vec<TokenStream>,
-    needs_import: fn(&[Expr], Option<Family>) -> bool,
     exprs: Vec<Expr>,
 }
 
@@ -31,13 +30,11 @@ impl ExprListState {
         option: &'static str,
         validate: fn(&Expr) -> Result<()>,
         generate: fn(&GenCtx, &[Expr]) -> Vec<TokenStream>,
-        needs_import: fn(&[Expr], Option<Family>) -> bool,
     ) -> Self {
         Self {
             option,
             validate,
             generate,
-            needs_import,
             exprs: Vec::new(),
         }
     }
@@ -60,10 +57,6 @@ impl RuleState for ExprListState {
         (option == self.option)
             .then(|| self.exprs.first().cloned())
             .flatten()
-    }
-
-    fn needs_validator_import(&self, family: Option<Family>) -> bool {
-        (self.needs_import)(&self.exprs, family)
     }
 
     fn generate(&self, ctx: &GenCtx) -> Vec<TokenStream> {

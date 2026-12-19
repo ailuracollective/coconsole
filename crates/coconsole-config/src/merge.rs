@@ -48,7 +48,9 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
+use std::sync::Arc;
 
+use crate::engine::table_with_keys;
 use crate::source::{SourceDocument, SourceOrigin, Value};
 
 /// Stamp prefix encoding the layer position inside the engine's
@@ -367,12 +369,12 @@ struct Snapshot {
 /// [`SourceOrigin`]s.
 fn build_snapshot(
     layers: &[SourceDocument],
-    stamped: &[config::Map<String, config::Value>],
+    stamped: &[Arc<config::Map<String, config::Value>>],
     upto: usize,
 ) -> Result<Snapshot, MergeError> {
     let mut builder = config::Config::builder();
     for map in &stamped[..=upto] {
-        builder = builder.add_source(StampedSource::new(map.clone()));
+        builder = builder.add_source(StampedSource::new(Arc::clone(map)));
     }
     let engine = builder
         .build()
@@ -407,11 +409,11 @@ fn build_snapshot(
 /// the path setter, preserving per-value origins.
 #[derive(Clone, Debug)]
 struct StampedSource {
-    map: config::Map<String, config::Value>,
+    map: Arc<config::Map<String, config::Value>>,
 }
 
 impl StampedSource {
-    fn new(map: config::Map<String, config::Value>) -> Self {
+    fn new(map: Arc<config::Map<String, config::Value>>) -> Self {
         Self { map }
     }
 }
@@ -422,21 +424,18 @@ impl config::Source for StampedSource {
     }
 
     fn collect(&self) -> Result<config::Map<String, config::Value>, config::ConfigError> {
-        Ok(self.map.clone())
+        Ok((*self.map).clone())
     }
 }
 
 fn stamp_document(
     document: &SourceDocument,
     index: usize,
-) -> Option<config::Map<String, config::Value>> {
+) -> Option<Arc<config::Map<String, config::Value>>> {
     let origin = format!("{STAMP_PREFIX}{index}");
-    Some(
-        canonicalize_document(document)?
-            .into_iter()
-            .map(|(key, value)| (encode_segment(&key), stamp_value(&value, &origin)))
-            .collect(),
-    )
+    let canonical = canonicalize_document(document)?;
+    let map = table_with_keys(&canonical, Some(&origin), encode_segment);
+    Some(Arc::new(map))
 }
 
 /// Maximum canonical path depth (dot-split segments plus table and
@@ -561,26 +560,6 @@ fn decode_segment(token: &str) -> Option<String> {
         })
         .collect::<Option<Vec<_>>>()?;
     String::from_utf8(bytes).ok()
-}
-
-fn stamp_value(value: &Value, origin: &str) -> config::Value {
-    let kind = match value {
-        Value::Null => config::ValueKind::Nil,
-        Value::Bool(flag) => config::ValueKind::Boolean(*flag),
-        Value::Int(number) => config::ValueKind::I64(*number),
-        Value::Float(number) => config::ValueKind::Float(*number),
-        Value::String(text) => config::ValueKind::String(text.clone()),
-        Value::Array(items) => {
-            config::ValueKind::Array(items.iter().map(|item| stamp_value(item, origin)).collect())
-        }
-        Value::Table(table) => config::ValueKind::Table(
-            table
-                .iter()
-                .map(|(key, item)| (encode_segment(key), stamp_value(item, origin)))
-                .collect(),
-        ),
-    };
-    config::Value::new(Some(&origin.to_owned()), kind)
 }
 
 /// Converts an engine value back to the neutral tree. Returns `None`

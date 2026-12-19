@@ -5,9 +5,10 @@
 
 use proc_macro2::TokenStream;
 use quote::quote_spanned;
-use syn::{Expr, Result};
+use syn::Expr;
 
-use crate::macro_support::{ExprListState, Family, GenCtx, Rule, RuleState};
+use super::validate_any_expr;
+use crate::validate::{ExprListState, Family, GenCtx, Rule, RuleState};
 
 pub(crate) struct CustomRule;
 
@@ -23,17 +24,8 @@ impl Rule for CustomRule {
             "custom",
             validate_any_expr,
             generate_custom,
-            custom_needs_import,
         ))
     }
-}
-
-fn validate_any_expr(_expr: &Expr) -> Result<()> {
-    Ok(())
-}
-
-fn custom_needs_import(exprs: &[Expr], _family: Option<Family>) -> bool {
-    !exprs.is_empty()
 }
 
 fn generate_custom(ctx: &GenCtx, exprs: &[Expr]) -> Vec<TokenStream> {

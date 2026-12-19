@@ -246,18 +246,20 @@ pub trait ConfigSource: Send + Sync {
             return Ok(());
         };
         let found = normalize_extension(&extension.to_string_lossy());
-        let supported: Vec<String> = self
-            .supported_extensions()
-            .iter()
-            .map(|declared| normalize_extension(declared))
-            .collect();
-        if supported.iter().any(|declared| declared == &found) {
+        let declared = self.supported_extensions();
+        if declared.iter().any(|extension| {
+            let extension = extension.strip_prefix('.').unwrap_or(extension);
+            extension.eq_ignore_ascii_case(&found)
+        }) {
             Ok(())
         } else {
             Err(ConfigError::UnsupportedExtension {
                 origin: self.origin(),
                 extension: found,
-                supported,
+                supported: declared
+                    .iter()
+                    .map(|declared| normalize_extension(declared))
+                    .collect(),
             })
         }
     }

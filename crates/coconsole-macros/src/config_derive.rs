@@ -50,7 +50,7 @@ use syn::{
 };
 
 use crate::support;
-use coconsole_validation::macro_support::Validators;
+use crate::validate::Validators;
 
 /// One field's parsed `#[config(...)]` / `#[secret]` declaration.
 #[derive(Default)]
@@ -86,7 +86,7 @@ pub(crate) fn expand(item: DeriveInput) -> Result<TokenStream> {
         .map(|field| {
             (
                 support::declared_name(&field.ident).value(),
-                coconsole_validation::macro_support::is_option_type(&field.ty),
+                crate::validate::is_option_type(&field.ty),
             )
         })
         .collect();
@@ -154,7 +154,7 @@ pub(crate) fn expand(item: DeriveInput) -> Result<TokenStream> {
                     .strip_prefix("r#")
                     .unwrap_or(&other.to_string())
                     .to_string();
-                coconsole_validation::macro_support::SiblingAccess {
+                crate::validate::SiblingAccess {
                     access: quote!(&self.#other),
                     optional: sibling_optional.get(&key).copied().unwrap_or(false),
                 }

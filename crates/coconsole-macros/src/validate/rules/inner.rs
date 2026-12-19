@@ -6,9 +6,10 @@
 
 use proc_macro2::TokenStream;
 use quote::quote;
-use syn::{Expr, Result};
+use syn::Expr;
 
-use crate::macro_support::{ExprListState, Family, GenCtx, Rule, RuleState};
+use super::validate_any_expr;
+use crate::validate::{ExprListState, Family, GenCtx, Rule, RuleState};
 
 pub(crate) struct InnerRule;
 
@@ -24,17 +25,8 @@ impl Rule for InnerRule {
             "inner",
             validate_any_expr,
             generate_inner,
-            inner_needs_import,
         ))
     }
-}
-
-fn validate_any_expr(_expr: &Expr) -> Result<()> {
-    Ok(())
-}
-
-fn inner_needs_import(exprs: &[Expr], _family: Option<Family>) -> bool {
-    !exprs.is_empty()
 }
 
 fn generate_inner(ctx: &GenCtx, exprs: &[Expr]) -> Vec<TokenStream> {

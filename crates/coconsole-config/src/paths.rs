@@ -56,15 +56,15 @@ impl PathSlug {
     }
 }
 
-impl From<ApplicationIdentity> for PathSlug {
-    fn from(identity: ApplicationIdentity) -> Self {
+impl From<&ApplicationIdentity> for PathSlug {
+    fn from(identity: &ApplicationIdentity) -> Self {
         Self(identity.name().to_owned())
     }
 }
 
-impl From<&ApplicationIdentity> for PathSlug {
-    fn from(identity: &ApplicationIdentity) -> Self {
-        Self(identity.name().to_owned())
+impl From<ApplicationIdentity> for PathSlug {
+    fn from(identity: ApplicationIdentity) -> Self {
+        Self::from(&identity)
     }
 }
 

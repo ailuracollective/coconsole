@@ -10,8 +10,24 @@ use proc_macro2::TokenStream;
 use quote::quote;
 use syn::{Expr, Ident, Meta, Result};
 
-use super::support::{list_options, unsupported};
 use super::{GenCtx, RuleState};
+use crate::support::{parse_options, unsupported};
+
+/// Parses the parenthesized option list of a `#[validate(...)]`
+/// rule call such as `int(min = 1, max = 9)`, rejecting
+/// non-list options at their span.
+fn list_options(
+    option: &Meta,
+    rule: &str,
+    example: &str,
+) -> Result<syn::punctuated::Punctuated<syn::Meta, syn::Token![,]>> {
+    let Meta::List(list) = option else {
+        let message =
+            format!("validate option `{rule}` needs bounds; write #[validate({example})]");
+        return Err(unsupported(option, &message));
+    };
+    parse_options(list.tokens.clone())
+}
 
 pub(super) fn parse_numeric_bound(
     option: &Meta,
@@ -62,10 +78,8 @@ pub(super) fn check_numeric_ordering(bounds: &BoundsState, rule: &str) -> Result
         && let (Some(min), Some(max)) = (numeric_literal(min_expr), numeric_literal(max_expr))
         && numeric_greater(&min, &max)
     {
-        return Err(unsupported(
-            max_expr,
-            format!("validate `{rule}` max must not be less than `min`"),
-        ));
+        let message = format!("validate `{rule}` max must not be less than `min`");
+        return Err(unsupported(max_expr, &message));
     }
     Ok(())
 }
@@ -87,12 +101,10 @@ pub(super) fn check_length_ordering(length: &LengthState, rule: &str) -> Result<
                 (length_value(min_expr), length_value(max_expr))
             && max_length < min_length
         {
-            return Err(unsupported(
-                max_expr,
-                format!(
-                    "validate `{rule}` {prefix}max_length must not be less than `{prefix}min_length`"
-                ),
-            ));
+            let message = format!(
+                "validate `{rule}` {prefix}max_length must not be less than `{prefix}min_length`"
+            );
+            return Err(unsupported(max_expr, &message));
         }
     }
     Ok(())

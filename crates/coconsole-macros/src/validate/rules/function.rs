@@ -7,8 +7,8 @@ use proc_macro2::TokenStream;
 use quote::quote_spanned;
 use syn::{Expr, Lit, Result};
 
-use crate::macro_support::support::unsupported;
-use crate::macro_support::{ExprListState, Family, GenCtx, Rule, RuleState};
+use crate::support::unsupported;
+use crate::validate::{ExprListState, Family, GenCtx, Rule, RuleState};
 
 pub(crate) struct FunctionRule;
 
@@ -24,13 +24,8 @@ impl Rule for FunctionRule {
             "function",
             validate_function_path,
             generate_functions,
-            never_import,
         ))
     }
-}
-
-fn never_import(_exprs: &[Expr], _family: Option<Family>) -> bool {
-    false
 }
 
 fn validate_function_path(expr: &Expr) -> Result<()> {
