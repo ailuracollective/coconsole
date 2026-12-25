@@ -18,6 +18,11 @@ mod streams;
 mod styling;
 mod terminal_capabilities;
 
+#[cfg(feature = "prompter")]
+pub use coconsole_prompter::{
+    AutocompleteOptions, CliclackPrompter, InputOptions, LinePrompter, PasswordOptions,
+    ProgressHandle, PromptError, PromptTerminal, Prompter, SelectOption, SpinnerHandle,
+};
 pub use facade::{Console, ConsoleBuilder, default_console};
 pub use streams::{ConsoleInput, Streams};
 pub(crate) use styling::styling_decision;

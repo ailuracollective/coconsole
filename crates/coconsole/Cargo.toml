@@ -12,15 +12,15 @@ categories = ["command-line-interface"]
 publish.workspace = true
 
 [features]
-# Machine output and JSON serialization are opt-in only (#20, #19): the
-# default feature set is the minimal text-only set.
-# Enabling `json` installs the framework-reserved `--json` global
-# flag and machine rendering, and backs the derive's `render_json`
-# with the optional serde/serde_json pair, so a text-only build
-# resolves no serializer. The output derive stays unconditional and
-# needs no feature.
-default = []
+# Machine output and JSON serialization are opt-in only (#20, #19).
+# `prompter` is enabled by default so interactive prompts are available on
+# process terminals (default adapter: cliclack). Disable default features to
+# compile without interactive prompt support.
+default = ["prompter"]
 json = ["dep:serde_core", "dep:serde_json"]
+# Interactive prompt abstraction/adapters (`coconsole-prompter` crate).
+# Includes the default cliclack adapter.
+prompter = ["dep:coconsole-prompter", "coconsole-prompter/cliclack"]
 # Optional Tokio integration (#200): provides the runtime dependency and
 # the captured-runtime machinery. It does not change the capture flavor by
 # itself; `tokio-multithread` is the opt-in that selects a Tokio runtime for
@@ -73,6 +73,7 @@ coconsole-core = { version = "0", path = "../coconsole-core" }
 coconsole-macros = { version = "0", path = "../coconsole-macros" }
 coconsole-validation = { version = "0", path = "../coconsole-validation", optional = true }
 coconsole-config = { version = "0", path = "../coconsole-config", optional = true }
+coconsole-prompter = { version = "0", path = "../coconsole-prompter", optional = true }
 serde_core = { version = "1", optional = true }
 serde_json = { version = "1", optional = true }
 tokio = { version = "1", optional = true, default-features = false, features = ["rt", "time"] }

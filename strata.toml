@@ -42,13 +42,18 @@ allow = []
 allow_dev = []
 
 [[crate]]
+name = "coconsole-prompter"
+allow = []
+allow_dev = []
+
+[[crate]]
 name = "coconsole-macros"
 allow = []
 allow_dev = ["coconsole", "coconsole-config", "coconsole-validation"]
 
 [[crate]]
 name = "coconsole"
-allow = ["coconsole-core", "coconsole-container", "coconsole-config", "coconsole-macros", "coconsole-validation"]
+allow = ["coconsole-core", "coconsole-container", "coconsole-config", "coconsole-macros", "coconsole-validation", "coconsole-prompter"]
 allow_dev = ["coconsole-core", "coconsole-container", "coconsole-config", "coconsole-macros"]
 
 [[crate]]

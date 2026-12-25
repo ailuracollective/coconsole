@@ -63,6 +63,12 @@ and the fixed message `input unavailable: noninteractive mode`; reads during
 an active machine-mode invocation are refused the same way. Per-role locks
 are held only synchronously, never across awaits.
 
+With the `prompter` feature (enabled by default), `Console` also exposes
+`confirm`, `input`, `password`, `select`, `multiselect`, `autocomplete`,
+`spinner` and `progress_bar`, and `ConsoleBuilder::prompter` injects a
+custom `Prompter`. See the [prompt how-to](how-to.md) and the
+[`coconsole-prompter` reference](../../coconsole-prompter/docs/reference.md).
+
 ## Execution, cancellation and planning
 
 | Item | Contract |

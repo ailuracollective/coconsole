@@ -94,6 +94,11 @@ pub use coconsole_macros::CommandOutput;
 #[cfg(feature = "validation")]
 pub use coconsole_validation::{ValidationError, Validator, types};
 pub use composition_error::CompositionError;
+#[cfg(feature = "prompter")]
+pub use console::{
+    AutocompleteOptions, CliclackPrompter, InputOptions, LinePrompter, PasswordOptions,
+    ProgressHandle, PromptError, PromptTerminal, Prompter, SelectOption, SpinnerHandle,
+};
 pub use console::{
     ColorChoice, Console, ConsoleBuilder, ConsoleInput, MessageLevel, Streams,
     TerminalCapabilities, TerminalEnvironment,
