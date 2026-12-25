@@ -28,7 +28,15 @@ cargo test -p coconsole-prompter --all-features --locked
 - **No CLI parsing or dispatch**: those belong to `coconsole` and
   `coconsole-core`.
 - **No mandatory backend**: `cliclack` stays behind an opt-in feature;
-  `LinePrompter` needs only `std`.
+  `LinePrompter` needs only `std`. This crate ships with `default = []`;
+  enable `cliclack` for the terminal adapter, or implement `Prompter`
+  yourself. The `coconsole` facade enables `prompter` (and therefore
+  `cliclack`) by default.
+- **Cancellation is cooperative and thread-local**:
+  `PromptTerminal::is_cancelled` defaults to `false`. `LinePrompter` consults it
+  before and after each blocking read; `CliclackPrompter` relies on its caller's
+  pre-call check. A prompt invoked from a thread that did not run the dispatch
+  (or between async poll segments) observes `false`.
 
 ## License
 

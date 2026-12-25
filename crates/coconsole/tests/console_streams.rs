@@ -178,6 +178,9 @@ fn with_streams_facade_has_an_empty_capability_snapshot() {
 
     assert!(console.capabilities().is_empty());
     assert_eq!(console.capability(Capability::Async), None);
+    // Interactive is derived, not read from the snapshot, so an empty
+    // snapshot still resolves to Some.
+    assert!(console.capability(Capability::Interactive).is_some());
 }
 
 #[test]

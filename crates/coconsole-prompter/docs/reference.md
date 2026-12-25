@@ -14,8 +14,11 @@ re-exports every item below under `#[cfg(feature = "prompter")]`.
   Box<dyn SpinnerHandle>` and `progress_bar(&dyn PromptTerminal, total:
   u64) -> Box<dyn ProgressHandle>`.
 - `PromptTerminal: Send + Sync` — I/O supplied to a backend:
-  `write_stderr(&self, &[u8]) -> io::Result<()>` and
-  `read_line(&self, &mut String) -> io::Result<usize>`.
+  `write_stderr(&self, &[u8]) -> io::Result<()>`,
+  `read_line(&self, &mut String) -> io::Result<usize>` and
+  `is_cancelled(&self) -> bool` (defaults to `false`). `LinePrompter`
+  consults it before and after each blocking read; `CliclackPrompter`
+  ignores `PromptTerminal` and relies on its caller's pre-call check.
 - `SpinnerHandle: Send` — `start`, `stop`, `error` and `message`, each
   taking `&str`.
 - `ProgressHandle: Send` — `start`, `stop`, `error` and `message` (`&str`)
@@ -67,7 +70,9 @@ All types derive `Clone`, `Debug`, `Eq` and `PartialEq`.
   `"0"` resolves to the first option.
 - `autocomplete` delegates to `input`; when suggestions are present, it
   first prints `Suggestions: ...` and, if set, `Placeholder: ...` to
-  stderr.
+  stderr. `LinePrompter` filters suggestions case-insensitively by the
+  default value (empty default shows all); `CliclackPrompter` filters
+  suggestions by the current query.
 - `spinner` and `progress_bar` return no-op handles.
 
 `CliclackPrompter` forwards `InputOptions`, `PasswordOptions`,

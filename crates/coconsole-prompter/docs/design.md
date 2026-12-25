@@ -75,3 +75,17 @@ empty `select`/`multiselect` option slices. `LinePrompter` maps
   error types, so callers map one enum to their own error policy.
 - Feature-gated code stays confined to the `cliclack` adapter and its
   helpers; `default` builds never name `cliclack`.
+
+## Future work
+
+- **Async prompter**: an opt-in `prompter-async` feature with async
+  variants that integrate with `CancellationToken::cancelled()` via
+  `select!`. The sync `Prompter` stays the base contract.
+- **Cancellable reader**: a `ConsoleInput` variant (or a deadline on
+  `read_line`) so `LinePrompter` can return on cancellation while a read
+  is in flight, instead of waiting for EOF/input.
+- **Secure input**: a `secure-input` feature (candidate: `rpassword`)
+  for no-echo password reads in `LinePrompter`, keeping
+  `PromptTerminal`-based reads for tests and pipes.
+- **Autocomplete**: the closure now filters by query; a user-supplied
+  `Completer` trait would allow richer (async, ranked) completion.

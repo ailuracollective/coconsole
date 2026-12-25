@@ -17,6 +17,11 @@ the public API. In your own crate, declare the published dependency:
 coconsole = "0.0.0"
 ```
 
+Cancellation observation is thread-local and per-poll: `Console::is_cancelled()`
+reads the token registered for the current dispatch thread (or poll
+segment); spawned tasks observe `false` unless given a facade carrying
+the token via `Console::builder().cancellation_token(...)`.
+
 ## Where to look
 
 - [Crate design notes](docs/design.md) — module map, execution model, features

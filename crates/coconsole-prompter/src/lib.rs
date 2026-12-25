@@ -46,6 +46,20 @@ pub trait PromptTerminal: Send + Sync {
     fn write_stderr(&self, buf: &[u8]) -> io::Result<()>;
     /// Reads one line from input.
     fn read_line(&self, buf: &mut String) -> io::Result<usize>;
+    /// Whether the current invocation has been cancelled.
+    ///
+    /// Defaults to `false` so existing terminals and backends keep
+    /// compiling. Terminals that can observe an invocation's
+    /// cancellation token (for example the `coconsole` `Console`)
+    /// override this; backends consult it before and after a blocking
+    /// call to map cancellation to [`PromptError::Cancelled`].
+    ///
+    /// Note that `CliclackPrompter` ignores the supplied terminal and
+    /// cannot consult this method; it relies on its caller's pre-call
+    /// check (for example `Console::ensure_not_cancelled`).
+    fn is_cancelled(&self) -> bool {
+        false
+    }
 }
 
 /// One option for select/multiselect prompts.
@@ -227,6 +241,13 @@ pub trait Prompter: Send + Sync {
     fn progress_bar(&self, terminal: &dyn PromptTerminal, total: u64) -> Box<dyn ProgressHandle>;
 }
 
+fn ensure_options(options: &[SelectOption]) -> Result<(), PromptError> {
+    if options.is_empty() {
+        return Err(PromptError::other("no options available"));
+    }
+    Ok(())
+}
+
 fn map_io(err: io::Error) -> PromptError {
     match err.kind() {
         io::ErrorKind::Unsupported | io::ErrorKind::NotConnected => PromptError::Unavailable,
@@ -252,9 +273,15 @@ impl LinePrompter {
         prompt: &str,
         suffix: &str,
     ) -> Result<String, PromptError> {
+        if terminal.is_cancelled() {
+            return Err(PromptError::Cancelled);
+        }
         terminal
             .write_stderr(format!("{prompt}{suffix}").as_bytes())
             .map_err(map_io)?;
+        if terminal.is_cancelled() {
+            return Err(PromptError::Cancelled);
+        }
         read_line_string(terminal)
     }
 }
@@ -311,6 +338,9 @@ impl Prompter for LinePrompter {
         prompt: &str,
         _options: &PasswordOptions,
     ) -> Result<String, PromptError> {
+        if terminal.is_cancelled() {
+            return Err(PromptError::Cancelled);
+        }
         let line = self.prompt_line(terminal, prompt, ": ")?;
         Ok(line.trim_end_matches(['\n', '\r']).to_string())
     }
@@ -321,8 +351,9 @@ impl Prompter for LinePrompter {
         prompt: &str,
         options: &[SelectOption],
     ) -> Result<String, PromptError> {
-        if options.is_empty() {
-            return Err(PromptError::other("no options available"));
+        ensure_options(options)?;
+        if terminal.is_cancelled() {
+            return Err(PromptError::Cancelled);
         }
         let mut text = format!("{prompt}\n");
         for (i, option) in options.iter().enumerate() {
@@ -356,8 +387,9 @@ impl Prompter for LinePrompter {
         options: &[SelectOption],
         required: bool,
     ) -> Result<Vec<String>, PromptError> {
-        if options.is_empty() {
-            return Err(PromptError::other("no options available"));
+        ensure_options(options)?;
+        if terminal.is_cancelled() {
+            return Err(PromptError::Cancelled);
         }
         let mut text = format!("{prompt}\n");
         for (i, option) in options.iter().enumerate() {
@@ -407,8 +439,22 @@ impl Prompter for LinePrompter {
         prompt: &str,
         options: &AutocompleteOptions,
     ) -> Result<String, PromptError> {
+        if terminal.is_cancelled() {
+            return Err(PromptError::Cancelled);
+        }
         if !options.suggestions.is_empty() {
-            let mut text = format!("Suggestions: {}\n", options.suggestions.join(", "));
+            let query = options.default.to_lowercase();
+            let filtered: Vec<&String> = options
+                .suggestions
+                .iter()
+                .filter(|suggestion| suggestion.to_lowercase().contains(&query))
+                .collect();
+            let list = filtered
+                .iter()
+                .map(|suggestion| suggestion.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
+            let mut text = format!("Suggestions: {list}\n");
             if !options.placeholder.is_empty() {
                 text.push_str(&format!("Placeholder: {}\n", options.placeholder));
             }
@@ -533,9 +579,7 @@ impl Prompter for CliclackPrompter {
         prompt: &str,
         options: &[SelectOption],
     ) -> Result<String, PromptError> {
-        if options.is_empty() {
-            return Err(PromptError::other("no options available"));
-        }
+        ensure_options(options)?;
         let mut select = cliclack::select(prompt);
         for option in options {
             select = select.item(option.value.clone(), &option.label, &option.hint);
@@ -550,9 +594,7 @@ impl Prompter for CliclackPrompter {
         options: &[SelectOption],
         required: bool,
     ) -> Result<Vec<String>, PromptError> {
-        if options.is_empty() {
-            return Err(PromptError::other("no options available"));
-        }
+        ensure_options(options)?;
         let mut select = cliclack::multiselect(prompt).required(required);
         for option in options {
             select = select.item(option.value.clone(), &option.label, &option.hint);
@@ -575,7 +617,14 @@ impl Prompter for CliclackPrompter {
         }
         if !options.suggestions.is_empty() {
             let suggestions = options.suggestions.clone();
-            input = input.autocomplete(move |_query: &str| suggestions.clone());
+            input = input.autocomplete(move |query: &str| {
+                let query = query.to_lowercase();
+                suggestions
+                    .iter()
+                    .filter(|suggestion| suggestion.to_lowercase().contains(&query))
+                    .cloned()
+                    .collect()
+            });
         }
         input.interact().map_err(map_cliclack_error)
     }

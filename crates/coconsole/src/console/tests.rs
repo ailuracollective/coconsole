@@ -241,3 +241,67 @@ fn custom_prompter_can_drive_confirmation() {
     let mut confirmer = console.confirmer::<u32>("Apply?");
     assert!(confirmer(&1).unwrap());
 }
+
+#[cfg(test)]
+mod cancellation_console_tests {
+    use super::super::Console;
+    use crate::{Availability, Capability};
+
+    #[test]
+    fn is_cancelled_is_false_outside_dispatch() {
+        let console = Console::new();
+        assert!(!console.is_cancelled());
+    }
+
+    #[test]
+    fn interactive_capability_reflects_feature_and_state() {
+        let console = Console::new();
+        #[cfg(feature = "prompter")]
+        assert_eq!(
+            console.capability(Capability::Interactive),
+            Some(Availability::Available)
+        );
+        #[cfg(not(feature = "prompter"))]
+        assert_eq!(
+            console.capability(Capability::Interactive),
+            Some(Availability::Unavailable)
+        );
+    }
+
+    #[test]
+    fn injected_cancellation_token_is_observed() {
+        use crate::CancellationToken;
+        use std::sync::Arc;
+        let token = CancellationToken::new();
+        let console = Console::builder()
+            .cancellation_token(Arc::new(token.clone()))
+            .build();
+        assert!(!console.is_cancelled());
+        token.cancel();
+        assert!(console.is_cancelled());
+    }
+
+    #[test]
+    fn empty_snapshot_reports_interactive_not_none() {
+        use crate::Streams;
+        use std::io::Cursor;
+        let console = Console::builder()
+            .streams(Streams::new(
+                Cursor::new(Vec::new()),
+                Vec::<u8>::new(),
+                Vec::<u8>::new(),
+            ))
+            .build();
+        assert!(console.capabilities().is_empty());
+        #[cfg(feature = "prompter")]
+        assert_eq!(
+            console.capability(Capability::Interactive),
+            Some(Availability::Available)
+        );
+        #[cfg(not(feature = "prompter"))]
+        assert_eq!(
+            console.capability(Capability::Interactive),
+            Some(Availability::Unavailable)
+        );
+    }
+}

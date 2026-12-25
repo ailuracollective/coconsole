@@ -13,6 +13,7 @@ pub(crate) use diagnostic_capture::{
     DiagnosticCapture, DiagnosticCaptureFuture, surface_dropped_diagnostics,
 };
 
+pub(crate) mod active_cancellation;
 mod facade;
 mod streams;
 mod styling;
@@ -23,7 +24,7 @@ pub use coconsole_prompter::{
     AutocompleteOptions, CliclackPrompter, InputOptions, LinePrompter, PasswordOptions,
     ProgressHandle, PromptError, PromptTerminal, Prompter, SelectOption, SpinnerHandle,
 };
-pub use facade::{Console, ConsoleBuilder, default_console};
+pub use facade::{Console, ConsoleBuilder, IntoCancellationSource, default_console};
 pub use streams::{ConsoleInput, Streams};
 pub(crate) use styling::styling_decision;
 pub use styling::{ColorChoice, MessageLevel};

@@ -100,8 +100,8 @@ pub use console::{
     ProgressHandle, PromptError, PromptTerminal, Prompter, SelectOption, SpinnerHandle,
 };
 pub use console::{
-    ColorChoice, Console, ConsoleBuilder, ConsoleInput, MessageLevel, Streams,
-    TerminalCapabilities, TerminalEnvironment,
+    ColorChoice, Console, ConsoleBuilder, ConsoleInput, IntoCancellationSource, MessageLevel,
+    Streams, TerminalCapabilities, TerminalEnvironment,
 };
 pub use execution::{
     Authorization, Confirmer, ExecutablePlan, Plan, PlannedDecision, PlannedOutcome,

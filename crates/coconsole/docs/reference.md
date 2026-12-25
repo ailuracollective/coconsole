@@ -65,8 +65,14 @@ are held only synchronously, never across awaits.
 
 With the `prompter` feature (enabled by default), `Console` also exposes
 `confirm`, `input`, `password`, `select`, `multiselect`, `autocomplete`,
-`spinner` and `progress_bar`, and `ConsoleBuilder::prompter` injects a
-custom `Prompter`. See the [prompt how-to](how-to.md) and the
+`spinner` and `progress_bar`, and `ConsoleBuilder::prompter` injects a custom
+`Prompter`. Prompt methods check the invocation's cancellation token first and
+return `confirmation_declined` (exit 130) with message `"invocation cancelled"`
+when it is already cancelled; `Console::is_cancelled()` exposes the check and
+`Console::cancelled_error()` returns the same error for callers reporting
+cancellation directly. A cancellation reported by a backend as
+`PromptError::Cancelled` maps to `confirmation_declined` (exit 130). See the
+[prompt how-to](how-to.md) and the
 [`coconsole-prompter` reference](../../coconsole-prompter/docs/reference.md).
 
 ## Execution, cancellation and planning
@@ -81,6 +87,8 @@ custom `Prompter`. See the [prompt how-to](how-to.md) and the
 
 `Capability`, `Availability`, `CapabilityBoundary`: optional capability
 contracts. A reserved capability is not proof of availability.
+`Capability::Interactive` reports prompt availability (feature `prompter`
+plus an interactive, non-machine invocation).
 
 ## Exit policy
 
