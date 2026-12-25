@@ -195,6 +195,21 @@ fn terminal_capabilities_inject_true_and_false_per_stream_role() {
 }
 
 #[test]
+fn stored_cancellation_token_fallback_observes_cancelled() {
+    use coconsole::{CancellationToken, Console};
+    use std::sync::Arc;
+
+    let token = CancellationToken::new();
+    let console = Console::builder()
+        .cancellation_token(Arc::new(token.clone()))
+        .build();
+
+    assert!(!console.is_cancelled());
+    token.cancel();
+    assert!(console.is_cancelled());
+}
+
+#[test]
 fn terminal_environment_values_are_carried_as_supplied() {
     use coconsole::{TerminalCapabilities, TerminalEnvironment};
 
