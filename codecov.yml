@@ -1,0 +1,19 @@
+# Codecov configuration: https://docs.codecov.com/docs/codecov-yaml
+#
+# The project coverage target is fixed at 90% with no tolerance
+# (see references/qa-toolchain.md).
+coverage:
+  precision: 2
+  round: down
+  status:
+    project:
+      default:
+        target: 90%
+        threshold: 0%
+
+comment:
+  layout: "reach,diff,flags,tree"
+  behavior: default
+
+github_checks:
+  annotations: false

@@ -1,0 +1,53 @@
+error: expected only `app = path::to::factory`
+ --> tests/fixtures/invalid-testing.rs:7:8
+  |
+7 | #[test(unknown = 1)]
+  |        ^^^^^^^
+
+error: duplicate `app` option
+  --> tests/fixtures/invalid-testing.rs:10:19
+   |
+10 | #[test(app = app, app = app)]
+   |                   ^^^
+
+error: #[coconsole::test] supports synchronous test functions; drive async work with the caller's executor
+  --> tests/fixtures/invalid-testing.rs:14:1
+   |
+14 | async fn async_rejected() {}
+   | ^^^^^
+
+error: test functions cannot declare generic parameters
+  --> tests/fixtures/invalid-testing.rs:17:20
+   |
+17 | fn generic_rejected<T>() {}
+   |                    ^^^
+
+error: test functions take no arguments or one injected application argument
+  --> tests/fixtures/invalid-testing.rs:20:18
+   |
+20 | fn two_arguments(first: u32, second: u32) {
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^
+
+error: test functions taking a fixture need `#[coconsole::test(app = path::to::factory)]`
+  --> tests/fixtures/invalid-testing.rs:25:30
+   |
+25 | fn parameter_without_factory(app: u32) {
+   |                              ^^^^^^^^
+
+error: unsupported test parameter attribute; only #[app] is accepted
+  --> tests/fixtures/invalid-testing.rs:30:36
+   |
+30 | fn unsupported_parameter_attribute(#[other] app: u32) {
+   |                                    ^^^^^^^^
+
+error: test functions cannot be unsafe
+  --> tests/fixtures/invalid-testing.rs:35:1
+   |
+35 | unsafe fn unsafe_rejected() {}
+   | ^^^^^^
+
+error: test functions cannot be const
+  --> tests/fixtures/invalid-testing.rs:38:1
+   |
+38 | const fn const_rejected() {}
+   | ^^^^^

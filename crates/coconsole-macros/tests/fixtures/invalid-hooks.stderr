@@ -1,0 +1,152 @@
+error: lifecycle hooks cannot declare generic parameters
+ --> tests/fixtures/invalid-hooks.rs:6:15
+  |
+6 | pub fn generic<T>(value: T) -> Result<(), CommandError> {
+  |               ^^^
+
+error: borrowed hook parameters are unsupported; use an owned parameter type
+  --> tests/fixtures/invalid-hooks.rs:11:24
+   |
+11 | pub fn borrowed(value: &u32) -> Result<(), CommandError> {
+   |                        ^^^^
+
+error: lifecycle hooks cannot be unsafe
+  --> tests/fixtures/invalid-hooks.rs:16:5
+   |
+16 | pub unsafe fn unsafe_hook() -> Result<(), CommandError> {
+   |     ^^^^^^
+
+error: #[option] is not valid on lifecycle hooks
+  --> tests/fixtures/invalid-hooks.rs:21:15
+   |
+21 | pub fn marked(#[option] value: u32) -> Result<(), CommandError> {
+   |               ^^^^^^^^^
+
+error: lifecycle hooks must return Result<(), CommandError>
+  --> tests/fixtures/invalid-hooks.rs:26:24
+   |
+26 | pub fn wrong_unit() -> u32 {
+   |                        ^^^
+
+error: lifecycle hooks cannot declare an explicit ABI
+  --> tests/fixtures/invalid-hooks.rs:31:5
+   |
+31 | pub extern "C" fn abi_hook() -> Result<(), CommandError> {
+   |     ^^^^^^^^^^
+
+error: #[before] does not accept options
+  --> tests/fixtures/invalid-hooks.rs:35:10
+   |
+35 | #[before(extra)]
+   |          ^^^^^
+
+error: lifecycle hooks may have only one #[before], #[after], #[finally], or #[command] activation
+  --> tests/fixtures/invalid-hooks.rs:41:1
+   |
+41 | #[after]
+   | ^^^^^^^^
+
+error: use a named hook parameter without destructuring
+  --> tests/fixtures/invalid-hooks.rs:47:21
+   |
+47 | pub fn destructured((a, b): (u32, u32)) -> Result<(), CommandError> {
+   |                     ^^^^^^
+
+error: lifecycle hooks cannot take a self receiver
+  --> tests/fixtures/invalid-hooks.rs:53:18
+   |
+53 | pub fn self_hook(self) -> Result<(), CommandError> {
+   |                  ^^^^
+
+error: #[finally] requires a hook function
+  --> tests/fixtures/invalid-hooks.rs:58:1
+   |
+58 | pub struct NotAFunction;
+   | ^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a command handler may have only one #[command], #[before], #[after], or #[finally] activation
+  --> tests/fixtures/invalid-hooks.rs:61:1
+   |
+61 | #[before]
+   | ^^^^^^^^^
+
+error: lifecycle hooks must return Result<(), CommandError>
+  --> tests/fixtures/invalid-hooks.rs:68:25
+   |
+68 | pub fn alias_error() -> Result<(), Alias> {
+   |                         ^^^^^^^^^^^^^^^^^
+
+error: lifecycle hooks need an explicit type; opaque, inferred and macro types are unsupported
+  --> tests/fixtures/invalid-hooks.rs:73:24
+   |
+73 | pub fn inferred(value: _) -> Result<(), CommandError> {
+   |                        ^
+
+error: lifecycle hooks cannot have a where clause
+  --> tests/fixtures/invalid-hooks.rs:80:1
+   |
+80 | / where
+81 | |     u32: Sized,
+   | |_______________^
+
+error: lifecycle hooks cannot be const functions
+  --> tests/fixtures/invalid-hooks.rs:87:5
+   |
+87 | pub const fn const_hook() -> Result<(), CommandError> {
+   |     ^^^^^
+
+error: conditional hook parameters are not supported
+  --> tests/fixtures/invalid-hooks.rs:92:18
+   |
+92 | pub fn cfg_param(#[cfg(any())] value: u32) -> Result<(), CommandError> {
+   |                  ^^^^^^^^^^^^^
+
+error: lifecycle hooks cannot be variadic
+  --> tests/fixtures/invalid-hooks.rs:98:35
+   |
+98 | pub unsafe extern "C" fn variadic(values: ...) -> Result<(), CommandError> {
+   |                                   ^^^^^^^^^^^
+
+error: shared dependencies must use std::sync::Arc, alloc::sync::Arc, sync::Arc, or Arc (an alias of std::sync::Arc); other spellings are unsupported
+   --> tests/fixtures/invalid-hooks.rs:103:34
+    |
+103 | pub fn custom_arc(value: custom::Arc<u32>) -> Result<(), CommandError> {
+    |                                  ^^^
+
+error: the #[context] hook parameter must be an ExecutionContext
+   --> tests/fixtures/invalid-hooks.rs:111:42
+    |
+111 | pub fn wrong_context(#[context] context: u32) -> Result<(), CommandError> {
+    |                                          ^^^
+
+error: use bare #[context] for the invocation context
+   --> tests/fixtures/invalid-hooks.rs:117:24
+    |
+117 | pub fn context_options(#[context(x)] context: ExecutionContext) -> Result<(), CommandError> {
+    |                        ^^^^^^^^^^^^^
+
+error: declare only one #[context] parameter
+   --> tests/fixtures/invalid-hooks.rs:125:5
+    |
+125 |     #[context] second: ExecutionContext,
+    |     ^^^^^^^^^^
+
+error: the #[cancellation] hook parameter must be a CancellationObserver
+   --> tests/fixtures/invalid-hooks.rs:139:28
+    |
+139 |     #[cancellation] token: CancellationToken,
+    |                            ^^^^^^^^^^^^^^^^^
+
+error: #[planned] is not valid on lifecycle hooks
+   --> tests/fixtures/invalid-hooks.rs:146:22
+    |
+146 | pub fn planned_input(#[planned] auth: u32) -> Result<(), CommandError> {
+    |                      ^^^^^^^^^^
+
+warning: unused imports: `CancellationToken` and `after`
+ --> tests/fixtures/invalid-hooks.rs:2:5
+  |
+2 |     CancellationToken, CommandError, ExecutionContext, after, before, command, finally,
+  |     ^^^^^^^^^^^^^^^^^                                  ^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default

@@ -1,0 +1,5 @@
+# Build output and diagnostic fixtures are never scanned: macro fixture
+# snippets under tests/fixtures are compile probes, not library code.
+target/
+**/target/
+crates/coconsole-macros/tests/fixtures/

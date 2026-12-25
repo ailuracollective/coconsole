@@ -1,0 +1,37 @@
+[package]
+name = "coconsole-validation"
+description = "Reusable primitive validation rules shared by configuration and command input."
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["cli", "console", "framework", "declarative"]
+categories = ["command-line-interface"]
+publish.workspace = true
+
+[features]
+default = ["garde"]
+garde = ["dep:garde"]
+# Feature-gated garde rules, mirroring garde's own feature names
+# so this crate is a 1:1 surface over garde: default builds stay
+# on the minimal tree, `full` opts into every rule.
+email = ["garde", "garde/email"]
+email-idna = ["email", "garde/email-idna"]
+url = ["garde", "garde/url"]
+credit-card = ["garde", "garde/credit-card"]
+phone-number = ["garde", "garde/phone-number"]
+pattern = ["garde", "dep:regex", "garde/pattern"]
+
+unicode = ["garde", "garde/unicode"]
+rust_decimal = ["garde", "garde/rust_decimal"]
+full = ["email", "email-idna", "url", "credit-card", "phone-number", "pattern", "unicode", "rust_decimal"]
+
+[dependencies]
+garde = { version = "=0.23.0", default-features = false, optional = true }
+regex = { version = "1", default-features = false, features = ["std"], optional = true }
+
+
+[lints]
+workspace = true

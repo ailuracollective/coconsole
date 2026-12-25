@@ -1,0 +1,254 @@
+---
+name: Sync standards
+
+# Template: install as `.github/workflows/standard-sync.yml` in an adopting
+# repository with `python -m cli.adoption.cli --opt-in standard-sync-workflow` from
+# ailuracollective/standards.
+#
+# It copies the shared standard literally and opens a draft pull request with
+# what changed. Reconciled files (policy inputs, AGENTS.md, template wording)
+# are listed in the pull request body and never overwritten. On pull requests
+# that touch the standard files it only runs the drift check, read-only.
+#
+# REPO OWNER:
+# - This workflow is managed by the sync it runs: keep per-repository settings
+#   in repository variables, not in this file.
+# - STANDARDS_REF defaults to `latest-release`: the newest published release,
+#   resolved at run time. Set the STANDARDS_REF repository variable to pin a
+#   tag or full commit SHA instead. A branch name is allowed but moves, and a
+#   release must exist for `latest-release` to resolve.
+# - Create the AILURA_SYNC_TOKEN secret: a dedicated account's PAT with
+#   contents and pull-requests write, plus the `workflow` scope (classic PAT) or
+#   the Workflows write permission (fine-grained) to push workflow changes.
+#   GitHub only skips that permission when the workflow version already exists
+#   on another branch. A pull request opened with GITHUB_TOKEN does not
+#   trigger CI.
+# - Set the STANDARDS_OPT_IN repository variable to the opt-in artifacts
+#   already installed, if any (comma-separated, e.g.
+#   "standard-sync-workflow,ci-workflow,skill-pr-writing"). Include
+#   standard-sync-workflow so this workflow keeps updating itself. Unset copies
+#   the core set only and never installs a new opt-in.
+# - The policy gate is written for human pull requests, and this one has no
+#   linked issue. Exempt the `standards/sync` head ref the way release pull
+#   requests are exempted, or merge it with the bypass you use for automation.
+
+"on":
+  pull_request:
+    paths:
+      - .ailura/standards/**
+      - templates/**
+      - .github/ISSUE_TEMPLATE/**
+      - .github/PULL_REQUEST_TEMPLATE/**
+      - .github/dependabot.yml
+      - .github/workflows/ci.yml
+      - .github/workflows/policy.yml
+      - .github/workflows/triage.yml
+      - .github/workflows/labels.yml
+      - .github/workflows/release.yml
+      - .github/workflows/standard-sync.yml
+      - .agents/**
+      - AGENTS.md
+      - AGENTS.template.md
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+permissions: {}
+
+concurrency:
+  group: standards-sync-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  STANDARDS_REPOSITORY: ailuracollective/standards
+  STANDARDS_REF: ${{ vars.STANDARDS_REF || 'latest-release' }}
+  STANDARDS_OPT_IN: ${{ vars.STANDARDS_OPT_IN || '' }}
+  SYNC_BRANCH: standards/sync
+
+jobs:
+  resolve:
+    name: Resolve the standards ref
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: {}
+    outputs:
+      ref: ${{ steps.resolve.outputs.ref }}
+    steps:
+      - name: Resolve
+        id: resolve
+        run: |
+          set -euo pipefail
+          ref=$STANDARDS_REF
+          if [ "$ref" = latest-release ]; then
+            # Unauthenticated on purpose: the job token is scoped to this
+            # repository, not the standards one. Public read, rate-limited.
+            release=$(curl -fsSL \
+              "https://api.github.com/repos/${STANDARDS_REPOSITORY}/releases/latest" || true)
+            ref=$(printf '%s' "$release" | python3 -c \
+              'import json, sys; print((json.load(sys.stdin) or {}).get("tag_name", ""))' \
+              2>/dev/null || true)
+            if [ -z "$ref" ]; then
+              echo "::error::No published release in ${STANDARDS_REPOSITORY}:" \
+                "set STANDARDS_REF to a tag or full commit SHA."
+              exit 1
+            fi
+          fi
+          if [ -z "$ref" ]; then
+            echo "::error::STANDARDS_REF is empty: set it to a tag, a full commit SHA, a branch, or latest-release."
+            exit 1
+          fi
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+
+  check:
+    name: Check standards drift
+    if: github.event_name == 'pull_request'
+    needs: resolve
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Check out this repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          persist-credentials: false
+
+      - name: Check out the standards
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          repository: ${{ env.STANDARDS_REPOSITORY }}
+          ref: ${{ needs.resolve.outputs.ref }}
+          path: .standards
+          persist-credentials: false
+
+      - name: Check drift
+        run: |
+          set -euo pipefail
+          # The installer adds the standards checkout to PYTHONPATH and
+          # resolves the CLI's Python dependencies.
+          opt_in_args=()
+          if [ -n "$STANDARDS_OPT_IN" ]; then
+            opt_in_args=(--opt-in "$STANDARDS_OPT_IN")
+          fi
+          # A missing file or a managed file that differs fails; a differing
+          # reconciled file is only reported, with its diff. No secrets here.
+          .standards/scripts/install.sh . --source "$PWD/.standards" \
+            --check --diff "${opt_in_args[@]}"
+
+  sync:
+    name: Sync standards
+    if: github.event_name != 'pull_request'
+    needs: resolve
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      # Read-only: the pull request is written with AILURA_SYNC_TOKEN.
+      contents: read
+    steps:
+      - name: Check out this repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          persist-credentials: false
+
+      - name: Check out the standards
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          repository: ${{ env.STANDARDS_REPOSITORY }}
+          ref: ${{ needs.resolve.outputs.ref }}
+          path: .standards
+          persist-credentials: false
+
+      - name: Apply the standard
+        id: apply
+        run: |
+          set -euo pipefail
+          # The installer adds the standards checkout to PYTHONPATH and
+          # resolves the CLI's Python dependencies.
+          standards_sha=$(git -C .standards rev-parse --short HEAD)
+          echo "standards_sha=$standards_sha" >> "$GITHUB_OUTPUT"
+
+          opt_in_args=()
+          if [ -n "$STANDARDS_OPT_IN" ]; then
+            opt_in_args=(--opt-in "$STANDARDS_OPT_IN")
+          fi
+
+          # Reconcile list first: the copy below leaves those files untouched.
+          # Each entry keeps its diff so the pull request body shows what differs.
+          .standards/scripts/install.sh . --source "$PWD/.standards" \
+            --check --diff "${opt_in_args[@]}" \
+            > "$RUNNER_TEMP/check.log" || true
+          awk '
+            /^reconcile / { capture = 1; print; next }
+            capture && /^    / { sub(/^    /, ""); print; next }
+            { capture = 0 }
+          ' "$RUNNER_TEMP/check.log" > "$RUNNER_TEMP/reconcile.log"
+
+          .standards/scripts/install.sh . --source "$PWD/.standards" \
+            --write "${opt_in_args[@]}" > "$RUNNER_TEMP/adopt.log"
+          cat "$RUNNER_TEMP/adopt.log"
+
+          rm -rf .standards
+          if [ -z "$(git status --porcelain)" ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build the pull request body
+        if: steps.apply.outputs.changed == 'true'
+        run: |
+          set -euo pipefail
+          {
+            echo "## Summary"
+            echo
+            echo "Automated copy of the shared standard from"
+            echo "\`${STANDARDS_REPOSITORY}@${{ needs.resolve.outputs.ref }}\`" \
+              "(\`${{ steps.apply.outputs.standards_sha }}\`)."
+            echo
+            echo "Copied or updated:"
+            echo
+            echo '```'
+            grep -E '^(copied|updated) ' "$RUNNER_TEMP/adopt.log" || echo "(none)"
+            echo '```'
+            echo
+            echo "## Verification"
+            echo
+            if [ -s "$RUNNER_TEMP/reconcile.log" ]; then
+              echo "Managed files were copied literally. These files differ from the standard"
+              echo "and were not overwritten, so they need a human merge. In each diff the"
+              echo "installed file is on the left and the standard on the right:"
+              echo
+              echo '```diff'
+              cat "$RUNNER_TEMP/reconcile.log"
+              echo '```'
+              echo
+              echo "Merge by hand, or take the standard with \`--write --apply-reconciled\`."
+            else
+              echo "Managed files were copied literally; no reconciled file differs."
+            fi
+          } > "$RUNNER_TEMP/body.md"
+
+      - name: Open the pull request
+        if: steps.apply.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.AILURA_SYNC_TOKEN }}
+        run: |-
+          set -euo pipefail
+          git switch -c "$SYNC_BRANCH"
+          git config user.name "AiluraKitty"
+          git config user.email "ailurakitty@users.noreply.github.com"
+          git add -A
+          git commit -m "chore: sync the shared standard"
+          git push --force \
+            "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
+            "$SYNC_BRANCH"
+          number=$(gh pr list --head "$SYNC_BRANCH" --state open --json number --jq '.[0].number')
+          if [ -n "$number" ]; then
+            gh pr edit "$number" --body-file "$RUNNER_TEMP/body.md"
+          else
+            gh pr create \
+              --draft \
+              --base "${{ github.event.repository.default_branch }}" \
+              --head "$SYNC_BRANCH" \
+              --title "chore: sync the shared standard" \
+              --body-file "$RUNNER_TEMP/body.md"
+          fi

@@ -1,0 +1,58 @@
+//! `#[option(conflicts/requires)]` projects `FlagRules` through the macro surface.
+
+mod common;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use crate::common::execute_root;
+use coconsole::{Application, command};
+
+#[test]
+fn conflicts_are_rejected_before_the_handler_runs() {
+    static CALLS: AtomicUsize = AtomicUsize::new(0);
+
+    #[command]
+    fn publish(
+        #[option(conflicts = ["format"])] publish: bool,
+        #[option] format: String,
+    ) -> String {
+        CALLS.fetch_add(1, Ordering::Relaxed);
+        format!("publish={publish} format={format}")
+    }
+
+    let app = Application::new("tool").root(publish::COMMAND).unwrap();
+    let err = execute_root(&app, None, ["tool", "--publish", "--format", "json"]).unwrap_err();
+    assert_eq!(coconsole::exit_code(&err), 2);
+    assert!(
+        err.to_string().contains("conflicts with '--format'"),
+        "{err}"
+    );
+    assert_eq!(CALLS.load(Ordering::Relaxed), 0);
+
+    let outcome = execute_root(&app, None, ["tool", "--format", "json"]).unwrap();
+    assert_eq!(common::returned(outcome), "publish=false format=json");
+    assert_eq!(CALLS.load(Ordering::Relaxed), 1);
+}
+
+#[test]
+fn requires_are_enforced_before_the_handler_runs() {
+    static CALLS: AtomicUsize = AtomicUsize::new(0);
+
+    #[command]
+    fn refresh(
+        #[option(requires = ["download"])] refresh: bool,
+        #[option] download: bool,
+    ) -> String {
+        CALLS.fetch_add(1, Ordering::Relaxed);
+        format!("refresh={refresh} download={download}")
+    }
+
+    let app = Application::new("tool").root(refresh::COMMAND).unwrap();
+    let err = execute_root(&app, None, ["tool", "--refresh"]).unwrap_err();
+    assert_eq!(coconsole::exit_code(&err), 2);
+    assert!(err.to_string().contains("requires '--download'"), "{err}");
+    assert_eq!(CALLS.load(Ordering::Relaxed), 0);
+
+    let outcome = execute_root(&app, None, ["tool", "--refresh", "--download"]).unwrap();
+    assert_eq!(common::returned(outcome), "refresh=true download=true");
+    assert_eq!(CALLS.load(Ordering::Relaxed), 1);
+}

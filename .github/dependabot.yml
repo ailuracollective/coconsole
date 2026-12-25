@@ -1,0 +1,18 @@
+---
+# Weekly dependency updates, one pull request per change.
+# Keep github-actions; add one entry per ecosystem this repository uses.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+  # Excluded from the workspace, so it needs its own entry (and has its own lock).
+  - package-ecosystem: cargo
+    directory: /tools
+    schedule:
+      interval: weekly
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

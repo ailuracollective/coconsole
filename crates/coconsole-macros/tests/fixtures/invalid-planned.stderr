@@ -1,0 +1,17 @@
+error: the #[planned] parameter must be an Authorization
+  --> tests/fixtures/invalid-planned.rs:11:35
+   |
+11 | fn wrong_type(#[planned] service: Service) {}
+   |                                   ^^^^^^^
+
+error: use bare #[planned] for the standard authorization inputs
+  --> tests/fixtures/invalid-planned.rs:14:17
+   |
+14 | fn with_options(#[planned(dry_run)] authorization: Authorization) {}
+   |                 ^^^^^^^^^^^^^^^^^^^
+
+error: declare only one #[planned] parameter
+  --> tests/fixtures/invalid-planned.rs:17:46
+   |
+17 | fn repeated(#[planned] first: Authorization, #[planned] second: Authorization) {}
+   |                                              ^^^^^^^^^^

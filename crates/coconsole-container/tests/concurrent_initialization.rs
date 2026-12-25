@@ -1,0 +1,489 @@
+//! Concurrent singleton initialization and cross-task cycle coordination.
+//!
+//! Covers the integrated wait-edge protocol on the public registry boundary:
+//! a deterministic multi-worker race publishes exactly one instance shared by
+//! every caller, independent keys keep making progress while another key's
+//! constructor is blocked (no coordination lock wraps user constructors), and
+//! reciprocal and chained cross-task cycles return errors instead of
+//! deadlocking, leaving every slot recoverable.
+//!
+//! The gate rendezvous is deterministic (the owner blocks until the test
+//! releases it; constructor counters pin how many runs happened), with a
+//! bounded watchdog around each scenario: a hypothetical deadlock fails the
+//! test explicitly instead of hanging it.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+use coconsole_container::{
+    ConstructorMode, Registry, ResolveError, ServiceIdentity, ServiceLifetime, Services,
+};
+
+mod common;
+use common::{
+    A_FIRST, B_FIRST, C_FIRST, CHAIN_BARRIER, CYCLE_ENABLED, CYCLE_PATHS, Gate, PAIR_BARRIER,
+    register, reset_cycle_state, run_bounded,
+};
+
+// --- multi-worker race -----------------------------------------------------
+
+#[derive(Debug)]
+struct RaceValue(usize);
+
+static RACE_BUILDS: AtomicUsize = AtomicUsize::new(0);
+static RACE_ARMED: AtomicBool = AtomicBool::new(false);
+static RACE_GATE: Gate = Gate::new();
+
+fn build_race() -> RaceValue {
+    let attempt = RACE_BUILDS.fetch_add(1, Ordering::SeqCst) + 1;
+    if attempt == 1 && RACE_ARMED.load(Ordering::SeqCst) {
+        RACE_GATE.owner_block();
+    }
+    RaceValue(attempt)
+}
+
+const RACE_ID: ServiceIdentity<RaceValue> = ServiceIdentity::new("race");
+
+#[test]
+fn deterministic_multi_worker_race_publishes_one_instance() {
+    let _guard = common::lock_tests();
+    RACE_BUILDS.store(0, Ordering::SeqCst);
+    RACE_ARMED.store(true, Ordering::SeqCst);
+    RACE_GATE.reset();
+
+    let mut services = Services::new();
+    register(
+        &mut services,
+        RACE_ID,
+        ServiceLifetime::Singleton,
+        ConstructorMode::Sync,
+        &[],
+        build_race as fn() -> RaceValue,
+    );
+    let registry = services.freeze().unwrap();
+
+    let handles: Vec<Arc<RaceValue>> = run_bounded(move || {
+        std::thread::scope(|scope| {
+            let owner = scope.spawn(|| {
+                registry
+                    .resolver()
+                    .resolve_singleton::<RaceValue, fn() -> RaceValue>(RACE_ID)
+                    .expect("owner publishes")
+            });
+            RACE_GATE.wait_owner_blocked();
+            let waiters: Vec<_> = (0..4)
+                .map(|_| {
+                    scope.spawn(|| {
+                        RACE_GATE.waiter_ready();
+                        registry
+                            .resolver()
+                            .resolve_singleton::<RaceValue, fn() -> RaceValue>(RACE_ID)
+                            .expect("waiter shares the published instance")
+                    })
+                })
+                .collect();
+            RACE_GATE.wait_waiters_ready(4);
+            RACE_GATE.release();
+            let mut handles = vec![owner.join().expect("owner finished")];
+            handles.extend(
+                waiters
+                    .into_iter()
+                    .map(|w| w.join().expect("waiter finished")),
+            );
+            handles
+        })
+    });
+    RACE_ARMED.store(false, Ordering::SeqCst);
+
+    assert_eq!(
+        RACE_BUILDS.load(Ordering::SeqCst),
+        1,
+        "exactly one successful construction"
+    );
+    assert!(
+        handles
+            .iter()
+            .all(|handle| Arc::ptr_eq(handle, &handles[0])),
+        "every caller receives the same Arc"
+    );
+    assert_eq!(handles[0].0, 1, "the published value is the first build");
+}
+
+// --- independent keys ------------------------------------------------------
+
+#[derive(Debug)]
+struct IndependentA;
+
+#[derive(Debug)]
+struct IndependentB;
+
+static A_BUILDS: AtomicUsize = AtomicUsize::new(0);
+static B_BUILDS: AtomicUsize = AtomicUsize::new(0);
+static A_ARMED: AtomicBool = AtomicBool::new(false);
+static A_GATE: Gate = Gate::new();
+
+fn build_independent_a() -> IndependentA {
+    let attempt = A_BUILDS.fetch_add(1, Ordering::SeqCst) + 1;
+    if attempt == 1 && A_ARMED.load(Ordering::SeqCst) {
+        A_GATE.owner_block();
+    }
+    IndependentA
+}
+
+fn build_independent_b() -> IndependentB {
+    B_BUILDS.fetch_add(1, Ordering::SeqCst);
+    IndependentB
+}
+
+const INDEPENDENT_A_ID: ServiceIdentity<IndependentA> = ServiceIdentity::new("independent_a");
+const INDEPENDENT_B_ID: ServiceIdentity<IndependentB> = ServiceIdentity::new("independent_b");
+
+#[test]
+fn independent_keys_make_progress_while_a_constructor_is_blocked() {
+    let _guard = common::lock_tests();
+    A_BUILDS.store(0, Ordering::SeqCst);
+    B_BUILDS.store(0, Ordering::SeqCst);
+    A_ARMED.store(true, Ordering::SeqCst);
+    A_GATE.reset();
+
+    let mut services = Services::new();
+    register(
+        &mut services,
+        INDEPENDENT_A_ID,
+        ServiceLifetime::Singleton,
+        ConstructorMode::Sync,
+        &[],
+        build_independent_a as fn() -> IndependentA,
+    );
+    register(
+        &mut services,
+        INDEPENDENT_B_ID,
+        ServiceLifetime::Singleton,
+        ConstructorMode::Sync,
+        &[],
+        build_independent_b as fn() -> IndependentB,
+    );
+    let registry = services.freeze().unwrap();
+
+    let resolved_b: Arc<IndependentB> = run_bounded(move || {
+        std::thread::scope(|scope| {
+            let owner = scope.spawn(|| {
+                registry
+                    .resolver()
+                    .resolve_singleton::<IndependentA, fn() -> IndependentA>(INDEPENDENT_A_ID)
+                    .expect("A resolves")
+            });
+            A_GATE.wait_owner_blocked();
+            // While A's constructor runs blocked, an unrelated key must still
+            // resolve: no coordination lock may wrap user constructors.
+            let resolved_b = registry
+                .resolver()
+                .resolve_singleton::<IndependentB, fn() -> IndependentB>(INDEPENDENT_B_ID)
+                .expect("independent key B resolves while A is building");
+            A_GATE.release();
+            owner.join().expect("A owner finished");
+            resolved_b
+        })
+    });
+    A_ARMED.store(false, Ordering::SeqCst);
+
+    assert_eq!(A_BUILDS.load(Ordering::SeqCst), 1);
+    assert_eq!(B_BUILDS.load(Ordering::SeqCst), 1);
+    let _ = resolved_b;
+}
+
+// --- cross-task cycles -----------------------------------------------------
+
+#[derive(Debug)]
+struct CycleA;
+
+#[derive(Debug)]
+struct CycleB;
+
+#[derive(Debug)]
+struct CycleC;
+
+const CYCLE_A_ID: ServiceIdentity<CycleA> = ServiceIdentity::new("cycle_a");
+const CYCLE_B_ID: ServiceIdentity<CycleB> = ServiceIdentity::new("cycle_b");
+const CYCLE_C_ID: ServiceIdentity<CycleC> = ServiceIdentity::new("cycle_c");
+
+fn record_nested_cycle<T>(result: &Result<T, ResolveError<&'static str>>) {
+    if let Err(ResolveError::WaitCycle { path }) = result {
+        CYCLE_PATHS
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .push(path.clone());
+    }
+}
+
+fn build_cycle_a(services: &Registry) -> Result<CycleA, &'static str> {
+    if A_FIRST.swap(false, Ordering::SeqCst) {
+        PAIR_BARRIER.wait();
+    }
+    if CYCLE_ENABLED.load(Ordering::SeqCst) {
+        let nested = services
+            .resolver()
+            .resolve_singleton::<CycleB, fn(&Registry) -> Result<CycleB, &'static str>>(CYCLE_B_ID);
+        record_nested_cycle(&nested);
+        nested.map_err(|_| "cycle")?;
+    }
+    Ok(CycleA)
+}
+
+fn build_cycle_b(services: &Registry) -> Result<CycleB, &'static str> {
+    if B_FIRST.swap(false, Ordering::SeqCst) {
+        PAIR_BARRIER.wait();
+    }
+    if CYCLE_ENABLED.load(Ordering::SeqCst) {
+        let nested = services
+            .resolver()
+            .resolve_singleton::<CycleA, fn(&Registry) -> Result<CycleA, &'static str>>(CYCLE_A_ID);
+        record_nested_cycle(&nested);
+        nested.map_err(|_| "cycle")?;
+    }
+    Ok(CycleB)
+}
+
+fn cross_task_paths() -> Vec<Vec<&'static str>> {
+    CYCLE_PATHS
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner())
+        .iter()
+        .filter(|path| path.len() > 2)
+        .cloned()
+        .collect()
+}
+
+fn cycle_registry() -> Registry {
+    let mut services = Services::new();
+    register(
+        &mut services,
+        CYCLE_A_ID,
+        ServiceLifetime::Singleton,
+        ConstructorMode::Sync,
+        &[],
+        build_cycle_a as fn(&Registry) -> Result<CycleA, &'static str>,
+    );
+    register(
+        &mut services,
+        CYCLE_B_ID,
+        ServiceLifetime::Singleton,
+        ConstructorMode::Sync,
+        &[],
+        build_cycle_b as fn(&Registry) -> Result<CycleB, &'static str>,
+    );
+    services.freeze().unwrap()
+}
+
+/// Asserts at least one cross-task cycle was reported and every reported
+/// path is closed (first == last).
+fn assert_closed_cycle_paths(paths: &[Vec<&'static str>]) {
+    assert!(
+        !paths.is_empty(),
+        "at least one waiter must observe the cross-task cycle"
+    );
+    for path in paths {
+        assert_eq!(
+            path.first(),
+            path.last(),
+            "the cycle path is closed: {path:?}"
+        );
+    }
+}
+
+#[test]
+fn reciprocal_concurrent_cycle_returns_without_deadlock() {
+    let _guard = common::lock_tests();
+    reset_cycle_state();
+    let registry = cycle_registry();
+
+    let (a, b, recovered) = run_bounded(move || {
+        std::thread::scope(|scope| {
+            let ta = scope.spawn(|| {
+                registry
+                    .resolver()
+                    .resolve_singleton::<CycleA, fn(&Registry) -> Result<CycleA, &'static str>>(
+                        CYCLE_A_ID,
+                    )
+            });
+            let tb = scope.spawn(|| {
+                registry
+                    .resolver()
+                    .resolve_singleton::<CycleB, fn(&Registry) -> Result<CycleB, &'static str>>(
+                        CYCLE_B_ID,
+                    )
+            });
+            let a = ta.join().expect("A thread finished");
+            let b = tb.join().expect("B thread finished");
+            // Both slots released their failed attempts: a fresh attempt
+            // publishes once the constructors stop depending on each other.
+            CYCLE_ENABLED.store(false, Ordering::SeqCst);
+            let recovered_a = registry
+                .resolver()
+                .resolve_singleton::<CycleA, fn(&Registry) -> Result<CycleA, &'static str>>(
+                    CYCLE_A_ID,
+                )
+                .expect("A recovers after the cycle");
+            let recovered_b = registry
+                .resolver()
+                .resolve_singleton::<CycleB, fn(&Registry) -> Result<CycleB, &'static str>>(
+                    CYCLE_B_ID,
+                )
+                .expect("B recovers after the cycle");
+            (a, b, (recovered_a, recovered_b))
+        })
+    });
+
+    assert!(
+        a.is_err() && b.is_err(),
+        "a cycle cannot publish: {a:?} {b:?}"
+    );
+    assert_closed_cycle_paths(&cross_task_paths());
+    let _ = recovered;
+}
+
+fn build_chain_a(services: &Registry) -> Result<CycleA, &'static str> {
+    if A_FIRST.swap(false, Ordering::SeqCst) {
+        CHAIN_BARRIER.wait();
+    }
+    if CYCLE_ENABLED.load(Ordering::SeqCst) {
+        let nested = services
+            .resolver()
+            .resolve_singleton::<CycleB, fn(&Registry) -> Result<CycleB, &'static str>>(CYCLE_B_ID);
+        record_nested_cycle(&nested);
+        nested.map_err(|_| "chain")?;
+    }
+    Ok(CycleA)
+}
+
+fn build_chain_b(services: &Registry) -> Result<CycleB, &'static str> {
+    if B_FIRST.swap(false, Ordering::SeqCst) {
+        CHAIN_BARRIER.wait();
+    }
+    if CYCLE_ENABLED.load(Ordering::SeqCst) {
+        let nested = services
+            .resolver()
+            .resolve_singleton::<CycleC, fn(&Registry) -> Result<CycleC, &'static str>>(CYCLE_C_ID);
+        record_nested_cycle(&nested);
+        nested.map_err(|_| "chain")?;
+    }
+    Ok(CycleB)
+}
+
+fn build_chain_c(services: &Registry) -> Result<CycleC, &'static str> {
+    if C_FIRST.swap(false, Ordering::SeqCst) {
+        CHAIN_BARRIER.wait();
+    }
+    if CYCLE_ENABLED.load(Ordering::SeqCst) {
+        let nested = services
+            .resolver()
+            .resolve_singleton::<CycleA, fn(&Registry) -> Result<CycleA, &'static str>>(CYCLE_A_ID);
+        record_nested_cycle(&nested);
+        nested.map_err(|_| "chain")?;
+    }
+    Ok(CycleC)
+}
+
+fn chain_registry() -> Registry {
+    let mut services = Services::new();
+    register(
+        &mut services,
+        CYCLE_A_ID,
+        ServiceLifetime::Singleton,
+        ConstructorMode::Sync,
+        &[],
+        build_chain_a as fn(&Registry) -> Result<CycleA, &'static str>,
+    );
+    register(
+        &mut services,
+        CYCLE_B_ID,
+        ServiceLifetime::Singleton,
+        ConstructorMode::Sync,
+        &[],
+        build_chain_b as fn(&Registry) -> Result<CycleB, &'static str>,
+    );
+    register(
+        &mut services,
+        CYCLE_C_ID,
+        ServiceLifetime::Singleton,
+        ConstructorMode::Sync,
+        &[],
+        build_chain_c as fn(&Registry) -> Result<CycleC, &'static str>,
+    );
+    services.freeze().unwrap()
+}
+
+#[test]
+fn chained_concurrent_cycle_returns_without_deadlock() {
+    let _guard = common::lock_tests();
+    reset_cycle_state();
+    let registry = chain_registry();
+
+    let (a, b, c) = run_bounded(move || {
+        std::thread::scope(|scope| {
+            let ta = scope.spawn(|| {
+                registry
+                    .resolver()
+                    .resolve_singleton::<CycleA, fn(&Registry) -> Result<CycleA, &'static str>>(
+                        CYCLE_A_ID,
+                    )
+            });
+            let tb = scope.spawn(|| {
+                registry
+                    .resolver()
+                    .resolve_singleton::<CycleB, fn(&Registry) -> Result<CycleB, &'static str>>(
+                        CYCLE_B_ID,
+                    )
+            });
+            let tc = scope.spawn(|| {
+                registry
+                    .resolver()
+                    .resolve_singleton::<CycleC, fn(&Registry) -> Result<CycleC, &'static str>>(
+                        CYCLE_C_ID,
+                    )
+            });
+            let a = ta.join().expect("A thread finished");
+            let b = tb.join().expect("B thread finished");
+            let c = tc.join().expect("C thread finished");
+            CYCLE_ENABLED.store(false, Ordering::SeqCst);
+            for (name, resolved) in [
+                (
+                    "cycle_a",
+                    registry
+                        .resolver()
+                        .resolve_singleton::<CycleA, fn(&Registry) -> Result<CycleA, &'static str>>(
+                            CYCLE_A_ID,
+                        )
+                        .is_ok(),
+                ),
+                (
+                    "cycle_b",
+                    registry
+                        .resolver()
+                        .resolve_singleton::<CycleB, fn(&Registry) -> Result<CycleB, &'static str>>(
+                            CYCLE_B_ID,
+                        )
+                        .is_ok(),
+                ),
+                (
+                    "cycle_c",
+                    registry
+                        .resolver()
+                        .resolve_singleton::<CycleC, fn(&Registry) -> Result<CycleC, &'static str>>(
+                            CYCLE_C_ID,
+                        )
+                        .is_ok(),
+                ),
+            ] {
+                assert!(resolved, "{name} recovers after the chain cycle");
+            }
+            (a, b, c)
+        })
+    });
+
+    assert!(
+        a.is_err() && b.is_err() && c.is_err(),
+        "a cycle cannot publish: {a:?} {b:?} {c:?}"
+    );
+    assert_closed_cycle_paths(&cross_task_paths());
+}

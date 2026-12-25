@@ -1,0 +1,157 @@
+//! Lazy initialization across service graphs.
+//!
+//! Verifies demand-driven construction: registration, freeze and graph
+//! validation construct nothing; resolving a root constructs only its
+//! reachable dependencies; an unused branch and an absent optional stay
+//! untouched.
+
+mod common;
+use common::{
+    LEFT_BUILDS, RIGHT_BUILDS, ROOT_BUILDS, UNUSED_BUILDS, register, required_dep,
+    reset_lazy_builds, shared_dep,
+};
+
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+
+use coconsole_container::{
+    ConstructorMode, DependencyOwnership, DependencyRequest, Registry, ServiceIdentity,
+    ServiceIdentityRef, ServiceLifetime, Services,
+};
+
+struct Left;
+struct Right;
+struct Root {
+    _left: Left,
+    _right: Arc<Right>,
+}
+struct Unused;
+struct OptionalDep;
+
+fn build_left() -> Left {
+    LEFT_BUILDS.fetch_add(1, Ordering::SeqCst);
+    Left
+}
+
+fn build_right() -> Right {
+    RIGHT_BUILDS.fetch_add(1, Ordering::SeqCst);
+    Right
+}
+
+fn build_unused() -> Unused {
+    UNUSED_BUILDS.fetch_add(1, Ordering::SeqCst);
+    Unused
+}
+
+fn build_root(left: Left, right: Arc<Right>) -> Root {
+    ROOT_BUILDS.fetch_add(1, Ordering::SeqCst);
+    Root {
+        _left: left,
+        _right: right,
+    }
+}
+
+fn build_root_entry(services: &coconsole_container::Registry) -> Root {
+    let left = services
+        .resolver()
+        .resolve_transient::<Left, fn() -> Left>(LEFT_ID)
+        .expect("left resolves");
+    let right = services
+        .resolver()
+        .resolve_singleton::<Right, fn() -> Right>(RIGHT_ID)
+        .expect("right resolves");
+    build_root(left, right)
+}
+
+const LEFT_ID: ServiceIdentity<Left> = ServiceIdentity::new("left");
+const RIGHT_ID: ServiceIdentity<Right> = ServiceIdentity::new("right");
+const ROOT_ID: ServiceIdentity<Root> = ServiceIdentity::new("root");
+const UNUSED_ID: ServiceIdentity<Unused> = ServiceIdentity::new("unused");
+const OPTIONAL_ID: ServiceIdentity<OptionalDep> = ServiceIdentity::new("optional");
+
+const ROOT_DEPS: &[DependencyRequest] = &[
+    required_dep(
+        ServiceIdentityRef::new("left"),
+        std::any::TypeId::of::<Left>(),
+    ),
+    shared_dep(
+        ServiceIdentityRef::new("right"),
+        std::any::TypeId::of::<Right>(),
+    ),
+    DependencyRequest::optional_typed(
+        ServiceIdentityRef::new("optional"),
+        std::any::TypeId::of::<OptionalDep>(),
+        DependencyOwnership::Owned,
+    ),
+];
+
+fn lazy_services() -> Registry {
+    let mut services = Services::new();
+    register(
+        &mut services,
+        LEFT_ID,
+        ServiceLifetime::Transient,
+        ConstructorMode::Sync,
+        &[],
+        build_left as fn() -> Left,
+    );
+    register(
+        &mut services,
+        RIGHT_ID,
+        ServiceLifetime::Singleton,
+        ConstructorMode::Sync,
+        &[],
+        build_right as fn() -> Right,
+    );
+    register(
+        &mut services,
+        UNUSED_ID,
+        ServiceLifetime::Transient,
+        ConstructorMode::Sync,
+        &[],
+        build_unused as fn() -> Unused,
+    );
+    register(
+        &mut services,
+        ROOT_ID,
+        ServiceLifetime::Singleton,
+        ConstructorMode::Sync,
+        ROOT_DEPS,
+        build_root_entry as fn(&coconsole_container::Registry) -> Root,
+    );
+
+    services.freeze().unwrap()
+}
+
+#[test]
+fn resolving_reachable_dependencies_constructs_only_them() {
+    let _guard = common::lock_tests();
+    reset_lazy_builds();
+
+    let registry = lazy_services();
+    registry.validate().unwrap();
+    // Registration, freeze and validation construct nothing.
+    assert_eq!(LEFT_BUILDS.load(Ordering::SeqCst), 0);
+    assert_eq!(RIGHT_BUILDS.load(Ordering::SeqCst), 0);
+    assert_eq!(ROOT_BUILDS.load(Ordering::SeqCst), 0);
+    assert_eq!(UNUSED_BUILDS.load(Ordering::SeqCst), 0);
+
+    // Absent optional resolves to None without construction.
+    let optional = registry
+        .resolver()
+        .resolve_optional_transient::<OptionalDep, fn() -> OptionalDep>(OPTIONAL_ID)
+        .unwrap();
+    assert!(optional.is_none());
+
+    // Resolving the root constructs it and only its reachable dependencies.
+    let _root = registry
+        .resolver()
+        .resolve_singleton::<Root, fn(&coconsole_container::Registry) -> Root>(ROOT_ID)
+        .expect("root resolves");
+
+    assert_eq!(ROOT_BUILDS.load(Ordering::SeqCst), 1);
+    assert_eq!(LEFT_BUILDS.load(Ordering::SeqCst), 1);
+    assert_eq!(RIGHT_BUILDS.load(Ordering::SeqCst), 1);
+    // Unused branch and absent optional untouched.
+    assert_eq!(UNUSED_BUILDS.load(Ordering::SeqCst), 0);
+}

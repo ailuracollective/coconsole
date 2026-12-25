@@ -1,0 +1,45 @@
+//! Resolution attempts: one chain is one attempt, sharing a node
+//! identity with the leases it owns.
+
+use std::sync::Arc;
+
+use super::shared::Shared;
+
+/// One live resolution chain. Dropping it removes any edge still attributed
+/// to it (for example after an unwinding active frame).
+pub struct Attempt {
+    pub(super) id: u64,
+    pub(super) shared: Shared,
+}
+
+impl Attempt {
+    /// The shareable node identity recorded by leases this chain owns.
+    pub fn identity(&self) -> AttemptIdentity {
+        AttemptIdentity {
+            id: self.id,
+            shared: self.shared.clone(),
+        }
+    }
+}
+
+impl Drop for Attempt {
+    fn drop(&mut self) {
+        let mut state = self.shared.lock();
+        let stale = state.matching_edges(|(from, to, _, _)| *from == self.id || *to == self.id);
+        state.remove_edges(&stale);
+    }
+}
+
+/// Cheap copy of an attempt's node identity, stored by owned leases.
+#[derive(Clone)]
+pub struct AttemptIdentity {
+    pub(super) id: u64,
+    pub(super) shared: Shared,
+}
+
+impl AttemptIdentity {
+    /// Whether both identities name the same attempt node in the same graph.
+    pub fn is_same(&self, other: &Self) -> bool {
+        self.id == other.id && Arc::ptr_eq(&self.shared.state, &other.shared.state)
+    }
+}

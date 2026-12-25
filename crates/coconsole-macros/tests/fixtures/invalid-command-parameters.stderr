@@ -1,0 +1,11 @@
+error: conditional command parameters are not supported
+ --> tests/fixtures/invalid-command-parameters.rs:4:26
+  |
+4 | fn conditional_parameter(#[cfg(any())] value: u32) {
+  |                          ^^^^^^^^^^^^^
+
+error: conditional command parameters are not supported
+  --> tests/fixtures/invalid-command-parameters.rs:10:5
+   |
+10 |     #[cfg_attr(all(), option)]
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^

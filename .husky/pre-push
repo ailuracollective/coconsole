@@ -1,0 +1,10 @@
+#!/bin/sh
+set -e
+
+# Full local gate (docs/quality.md): `make verify` includes `make check`.
+if ! command -v make >/dev/null 2>&1; then
+  echo "pre-push: make not found, skipping the full gate (run the docs/quality.md commands manually)" >&2
+  exit 0
+fi
+
+make verify

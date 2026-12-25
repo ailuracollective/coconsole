@@ -1,0 +1,15 @@
+//! {{name}} application.
+
+{{modules}}
+use coconsole::prelude::*;
+
+app! {
+    name: "{{name}}",
+    services: [crate::services::services],
+    commands: [crate::commands::commands],
+    hooks: [crate::hooks::hooks]
+}
+
+fn main() -> Run {
+    app::run()
+}

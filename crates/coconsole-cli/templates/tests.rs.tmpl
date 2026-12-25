@@ -1,0 +1,9 @@
+//! Captured application smoke tests.
+
+#[test]
+fn help_succeeds() {
+    let app = crate::app::build().expect("composed application");
+    let outcome = app.capture([app.name(), "--help"]).run();
+    assert_eq!(outcome.exit_code, std::process::ExitCode::SUCCESS);
+    assert!(outcome.stdout.contains("Usage:"));
+}

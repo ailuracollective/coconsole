@@ -1,0 +1,95 @@
+[package]
+name = "coconsole"
+description = "Public declarative facade for synchronous command applications."
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["cli", "console", "framework", "declarative"]
+categories = ["command-line-interface"]
+publish.workspace = true
+
+[features]
+# Machine output and JSON serialization are opt-in only (#20, #19): the
+# default feature set is the minimal text-only set.
+# Enabling `json` installs the framework-reserved `--json` global
+# flag and machine rendering, and backs the derive's `render_json`
+# with the optional serde/serde_json pair, so a text-only build
+# resolves no serializer. The output derive stays unconditional and
+# needs no feature.
+default = []
+json = ["dep:serde_core", "dep:serde_json"]
+# Optional Tokio integration (#200): provides the runtime dependency and
+# the captured-runtime machinery. It does not change the capture flavor by
+# itself; `tokio-multithread` is the opt-in that selects a Tokio runtime for
+# `capture`. Builds without it resolve no Tokio dependency.
+tokio = ["dep:tokio"]
+# Declarative multithread opt-in (#201, #308): implies `tokio` and enables
+# Tokio's `rt-multi-thread` so the draft and composed
+# `tokio_multithread` setter can build a `multi_thread` runtime. Off by
+# default; multithread runtimes are never built unless an application
+# opts in before execution begins.
+tokio-multithread = ["tokio", "tokio/rt-multi-thread"]
+# Optional signal-to-cancellation bridge (#212): enabling it adds the
+# `Application::signals()` opt-in, which translates supported process
+# signals into a request on the invocation cancellation token (#211).
+# Builds without it resolve no signal-handling dependency and install
+# no handler; `coconsole-core` never depends on one either way.
+signals = ["dep:ctrlc"]
+# Optional styled terminal help: forwards clap's `color` feature so help
+# and parse errors render with ANSI styling on a terminal. Off by default;
+# builds without it resolve no anstream dependency and emit plain text.
+color = ["clap/color"]
+# Optional validation support: re-exports the shared validation
+# primitives so `#[validate(...)]` needs no second Cargo dependency, and
+# forwards validation to an enabled configuration dependency. Off by
+# default; builds without it resolve no validation crate.
+validation = ["dep:coconsole-validation", "coconsole-config?/validation"]
+# Optional configuration support: re-exports `coconsole-config` as
+# `coconsole::config` so `#[derive(Config)]` resolves through the facade.
+# Off by default; builds without it resolve no configuration crate.
+config = ["dep:coconsole-config"]
+# Optional JSON Schema for the metadata document: implies `json` so the
+# document it describes exists. Off by default.
+schema = ["json"]
+# Optional daemon control scope (shared shutdown/reload tokens plus one loop
+# helper). Off by default; adds no dependency.
+daemon = []
+# Optional typed per-command middleware around the handler call. Off by
+# default; adds no dependency.
+middleware = []
+
+[target.'cfg(windows)'.dependencies]
+# Windows console-mode save/restore for VT activation (D35, #16): the
+# facade's only `unsafe` site, confined to the VT module in console.rs.
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_System_Console"] }
+
+[dependencies]
+clap = { version = "=4.6.10", default-features = false, features = ["std", "string", "help", "usage", "error-context"] }
+coconsole-container = { version = "0", path = "../coconsole-container" }
+coconsole-core = { version = "0", path = "../coconsole-core" }
+coconsole-macros = { version = "0", path = "../coconsole-macros" }
+coconsole-validation = { version = "0", path = "../coconsole-validation", optional = true }
+coconsole-config = { version = "0", path = "../coconsole-config", optional = true }
+serde_core = { version = "1", optional = true }
+serde_json = { version = "1", optional = true }
+tokio = { version = "1", optional = true, default-features = false, features = ["rt", "time"] }
+ctrlc = { version = "3", optional = true, default-features = false, features = ["termination"] }
+thiserror = "2"
+
+[dev-dependencies]
+# Dev-only leaf (#307): shared bounded-wait helpers for
+# in-repo tests; never part of the facade's normal dependency graph.
+# Consumer-shaped typed-configuration contract tests (#103, 07.02):
+# the generated `Config` impls name this crate's trait, so the
+# facade's downstream tests resolve it dev-only.
+coconsole-config = { version = "0", path = "../coconsole-config" }
+# Derive support for consumer-shaped tests (typed configuration,
+# custom outputs); dev-only, so the facade's normal graph keeps no
+# serializer unless the `json` feature is enabled.
+serde = { version = "1", features = ["derive"] }
+
+[lints]
+workspace = true

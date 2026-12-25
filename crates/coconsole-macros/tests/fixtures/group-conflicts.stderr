@@ -1,0 +1,17 @@
+error: Args requires a struct with named fields
+  --> tests/fixtures/group-conflicts.rs:12:8
+   |
+12 | struct Tuple(#[positional] u16);
+   |        ^^^^^
+
+error: Args fields require #[positional], #[option], #[args] or #[planned]
+  --> tests/fixtures/group-conflicts.rs:17:5
+   |
+17 |     value: u16,
+   |     ^^^^^
+
+error: use bare #[args] for an explicit argument group
+  --> tests/fixtures/group-conflicts.rs:22:10
+   |
+22 | fn input(#[args(prefix)] value: bool) {}
+   |          ^^^^^^^^^^^^^^^

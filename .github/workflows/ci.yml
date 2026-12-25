@@ -1,0 +1,321 @@
+---
+name: CI
+
+"on":
+  pull_request:
+    branches: [main]
+    types: [synchronize, reopened, ready_for_review]
+    paths:
+      - "**/*.md"
+      - "**/*.rs"
+      - "crates/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "**/Cargo.toml"
+      - "**/Cargo.lock"
+      - "rust-toolchain.toml"
+      - "ucache.toml"
+      - "scripts/**"
+      - ".rumdl.toml"
+      - ".semgrep.yml"
+      - ".semgrepignore"
+      - ".github/workflows/**"
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  changes:
+    name: Detect changed areas
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      rust: ${{ steps.detect.outputs.rust }}
+      analysis: ${{ steps.detect.outputs.analysis }}
+      markdown: ${{ steps.detect.outputs.markdown }}
+      security: ${{ steps.detect.outputs.security }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: detect
+        name: Classify changed files
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BEFORE_SHA: ${{ github.event.before }}
+          AFTER_SHA: ${{ github.event.after }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            files="__all__"
+          else
+            if [ "$EVENT_NAME" = "pull_request" ]; then
+              range="${BASE_SHA}...${HEAD_SHA}"
+            else
+              range="${BEFORE_SHA}..${AFTER_SHA}"
+            fi
+            files=$(git diff --name-only "$range" 2>/dev/null) || files="__all__"
+            [ -n "$files" ] || files="__all__"
+          fi
+          echo "$files"
+          rust=false; analysis=false; markdown=false; security=false
+          if [ "$files" = "__all__" ] || printf '%s\n' "$files" | grep -Eq '^crates/|^scripts/|^(Cargo\.toml|Cargo\.lock|rust-toolchain\.toml|ucache\.toml)$'; then rust=true; fi
+          if [ "$files" = "__all__" ] || printf '%s\n' "$files" | grep -Eq '\.rs$|^(Cargo\.toml|Cargo\.lock)$'; then analysis=true; fi
+          if [ "$files" = "__all__" ] || printf '%s\n' "$files" | grep -Eq '\.md$|^\.rumdl\.toml$'; then markdown=true; fi
+          if [ "$files" = "__all__" ] || printf '%s\n' "$files" | grep -Eq '^crates/|\.rs$|^(Cargo\.toml|Cargo\.lock)$|^\.semgrep\.yml$|^\.semgrepignore$'; then security=true; fi
+          if printf '%s\n' "$files" | grep -Eq '^\.github/workflows/'; then rust=true; analysis=true; markdown=true; security=true; fi
+          {
+            echo "rust=$rust"
+            echo "analysis=$analysis"
+            echo "markdown=$markdown"
+            echo "security=$security"
+          } >> "$GITHUB_OUTPUT"
+
+  quality:
+    name: Rust quality
+    if: ${{ !cancelled() && needs.changes.outputs.rust == 'true' }}
+    needs: [changes]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ailuracollective/ucache@7bea95a4846166c7d3c93d6a9cfe6f449218d7b8 # v0.1.0
+        id: ucache
+        with:
+          config: ucache.toml
+          cache: quality
+          version: v0.1.0
+      - name: Use pinned development toolchain
+        run: cargo --version
+      - name: Formatting
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Clippy signal bridge (#212)
+        run: cargo clippy -p coconsole --all-targets --features signals --locked -- -D warnings
+      - name: Clippy machine-output example (#65)
+        run: cargo clippy -p coconsole --all-targets --features json --locked -- -D warnings
+      - name: Clippy with all features
+        run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+      - name: Architecture guard and fixtures
+        run: |
+          python3 -m unittest discover -s scripts -p "test_*.py"
+          python3 scripts/check_architecture.py
+          python3 scripts/check_test_organization.py --current-substage 00.08
+      - name: Downstream macro diagnostic fixtures
+        run: |
+          cargo fetch --locked
+          python3 crates/coconsole-macros/tests/run-fixtures.py
+      - name: CLI template validation
+        run: python3 crates/coconsole-cli/tests/run-templates.py
+      - uses: ailuracollective/ucache/save@7bea95a4846166c7d3c93d6a9cfe6f449218d7b8 # v0.1.0
+        if: ${{ steps.ucache.outputs.cache-hit != 'true' }}
+        with:
+          config: ucache.toml
+          cache: quality
+          version: v0.1.0
+
+  build:
+    name: Rust build and test
+    if: ${{ !cancelled() && needs.changes.outputs.rust == 'true' }}
+    needs: [changes]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux
+            runner: ubuntu-latest
+          - platform: windows
+            runner: windows-latest
+          - platform: macos
+            runner: macos-latest
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ailuracollective/ucache@7bea95a4846166c7d3c93d6a9cfe6f449218d7b8 # v0.1.0
+        id: ucache
+        with:
+          config: ucache.toml
+          cache: build
+          version: v0.1.0
+      - name: Use pinned development toolchain
+        run: cargo --version
+      - name: Test default workspace
+        run: cargo test --workspace --locked
+      - name: Test environment source (#101)
+        run: cargo test -p coconsole-config --features environment --locked
+      - name: Test minimal facade
+        run: cargo test -p coconsole --no-default-features --locked
+      - name: Test middleware feature (ADR-58)
+        run: cargo test -p coconsole --features middleware --locked
+      - name: Test signal bridge (#212)
+        run: |
+          cargo test -p coconsole --no-default-features --features signals --test signal_cancellation --locked
+          cargo test -p coconsole --no-default-features --features signals,tokio --test signal_cancellation --locked
+      - uses: ailuracollective/ucache/save@7bea95a4846166c7d3c93d6a9cfe6f449218d7b8 # v0.1.0
+        if: ${{ steps.ucache.outputs.cache-hit != 'true' }}
+        with:
+          config: ucache.toml
+          cache: build
+          version: v0.1.0
+
+  msrv:
+    name: MSRV (1.91)
+    if: ${{ !cancelled() && needs.changes.outputs.rust == 'true' }}
+    needs: [changes]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The consumer surface is the library (and bin) targets. Integration
+      # tests and macro UI fixtures pin the development toolchain's exact
+      # diagnostics and run in the quality/build jobs instead.
+      - name: Install MSRV toolchain
+        run: rustup toolchain install 1.91 --profile minimal --no-self-update
+      - name: Check all features at MSRV
+        run: cargo +1.91 check --workspace --all-features --locked --lib --bins
+      - name: Check minimal facade at MSRV
+        run: cargo +1.91 check -p coconsole --no-default-features --locked --lib
+      - name: Test library targets at MSRV
+        run: cargo +1.91 test --workspace --locked --lib
+
+  analysis:
+    name: Rust code analysis
+    if: ${{ !cancelled() && needs.changes.outputs.analysis == 'true' }}
+    needs: [changes]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install rust-code-analysis-cli (pinned, checksum-verified)
+        run: |
+          version=$(cargo tree --locked --quiet --manifest-path tools/Cargo.toml -i rust-code-analysis-cli --prefix none | awk 'NR==1 {sub(/^v/, "", $2); print $2}')
+          case "$version" in
+            0.0.25) expected=9ec2a217b8ff191e02dab5d5f2eee6158b63fd975c532b2c5d67c2e6c7249894 ;;
+            *) echo "no pinned sha256 for rust-code-analysis-cli $version; update ci.yml" >&2; exit 1 ;;
+          esac
+          asset="rust-code-analysis-linux-cli-x86_64.tar.gz"
+          curl -fsSL -o "$asset" "https://github.com/mozilla/rust-code-analysis/releases/download/v${version}/${asset}"
+          echo "${expected}  ${asset}" | sha256sum -c -
+          tar -xzf "$asset"
+          mkdir -p "$RUNNER_TEMP/bin"
+          install -m 0755 rust-code-analysis-cli "$RUNNER_TEMP/bin/rust-code-analysis-cli"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/bin/rust-code-analysis-cli" --version
+      - name: Run rust-code-analysis
+        uses: ailuracollective/actions/rust-code-analysis@cc49c262aa2059fefcf25872eaee1cd7e2c53cce # rust-code-analysis/v2
+        with:
+          paths: crates
+          excludes: "**/target/** **/tests/** **/tests.rs **/tests/fixtures/**"
+          cognitive-threshold: "140"
+          cyclomatic-threshold: "180"
+          sloc-threshold: "850"
+          maintainability-threshold: "-35"
+          output-dir: target/rust-code-analysis
+          enable-status-comment: "false"
+      - name: Upload metrics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rust-code-analysis-metrics
+          path: target/rust-code-analysis
+          retention-days: 3
+
+  markdown:
+    name: Markdown (rumdl)
+    if: ${{ !cancelled() && needs.changes.outputs.markdown == 'true' }}
+    needs: [changes]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install rumdl (pinned, checksum-verified)
+        run: |
+          version=0.4.1
+          asset="rumdl-v${version}-x86_64-unknown-linux-gnu.tar.gz"
+          base="https://github.com/rvben/rumdl/releases/download/v${version}"
+          curl -fsSL -o "$asset" "$base/$asset"
+          curl -fsSL -o "${asset}.sha256" "$base/${asset}.sha256"
+          sha256sum -c "${asset}.sha256"
+          tar -xzf "$asset"
+          mkdir -p "$RUNNER_TEMP/bin"
+          install -m 0755 rumdl "$RUNNER_TEMP/bin/rumdl"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/bin/rumdl" --version
+      # MD013 disabled pending baseline calibration.
+      - name: Check Markdown
+        run: rumdl check --disable MD013 .
+
+  semgrep:
+    name: Semgrep
+    if: ${{ !cancelled() && needs.changes.outputs.security == 'true' }}
+    needs: [changes]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    container:
+      # Semgrep 1.189.0, pinned by digest (same version as local runs).
+      image: semgrep/semgrep@sha256:2408c330d17e5454690bb878ecbe48161ca20dca131c763128f0dc4b01e27d40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run Semgrep (OSS)
+        run: semgrep scan --config .semgrep.yml --config p/rust --severity WARNING --severity ERROR --error --metrics=off crates
+
+  gate:
+    name: CI gate
+    if: ${{ always() }}
+    needs: [changes, quality, build, msrv, analysis, markdown, semgrep]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Reject incomplete or unsuccessful checks
+        if: >-
+          ${{ (needs.changes.result != 'success' && needs.changes.result != 'skipped') ||
+          (needs.quality.result != 'success' && needs.quality.result != 'skipped') ||
+          (needs.build.result != 'success' && needs.build.result != 'skipped') ||
+          (needs.msrv.result != 'success' && needs.msrv.result != 'skipped') ||
+          (needs.analysis.result != 'success' && needs.analysis.result != 'skipped') ||
+          (needs.markdown.result != 'success' && needs.markdown.result != 'skipped') ||
+          (needs.semgrep.result != 'success' && needs.semgrep.result != 'skipped') }}
+        run: exit 1
+      - name: Record passing checks
+        run: echo "Applicable checks passed (or intentionally skipped for draft PRs or unchanged areas)."

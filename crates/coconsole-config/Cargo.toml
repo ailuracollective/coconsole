@@ -1,0 +1,62 @@
+[package]
+name = "coconsole-config"
+description = "Typed configuration declarations (07.03) and format-neutral source loading contracts (07.04)."
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["cli", "console", "framework", "declarative"]
+categories = ["command-line-interface"]
+publish.workspace = true
+
+[features]
+default = []
+# Opt-in garde-backed validation surface: `ValidationError` always
+# comes from `coconsole-validation` (default features off, so no
+# garde enters the minimal tree); with this feature on, the crate
+# also re-exports validation's `Validator`/`types` entry points and
+# enables garde through the validation crate.
+validation = ["coconsole-validation/garde"]
+# Opt-in environment extraction (07.08): with the feature on, this
+# crate exposes the injectable environment snapshot (`Environment`,
+# `ProcessEnvironment`) and the `EnvironmentSource` adapter; with
+# it off (the default), no environment access exists in the tree
+# and the rest of the crate is unchanged. Not every application
+# configures from the environment, so it is never pulled in
+# implicitly.
+environment = []
+
+[dependencies]
+coconsole-core = { version = "0", path = "../coconsole-core" }
+coconsole-validation = { version = "0", path = "../coconsole-validation", default-features = false }
+# The locked 1.2.3 line (07.04 retest; the workspace Cargo.lock pins
+# 1.2.3+spec-1.1.0). `serde_core` lands with 07.02 (the typed
+# extraction trait bounds); `dirs` lands with 07.14 (paths): it
+# declares no upstream rust-version and must pass the workspace
+# MSRV 1.91 gate at adoption (recorded in the crate README).
+serde_core = "1"
+dirs = "7.0.0"
+toml = "1.2.3"
+# The selected loading/merging engine, pinned exactly as
+# decided (adopted for typed extraction ahead of the 07.11 merge
+# core by maintainer direction, 2026-12-14): `default-features =
+# false` with the `toml` feature only. Merge (07.11)
+# stays behind this crate's stamped-source wrapper (src/merge.rs);
+# no engine type appears in the neutral contract.
+config = { version = "=0.15.27", default-features = false, features = ["toml"] }
+
+[dev-dependencies]
+# Derive support for the typed contract tests' consumer structs;
+# dev-only, so consumers bring their own serde derive as usual.
+serde = { version = "1", features = ["derive"] }
+
+# Real-file merge benchmark (median method, no pass/fail threshold); its
+# own `main`, so the default test harness is off.
+[[bench]]
+name = "merge_benchmark"
+harness = false
+
+[lints]
+workspace = true

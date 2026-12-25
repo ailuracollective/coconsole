@@ -1,0 +1,22 @@
+[package]
+name = "coconsole-cli"
+description = "Developer CLI for Coconsole: project scaffolding and developer tools."
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[[bin]]
+name = "coconsole"
+path = "src/main.rs"
+
+[dependencies]
+coconsole = { version = "0", path = "../coconsole", features = ["validation"] }
+thiserror = "2"
+
+[dev-dependencies]
+
+[lints]
+workspace = true

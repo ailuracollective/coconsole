@@ -1,0 +1,225 @@
+//! The dispatch-level phase contract, owned by the dispatcher (the
+//! context carries no phase): every successful before hook advances
+//! `Before -> Handler`, reaching an adapter then advances
+//! `Handler -> After` for success and handler failure alike, and
+//! every initiated path — no adapter, a failed global binding, or a
+//! failed before hook included — ends at `Finally`. Progression is
+//! observed through outcomes and hook/handler call order.
+
+use super::*;
+use std::any::Any;
+
+use coconsole_container::Registry;
+
+use crate::console::surface_dropped_diagnostics;
+use crate::core_contracts::command::ExecutionMode;
+use crate::core_contracts::error::CommandError;
+use crate::core_contracts::lifecycle::ExecutionContext;
+use crate::dispatch::{AsyncDispatch, SyncDispatch, invoke, invoke_async};
+use crate::execution::{CancellationSource, generated_invocation_cancellation};
+use crate::machine_error::MachineDiagnostic;
+use crate::output::OutputMode;
+use crate::parser::Invocation;
+use crate::test_support::{bind_fails, ok_sync};
+use std::pin::Pin;
+use std::sync::Arc;
+
+use crate::test_support::complete;
+
+fn failing_sync(
+    _input: &Invocation,
+    _bound: Option<Box<dyn Any>>,
+    _services: Option<&Registry>,
+    _cancellation: Arc<dyn CancellationSource>,
+    _output_mode: OutputMode,
+) -> Result<Box<dyn Any>, CommandError> {
+    Err(CommandError::general("handler failed"))
+}
+
+type OkFuture<'a> = Pin<Box<dyn Future<Output = Result<Box<dyn Any>, CommandError>> + Send + 'a>>;
+
+fn ok_async<'a>(
+    _input: &'a Invocation,
+    _bound: Option<Box<dyn Any>>,
+    _services: Option<&'a Registry>,
+    _cancellation: Arc<dyn CancellationSource>,
+    _output_mode: OutputMode,
+) -> OkFuture<'a> {
+    Box::pin(async { Ok::<Box<dyn Any>, CommandError>(Box::new("ok")) })
+}
+
+fn sync_dispatch<'a>(
+    context: &'a mut ExecutionContext,
+    input: &'a Invocation,
+    sync_adapter: Option<SyncAdapter>,
+) -> SyncDispatch<'a> {
+    SyncDispatch {
+        context,
+        cancellation: generated_invocation_cancellation(),
+        input,
+        globals: None,
+        services: None,
+        hooks: None,
+        command_hooks: None,
+        sync_adapter,
+        mode_rejection: None,
+        output_mode: OutputMode::Text,
+    }
+}
+
+fn async_dispatch<'a>(
+    input: &'a Invocation,
+    sync_adapter: Option<SyncAdapter>,
+    async_adapter: Option<AsyncAdapter>,
+) -> AsyncDispatch<'a> {
+    AsyncDispatch {
+        cancellation: generated_invocation_cancellation(),
+        context: invocation_context(input, ExecutionMode::Async),
+        input,
+        globals: None,
+        services: None,
+        hooks: None,
+        command_hooks: None,
+        sync_adapter,
+        async_adapter,
+        output_mode: OutputMode::Text,
+    }
+}
+
+fn invocation_context(input: &Invocation, mode: ExecutionMode) -> ExecutionContext {
+    generated_invocation_context("tool", input, mode)
+}
+
+#[test]
+fn sync_success_and_handler_failure_advance_and_finalize() {
+    let input = Invocation::default();
+
+    let mut context = invocation_context(&input, ExecutionMode::Sync);
+    let outcome = invoke(sync_dispatch(&mut context, &input, Some(ok_sync)))
+        .0
+        .unwrap();
+    assert!(matches!(outcome, SyncOutcome::Returned(_)));
+
+    let mut context = invocation_context(&input, ExecutionMode::Sync);
+    let error = invoke(sync_dispatch(&mut context, &input, Some(failing_sync)))
+        .0
+        .unwrap_err();
+    assert_eq!(error.message(), "handler failed");
+}
+
+#[test]
+fn sync_missing_adapter_or_failed_binding_finalizes() {
+    let input = Invocation::default();
+
+    let mut context = invocation_context(&input, ExecutionMode::Sync);
+    let error = invoke(sync_dispatch(&mut context, &input, None))
+        .0
+        .unwrap_err();
+    assert_eq!(
+        error.message(),
+        "command `tool` requires an async execution path beyond the minimal sync executor"
+    );
+
+    let flags = generated_globals(&[], bind_fails);
+    let mut context = invocation_context(&input, ExecutionMode::Sync);
+    let mut failed = sync_dispatch(&mut context, &input, Some(ok_sync));
+    failed.globals = Some(&flags);
+    let error = invoke(failed).0.unwrap_err();
+    assert_eq!(error.message(), "bind failed");
+}
+
+#[test]
+fn async_adapter_and_sync_fallback_advance_and_finalize() {
+    let input = Invocation::default();
+
+    let outcome = complete(invoke_async(async_dispatch(&input, None, Some(ok_async))))
+        .0
+        .unwrap();
+    assert!(matches!(outcome, SyncOutcome::Returned(_)));
+
+    let outcome = complete(invoke_async(async_dispatch(&input, Some(ok_sync), None)))
+        .0
+        .unwrap();
+    assert!(matches!(outcome, SyncOutcome::Returned(_)));
+}
+
+#[test]
+fn async_without_adapter_finalizes() {
+    let input = Invocation::default();
+
+    let error = complete(invoke_async(async_dispatch(&input, None, None)))
+        .0
+        .unwrap_err();
+    assert_eq!(
+        error.message(),
+        "command requires an execution path beyond the minimal async executor"
+    );
+}
+
+mod failing_hooks {
+    use crate::{CommandError, before};
+
+    #[before]
+    pub fn boom() -> Result<(), CommandError> {
+        Err(CommandError::general("sync before hook failed"))
+    }
+
+    #[before]
+    pub async fn boom_async() -> Result<(), CommandError> {
+        Err(CommandError::general("async before hook failed"))
+    }
+}
+
+#[test]
+fn before_hook_failure_finalizes_and_skips_handler() {
+    use crate::Hooks;
+
+    let input = Invocation::default();
+
+    // Sync: the hook error is primary; the handler error would read
+    // "handler failed" if the adapter had run.
+    let set = Hooks::compose(|hooks| hooks.register(failing_hooks::boom::HOOK)).unwrap();
+    let mut context = invocation_context(&input, ExecutionMode::Sync);
+    let mut sync_case = sync_dispatch(&mut context, &input, Some(failing_sync));
+    sync_case.hooks = Some(&set);
+    let error = invoke(sync_case).0.unwrap_err();
+    assert_eq!(error.message(), "sync before hook failed");
+
+    // Async: same boundary through the awaited hook runner.
+    let set = Hooks::compose(|hooks| hooks.register(failing_hooks::boom_async::HOOK)).unwrap();
+    let mut async_case = async_dispatch(&input, Some(failing_sync), None);
+    async_case.hooks = Some(&set);
+    let error = complete(invoke_async(async_case)).0.unwrap_err();
+    assert_eq!(error.message(), "async before hook failed");
+}
+
+#[test]
+fn dropped_diagnostics_surface_as_terminated_lines() {
+    // The non-rendering public
+    // executors discard the _full tuple's diagnostics element, so
+    // surface_dropped_diagnostics writes them as plain terminated
+    // lines — the pre-capture write-through visibility — instead
+    // of silently losing captured handler messages.
+    use crate::console::MessageLevel;
+
+    let diagnostics = [
+        MachineDiagnostic::new(MessageLevel::Warning, "heads up"),
+        MachineDiagnostic::new(MessageLevel::Error, "something else failed"),
+    ];
+    let mut stderr: Vec<u8> = Vec::new();
+    surface_dropped_diagnostics(&mut stderr, &diagnostics);
+    assert_eq!(
+        String::from_utf8(stderr).unwrap(),
+        "heads up\nsomething else failed\n"
+    );
+
+    // Nothing captured (text mode) surfaces nothing.
+    let mut stderr: Vec<u8> = Vec::new();
+    surface_dropped_diagnostics(&mut stderr, &[]);
+    assert!(stderr.is_empty());
+}
+
+mod secondary_failure;
+
+#[cfg(feature = "tokio")]
+mod secondary_failure_tokio;

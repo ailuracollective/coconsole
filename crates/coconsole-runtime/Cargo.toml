@@ -1,0 +1,17 @@
+[package]
+name = "coconsole-runtime"
+description = "Runtime coordination for dependency resolution: wait-for graph, scopes and cycle detection."
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["cli", "console", "framework", "declarative"]
+categories = ["command-line-interface"]
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

@@ -1,0 +1,74 @@
+error: empty marker list; use the bare attribute
+ --> tests/fixtures/invalid-grammar.rs:4:19
+  |
+4 | fn empty_option(#[option()] flag: bool) {}
+  |                   ^^^^^^^^
+
+error: empty marker list; use the bare attribute
+ --> tests/fixtures/invalid-grammar.rs:7:23
+  |
+7 | fn empty_positional(#[positional()] value: String) {
+  |                       ^^^^^^^^^^^^
+
+error: command handlers cannot declare an explicit ABI
+  --> tests/fixtures/invalid-grammar.rs:12:1
+   |
+12 | extern "C" fn explicit_abi() {}
+   | ^^^^^^^^^^
+
+error: borrowed command parameters are unsupported; use an owned input or service type
+  --> tests/fixtures/invalid-grammar.rs:15:40
+   |
+15 | fn borrowed_input(#[positional] value: &'static str) {
+   |                                        ^^^^^^^^^^^^
+
+error: borrowed command parameters are unsupported; use an owned input or service type
+  --> tests/fixtures/invalid-grammar.rs:20:29
+   |
+20 | fn borrowed_unmarked(value: &str) {
+   |                             ^^^^
+
+error: #[context] is not valid on command handlers
+  --> tests/fixtures/invalid-grammar.rs:25:19
+   |
+25 | fn foreign_marker(#[context] context: ::renamed_facade::ExecutionContext) {
+   |                   ^^^^^^^^^^
+
+error: lifecycle hooks cannot be combined with another declarative attribute
+  --> tests/fixtures/invalid-grammar.rs:30:1
+   |
+30 | #[service]
+   | ^^^^^^^^^^
+
+error: unknown #[inject] option; use #[inject(key = "...")]
+  --> tests/fixtures/invalid-grammar.rs:34:25
+   |
+34 | fn inject_typo(#[inject(kye = "x")] value: String) -> String {
+   |                         ^^^
+
+error: declare only one #[planned] field
+  --> tests/fixtures/invalid-grammar.rs:42:5
+   |
+42 | /     #[planned]
+43 | |     second: Authorization,
+   | |_________________________^
+
+error: #[validate] is not supported on argument groups
+  --> tests/fixtures/invalid-grammar.rs:54:5
+   |
+54 | /     #[args]
+55 | |     #[validate(int(min = 1))]
+56 | |     inner: Inner,
+   | |________________^
+
+error: declare #[secret] once
+  --> tests/fixtures/invalid-grammar.rs:62:7
+   |
+62 |     #[secret]
+   |       ^^^^^^
+
+error: duplicate `name` field
+  --> tests/fixtures/invalid-grammar.rs:68:5
+   |
+68 |     name: "second",
+   |     ^^^^

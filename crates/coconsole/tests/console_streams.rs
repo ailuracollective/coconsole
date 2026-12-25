@@ -1,0 +1,892 @@
+//! Slice A: injected stdin/stdout/stderr run through
+//! `Console` without touching process globals (stdin;
+//! stream roles and the shared harness timeout; per-stream
+//! locks; text messages). Later Slice A substages
+//! extend this target; `text_output` remains the regression target
+//! for prior text behaviour only.
+
+mod common;
+use std::{
+    collections::VecDeque,
+    io::{self, BufReader, Cursor},
+    sync::Arc,
+    time::Duration,
+};
+
+use crate::common::support::{
+    BlockingReader, Gate, ScriptStep, ScriptedWriter, SharedBuffer, complete_within,
+};
+use coconsole::{Console, ConsoleInput, MessageLevel, Streams};
+
+/// A source that is not a `std::io::BufRead`: it proves the input
+/// interface stands on its own instead of merely aliasing std streams.
+struct Lines {
+    lines: VecDeque<String>,
+}
+
+impl Lines {
+    fn new(lines: &[&str]) -> Self {
+        Self {
+            lines: lines.iter().map(|line| (*line).to_owned()).collect(),
+        }
+    }
+}
+
+impl ConsoleInput for Lines {
+    fn read_line(&mut self, buf: &mut String) -> io::Result<usize> {
+        let Some(line) = self.lines.pop_front() else {
+            return Ok(0);
+        };
+        buf.push_str(&line);
+        Ok(line.len())
+    }
+}
+
+/// Always fails, to pin that injected I/O errors reach the caller.
+struct Failing;
+
+impl ConsoleInput for Failing {
+    fn read_line(&mut self, _buf: &mut String) -> io::Result<usize> {
+        Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "injected read failure",
+        ))
+    }
+}
+
+#[test]
+fn read_line_consumes_injected_stdin_line_by_line_until_eof() {
+    let console = Console::builder()
+        .input(Cursor::new(b"first\nsecond\n".to_vec()))
+        .build();
+
+    let mut line = String::new();
+    assert_eq!(console.read_line(&mut line).unwrap(), 6);
+    assert_eq!(line, "first\n");
+
+    line.clear();
+    assert_eq!(console.read_line(&mut line).unwrap(), 7);
+    assert_eq!(line, "second\n");
+
+    // EOF is a zero-byte success that appends nothing, matching std.
+    assert_eq!(console.read_line(&mut line).unwrap(), 0);
+    assert_eq!(line, "second\n");
+}
+
+#[test]
+fn read_line_appends_to_the_caller_buffer_like_std() {
+    let console = Console::builder()
+        .input(Cursor::new(b"hello\n".to_vec()))
+        .build();
+
+    let mut buf = String::from("prefix:");
+    assert_eq!(console.read_line(&mut buf).unwrap(), 6);
+    assert_eq!(buf, "prefix:hello\n");
+}
+
+#[test]
+fn a_custom_console_input_source_needs_no_bufread() {
+    let console = Console::builder()
+        .input(Lines::new(&["alpha", "beta\n"]))
+        .build();
+
+    let mut line = String::new();
+    assert_eq!(console.read_line(&mut line).unwrap(), 5);
+    assert_eq!(line, "alpha");
+
+    line.clear();
+    assert_eq!(console.read_line(&mut line).unwrap(), 5);
+    assert_eq!(line, "beta\n");
+
+    assert_eq!(console.read_line(&mut line).unwrap(), 0);
+}
+
+#[test]
+fn injected_read_failures_propagate_the_io_error_unchanged() {
+    let console = Console::builder().input(Failing).build();
+
+    let mut line = String::new();
+    let error = console.read_line(&mut line).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+    assert!(error.to_string().contains("injected read failure"));
+}
+
+#[test]
+fn invalid_utf8_from_an_injected_stream_is_an_io_error() {
+    let console = Console::builder()
+        .input(Cursor::new(vec![0xFF, b'\n']))
+        .build();
+
+    let mut line = String::new();
+    let error = console.read_line(&mut line).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+}
+
+#[test]
+fn console_is_cloneable_and_shared_without_mutation() {
+    fn assert_sync<T: Sync>() {}
+    assert_sync::<Console>();
+
+    let stdout = SharedBuffer::new();
+    let console = Console::builder()
+        .streams(Streams::new(
+            Cursor::new(Vec::new()),
+            stdout.clone(),
+            Vec::new(),
+        ))
+        .build();
+    let shared = console.clone();
+    shared.write_stdout(b"shared\n").unwrap();
+    assert_eq!(stdout.text(), "shared\n");
+}
+
+#[test]
+fn facade_owns_the_capability_snapshot_with_first_boundary_wins() {
+    use coconsole::{Availability, Capability, CapabilityBoundary};
+
+    let console = Console::builder()
+        .streams(Streams::new(
+            Cursor::new(Vec::new()),
+            Vec::<u8>::new(),
+            Vec::<u8>::new(),
+        ))
+        .capabilities(vec![
+            CapabilityBoundary::new(Capability::Json, Availability::Unavailable),
+            CapabilityBoundary::new(Capability::Json, Availability::Available),
+        ])
+        .build();
+
+    assert_eq!(console.capabilities().len(), 2);
+    assert_eq!(
+        console.capability(Capability::Json),
+        Some(Availability::Unavailable)
+    );
+    assert_eq!(console.capability(Capability::Configuration), None);
+}
+
+#[test]
+fn with_streams_facade_has_an_empty_capability_snapshot() {
+    use coconsole::Capability;
+
+    let console = Console::builder()
+        .streams(Streams::new(
+            Cursor::new(Vec::new()),
+            Vec::<u8>::new(),
+            Vec::<u8>::new(),
+        ))
+        .build();
+
+    assert!(console.capabilities().is_empty());
+    assert_eq!(console.capability(Capability::Async), None);
+}
+
+#[test]
+fn terminal_capabilities_inject_true_and_false_per_stream_role() {
+    use coconsole::TerminalCapabilities;
+
+    let capabilities = TerminalCapabilities::new(true, false, true, Default::default());
+
+    assert!(capabilities.stdin_is_terminal());
+    assert!(!capabilities.stdout_is_terminal());
+    assert!(capabilities.stderr_is_terminal());
+}
+
+#[test]
+fn terminal_environment_values_are_carried_as_supplied() {
+    use coconsole::{TerminalCapabilities, TerminalEnvironment};
+
+    let environment = TerminalEnvironment::new(
+        Some(String::new()),
+        Some("xterm-256color".to_owned()),
+        Some("0".to_owned()),
+        None,
+        Some("2".to_owned()),
+    );
+    let capabilities = TerminalCapabilities::new(false, false, false, environment);
+
+    let environment = capabilities.environment();
+    // An empty NO_COLOR is present, not absent: presence carries meaning.
+    assert_eq!(environment.no_color(), Some(""));
+    assert_eq!(environment.term(), Some("xterm-256color"));
+    assert_eq!(environment.clicolor(), Some("0"));
+    assert_eq!(environment.clicolor_force(), None);
+    assert_eq!(environment.force_color(), Some("2"));
+}
+
+#[test]
+fn console_carries_the_injected_terminal_snapshot() {
+    use coconsole::TerminalCapabilities;
+
+    let snapshot = TerminalCapabilities::new(true, true, false, Default::default());
+    let console = Console::builder()
+        .streams(Streams::new(
+            Cursor::new(Vec::new()),
+            Vec::<u8>::new(),
+            Vec::<u8>::new(),
+        ))
+        .terminal(snapshot.clone())
+        .build();
+
+    assert_eq!(console.terminal_capabilities(), &snapshot);
+    // Clones share the snapshot owned behind the facade.
+    assert_eq!(console.clone().terminal_capabilities(), &snapshot);
+}
+
+#[test]
+fn with_streams_facade_has_a_nonterminal_default_terminal_snapshot() {
+    use coconsole::TerminalCapabilities;
+
+    let console = Console::builder()
+        .streams(Streams::new(
+            Cursor::new(Vec::new()),
+            Vec::<u8>::new(),
+            Vec::<u8>::new(),
+        ))
+        .build();
+
+    assert_eq!(
+        console.terminal_capabilities(),
+        &TerminalCapabilities::default()
+    );
+    assert!(!console.terminal_capabilities().stdout_is_terminal());
+}
+
+#[test]
+fn process_terminal_capabilities_are_computed_without_touching_the_streams() {
+    use coconsole::TerminalCapabilities;
+
+    // The values depend on the host terminal and environment, so this
+    // pins only that composition-root detection is constructible and
+    // queryable without reading or writing a stream; injected
+    // true/false is pinned by the cases above.
+    let capabilities = TerminalCapabilities::process();
+    let _ = (
+        capabilities.stdin_is_terminal(),
+        capabilities.stdout_is_terminal(),
+        capabilities.stderr_is_terminal(),
+        capabilities.environment().term(),
+    );
+}
+
+/// A sink that always fails, to pin that injected output errors
+/// reach the caller (the shared scripted double,).
+fn failing_writer() -> ScriptedWriter {
+    ScriptedWriter::new(
+        vec![ScriptStep::Err(io::ErrorKind::PermissionDenied)],
+        vec![],
+    )
+}
+
+#[test]
+fn injected_streams_keep_the_three_roles_separate() {
+    let stdout = SharedBuffer::new();
+    let stderr = SharedBuffer::new();
+    let console = Console::builder()
+        .streams(Streams::new(
+            Cursor::new(b"in\n".to_vec()),
+            stdout.clone(),
+            stderr.clone(),
+        ))
+        .build();
+
+    let mut line = String::new();
+    assert_eq!(console.read_line(&mut line).unwrap(), 3);
+    assert_eq!(line, "in\n");
+
+    console.write_stdout(b"out\n").unwrap();
+    assert_eq!(stdout.text(), "out\n");
+    assert_eq!(stderr.text(), "");
+
+    console.write_stderr(b"err\n").unwrap();
+    assert_eq!(stderr.text(), "err\n");
+    assert_eq!(stdout.text(), "out\n");
+}
+
+#[test]
+fn injected_stdout_write_failures_propagate_the_io_error_unchanged() {
+    let console = Console::builder()
+        .streams(Streams::new(
+            Cursor::new(Vec::new()),
+            failing_writer(),
+            Vec::new(),
+        ))
+        .build();
+
+    let error = console.write_stdout(b"out\n").unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+    assert!(error.to_string().contains("permission denied"));
+}
+
+#[test]
+fn injected_stderr_write_failures_propagate_the_io_error_unchanged() {
+    let console = Console::builder()
+        .streams(Streams::new(
+            Cursor::new(Vec::new()),
+            Vec::new(),
+            failing_writer(),
+        ))
+        .build();
+
+    let error = console.write_stderr(b"err\n").unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+    assert!(error.to_string().contains("permission denied"));
+}
+
+#[test]
+fn a_ready_read_completes_within_the_harness_timeout() {
+    let line = complete_within(Duration::from_secs(5), || {
+        let console = Console::builder()
+            .input(Cursor::new(b"ready\n".to_vec()))
+            .build();
+        let mut buf = String::new();
+        console.read_line(&mut buf).unwrap();
+        buf
+    });
+    assert_eq!(line, Some("ready\n".to_owned()));
+}
+
+#[test]
+fn a_blocked_read_does_not_complete_within_the_harness_timeout() {
+    // An open pipe with no data: the read blocks (D31) and the harness
+    // timeout is what bounds the case instead of hanging the suite —
+    // the pattern the noninteractive cases will use.
+    let line = complete_within(Duration::from_millis(250), || {
+        let console = Console::builder()
+            .input(BufReader::new(BlockingReader::new()))
+            .build();
+        let mut buf = String::new();
+        let _ = console.read_line(&mut buf);
+        buf
+    });
+    assert_eq!(line, None);
+}
+
+/// Builds a `Console` over injected streams and returns the handles
+/// the test keeps to observe the stdout/stderr roles separately.
+fn injected_console() -> (Console, SharedBuffer, SharedBuffer) {
+    let stdout = SharedBuffer::new();
+    let stderr = SharedBuffer::new();
+    let console = Console::builder()
+        .streams(Streams::new(
+            Cursor::new(Vec::new()),
+            stdout.clone(),
+            stderr.clone(),
+        ))
+        .build();
+    (console, stdout, stderr)
+}
+
+#[test]
+fn info_messages_route_to_stderr_not_stdout() {
+    let (console, stdout, stderr) = injected_console();
+
+    console.message(MessageLevel::Info, "ready").unwrap();
+
+    assert_eq!(stderr.text(), "ready\n");
+    assert_eq!(stdout.text(), "");
+}
+
+#[test]
+fn warning_messages_route_to_stderr_not_stdout() {
+    let (console, stdout, stderr) = injected_console();
+
+    console.message(MessageLevel::Warning, "careful").unwrap();
+
+    assert_eq!(stderr.text(), "careful\n");
+    assert_eq!(stdout.text(), "");
+}
+
+#[test]
+fn error_messages_route_to_stderr_not_stdout() {
+    let (console, stdout, stderr) = injected_console();
+
+    console.message(MessageLevel::Error, "boom").unwrap();
+
+    assert_eq!(stderr.text(), "boom\n");
+    assert_eq!(stdout.text(), "");
+}
+
+#[test]
+fn the_level_entry_point_routes_every_level_to_stderr() {
+    let (console, stdout, stderr) = injected_console();
+
+    console.message(MessageLevel::Info, "note").unwrap();
+    console.message(MessageLevel::Warning, "heads up").unwrap();
+    console.message(MessageLevel::Error, "broken").unwrap();
+
+    assert_eq!(stderr.text(), "note\nheads up\nbroken\n");
+    assert_eq!(stdout.text(), "");
+}
+
+// Message termination: a message ends with exactly
+// one `\n` — added when missing, never doubled when present.
+
+#[test]
+fn a_message_without_a_newline_is_terminated_once() {
+    let (console, _stdout, stderr) = injected_console();
+
+    console.message(MessageLevel::Info, "ready").unwrap();
+
+    assert_eq!(stderr.text(), "ready\n");
+}
+
+#[test]
+fn a_message_with_a_newline_is_not_terminated_twice() {
+    let (console, _stdout, stderr) = injected_console();
+
+    console.message(MessageLevel::Warning, "careful\n").unwrap();
+
+    assert_eq!(stderr.text(), "careful\n");
+}
+
+#[test]
+fn interior_newlines_survive_and_only_the_end_is_terminated() {
+    let (console, _stdout, stderr) = injected_console();
+
+    console
+        .message(MessageLevel::Error, "failed\ncause")
+        .unwrap();
+
+    assert_eq!(stderr.text(), "failed\ncause\n");
+}
+
+#[test]
+fn an_empty_message_is_a_single_newline() {
+    // The same policy the pipeline applies to an empty primary or
+    // secondary diagnostic: one terminated (blank) line, never silence
+    // that would leave the next output sharing the line.
+    let (console, stdout, stderr) = injected_console();
+
+    console.message(MessageLevel::Info, "").unwrap();
+
+    assert_eq!(stderr.text(), "\n");
+    assert_eq!(stdout.text(), "");
+}
+
+#[test]
+fn message_write_failures_propagate_the_io_error_unchanged() {
+    let console = Console::builder()
+        .streams(Streams::new(
+            Cursor::new(Vec::new()),
+            Vec::new(),
+            failing_writer(),
+        ))
+        .build();
+
+    let error = console.message(MessageLevel::Error, "boom").unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+    assert!(error.to_string().contains("permission denied"));
+}
+
+#[test]
+fn interleaved_stdout_writes_stay_contiguous_under_the_per_stream_lock() {
+    // Slow sink (shared scripted double): partial 8-byte writes
+    // with a yield between them, so two writers sharing one stream
+    // would interleave their bytes if the facade did not serialize
+    // whole calls. Every call is scripted: 20 `write_stdout`
+    // calls of 64 bytes, each looping over 8-byte accepts under
+    // `write_all` — 160 steps, never reaching the accept-all tail.
+    let writer = ScriptedWriter::new(vec![ScriptStep::AcceptYield(8); 160], vec![]);
+    let console = Console::builder()
+        .streams(Streams::new(
+            Cursor::new(Vec::new()),
+            writer.clone(),
+            Vec::new(),
+        ))
+        .build();
+
+    std::thread::scope(|scope| {
+        for &tag in b"AB" {
+            let console = console.clone();
+            scope.spawn(move || {
+                let chunk = [tag; 64];
+                for _ in 0..10 {
+                    console.write_stdout(&chunk).unwrap();
+                }
+            });
+        }
+    });
+
+    let bytes = writer.received();
+    assert_eq!(
+        writer.write_calls(),
+        160,
+        "every partial write consumed a scripted slow step"
+    );
+    assert_eq!(bytes.len(), 20 * 64);
+    for block in bytes.chunks(64) {
+        assert!(
+            block.iter().all(|byte| *byte == block[0]),
+            "stdout block interleaved at {block:?}"
+        );
+    }
+    assert_eq!(bytes.iter().filter(|byte| **byte == b'A').count(), 640);
+    assert_eq!(bytes.iter().filter(|byte| **byte == b'B').count(), 640);
+}
+
+#[test]
+fn blocked_stdout_write_does_not_block_stderr() {
+    // Gated sink (shared scripted double): the first write parks
+    // until the test releases the gate, holding the facade's
+    // stdout lock while parked. The park is bounded inside the
+    // double, so `thread::scope` can always join.
+    let gate = Arc::new(Gate::new());
+    let writer = ScriptedWriter::new(vec![ScriptStep::Gate(Arc::clone(&gate))], vec![]);
+    let stderr = SharedBuffer::new();
+    let console = Console::builder()
+        .streams(Streams::new(
+            Cursor::new(Vec::new()),
+            writer.clone(),
+            stderr.clone(),
+        ))
+        .build();
+
+    std::thread::scope(|scope| {
+        let blocked = console.clone();
+        let handle = scope.spawn(move || blocked.write_stdout(b"blocked-out").unwrap());
+
+        // Bounded wait: a writer that never parks must fail the test,
+        // not park the suite.
+        assert!(
+            gate.wait_owner_blocked_bounded(Duration::from_secs(5)),
+            "gated stdout writer never entered its write"
+        );
+
+        // stdout holds its role lock and stays parked; the stderr
+        // role is independent, so this completes well within bound.
+        let free = console.clone();
+        let completed = complete_within(Duration::from_secs(5), move || {
+            free.write_stderr(b"free-err\n").unwrap();
+        });
+
+        // Release and join BEFORE asserting: if the stderr write timed
+        // out, the assertion below must fail the test, not leave the
+        // scoped writer parked forever.
+        gate.release();
+        handle.join().unwrap();
+        assert_eq!(completed, Some(()));
+    });
+
+    assert_eq!(writer.received(), b"blocked-out");
+    assert_eq!(stderr.text(), "free-err\n");
+}
+
+// ANSI styling precedence: machine >
+// CLICOLOR_FORCE/FORCE_COLOR > explicit override > NO_COLOR >
+// CLICOLOR/TERM > stream capability — decided from the injected
+// snapshot plus the facade-local ColorChoice. Every case runs over
+// injected streams, so real console mode is never touched; the
+// Windows VT gate itself is pinned in the console unit tests.
+
+fn styling_env(
+    no_color: Option<&str>,
+    term: Option<&str>,
+    clicolor: Option<&str>,
+    clicolor_force: Option<&str>,
+    force_color: Option<&str>,
+) -> coconsole::TerminalEnvironment {
+    coconsole::TerminalEnvironment::new(
+        no_color.map(str::to_owned),
+        term.map(str::to_owned),
+        clicolor.map(str::to_owned),
+        clicolor_force.map(str::to_owned),
+        force_color.map(str::to_owned),
+    )
+}
+
+/// Builds a `Console` over injected streams with a fully supplied
+/// terminal snapshot and styling choice, returning the observable
+/// stdout/stderr roles.
+fn styled_console(
+    stdin_is_terminal: bool,
+    stdout_is_terminal: bool,
+    stderr_is_terminal: bool,
+    environment: coconsole::TerminalEnvironment,
+    choice: coconsole::ColorChoice,
+) -> (Console, SharedBuffer, SharedBuffer) {
+    let stdout = SharedBuffer::new();
+    let stderr = SharedBuffer::new();
+    let console = Console::builder()
+        .streams(Streams::new(
+            Cursor::new(Vec::new()),
+            stdout.clone(),
+            stderr.clone(),
+        ))
+        .terminal(coconsole::TerminalCapabilities::new(
+            stdin_is_terminal,
+            stdout_is_terminal,
+            stderr_is_terminal,
+            environment,
+        ))
+        .build()
+        .with_color_choice(choice);
+    (console, stdout, stderr)
+}
+
+#[test]
+fn messages_are_styled_by_level_when_stderr_is_a_terminal() {
+    let (console, stdout, stderr) = styled_console(
+        false,
+        true,
+        true,
+        styling_env(None, Some("xterm-256color"), None, None, None),
+        coconsole::ColorChoice::Auto,
+    );
+
+    console.message(MessageLevel::Info, "ready").unwrap();
+    console.message(MessageLevel::Warning, "careful").unwrap();
+    console.message(MessageLevel::Error, "boom").unwrap();
+
+    assert_eq!(
+        stderr.text(),
+        "\x1b[36mready\x1b[0m\n\x1b[33mcareful\x1b[0m\n\x1b[31mboom\x1b[0m\n"
+    );
+    assert_eq!(stdout.text(), "");
+}
+
+#[test]
+fn styling_precedence_matrix() {
+    use coconsole::ColorChoice;
+
+    // (stdin, stdout, stderr terminal flags,
+    //  (no_color, term, clicolor, clicolor_force, force_color),
+    //  choice, level, expected stderr for that level's message)
+    #[allow(clippy::type_complexity)]
+    let cases: &[(
+        (bool, bool, bool),
+        (
+            Option<&str>,
+            Option<&str>,
+            Option<&str>,
+            Option<&str>,
+            Option<&str>,
+        ),
+        ColorChoice,
+        &str,
+        &str,
+    )] = &[
+        // Plain pipe, no force variables: no styling.
+        (
+            (false, false, false),
+            (None, Some("xterm-256color"), Some("1"), None, None),
+            ColorChoice::Auto,
+            "error",
+            "boom\n",
+        ),
+        // Present-but-empty NO_COLOR still disables: presence carries the meaning.
+        (
+            (false, true, true),
+            (Some(""), Some("xterm-256color"), None, None, None),
+            ColorChoice::Auto,
+            "error",
+            "boom\n",
+        ),
+        (
+            (false, true, true),
+            (None, Some("dumb"), None, None, None),
+            ColorChoice::Auto,
+            "warning",
+            "careful\n",
+        ),
+        (
+            (false, true, true),
+            (None, Some("xterm-256color"), Some("0"), None, None),
+            ColorChoice::Auto,
+            "info",
+            "ready\n",
+        ),
+        // Force variables style even a pipe; FORCE_COLOR beats NO_COLOR/TERM/CLICOLOR.
+        (
+            (false, false, false),
+            (None, None, None, Some("1"), None),
+            ColorChoice::Auto,
+            "error",
+            "\x1b[31mboom\x1b[0m\n",
+        ),
+        (
+            (false, false, false),
+            (Some("1"), Some("dumb"), Some("0"), None, Some("2")),
+            ColorChoice::Auto,
+            "warning",
+            "\x1b[33mcareful\x1b[0m\n",
+        ),
+        // CLICOLOR_FORCE="0" forces nothing; FORCE_COLOR then decides the force slot.
+        (
+            (false, false, false),
+            (None, None, None, Some("0"), Some("1")),
+            ColorChoice::Auto,
+            "error",
+            "\x1b[31mboom\x1b[0m\n",
+        ),
+        // FORCE_COLOR="0" beats an explicit Always.
+        (
+            (false, true, true),
+            (None, Some("xterm-256color"), None, None, Some("0")),
+            ColorChoice::Always,
+            "error",
+            "boom\n",
+        ),
+        // Force variables beat an explicit Never.
+        (
+            (false, false, false),
+            (None, None, None, Some("1"), None),
+            ColorChoice::Never,
+            "info",
+            "\x1b[36mready\x1b[0m\n",
+        ),
+        // Explicit Always beats NO_COLOR/TERM/CLICOLOR=0 and a pipe.
+        (
+            (false, false, false),
+            (Some(""), Some("dumb"), Some("0"), None, None),
+            ColorChoice::Always,
+            "error",
+            "\x1b[31mboom\x1b[0m\n",
+        ),
+        // Explicit Never is plain on a terminal.
+        (
+            (false, true, true),
+            (None, Some("xterm-256color"), Some("1"), None, None),
+            ColorChoice::Never,
+            "error",
+            "boom\n",
+        ),
+    ];
+    for &(
+        (stdin_t, stdout_t, stderr_t),
+        (no_color, term, clicolor, clicolor_force, force_color),
+        choice,
+        level,
+        expected,
+    ) in cases
+    {
+        let (console, _stdout, stderr) = styled_console(
+            stdin_t,
+            stdout_t,
+            stderr_t,
+            styling_env(no_color, term, clicolor, clicolor_force, force_color),
+            choice,
+        );
+        match level {
+            "info" => console.message(MessageLevel::Info, "ready").unwrap(),
+            "warning" => console.message(MessageLevel::Warning, "careful").unwrap(),
+            _ => console.message(MessageLevel::Error, "boom").unwrap(),
+        }
+        assert_eq!(
+            stderr.text(),
+            expected,
+            "case level={level} choice={choice:?}"
+        );
+    }
+}
+
+#[test]
+fn machine_mode_emits_no_ansi_even_with_force_variables_set() {
+    // Machine outranks every other signal:
+    // CLICOLOR_FORCE/FORCE_COLOR, a terminal stderr and every
+    // other signal, for every level.
+    let (console, _stdout, stderr) = styled_console(
+        false,
+        true,
+        true,
+        styling_env(
+            Some(""),
+            Some("xterm-256color"),
+            Some("1"),
+            Some("1"),
+            Some("3"),
+        ),
+        coconsole::ColorChoice::Machine,
+    );
+
+    console.message(MessageLevel::Info, "ready").unwrap();
+    console.message(MessageLevel::Warning, "careful").unwrap();
+    console.message(MessageLevel::Error, "boom").unwrap();
+
+    assert_eq!(stderr.text(), "ready\ncareful\nboom\n");
+    assert!(!console.stdout_styled());
+    assert!(!console.stderr_styled());
+}
+
+#[test]
+fn styling_is_decided_per_stream_role() {
+    // stdout a terminal, stderr a pipe: only stdout is styled,
+    // and messages (stderr) stay plain.
+    let (console, _stdout, stderr) = styled_console(
+        false,
+        true,
+        false,
+        styling_env(None, Some("xterm-256color"), None, None, None),
+        coconsole::ColorChoice::Auto,
+    );
+
+    assert!(console.stdout_styled());
+    assert!(!console.stderr_styled());
+    console.message(MessageLevel::Error, "boom").unwrap();
+    assert_eq!(stderr.text(), "boom\n");
+
+    // The mirror image.
+    let (console, _stdout, _stderr) = styled_console(
+        false,
+        false,
+        true,
+        styling_env(None, Some("xterm-256color"), None, None, None),
+        coconsole::ColorChoice::Auto,
+    );
+
+    assert!(!console.stdout_styled());
+    assert!(console.stderr_styled());
+}
+
+#[test]
+fn raw_writes_are_never_styled_or_stripped() {
+    // Styling wraps framed messages only; raw writes pass through
+    // byte-for-byte, codes the caller put there included.
+    let (console, stdout, stderr) = styled_console(
+        false,
+        true,
+        true,
+        styling_env(None, Some("xterm-256color"), None, None, None),
+        coconsole::ColorChoice::Auto,
+    );
+    assert!(console.stderr_styled());
+
+    console.write_stdout(b"plain out").unwrap();
+    console
+        .write_stderr(b"caller \x1b[35mcode\x1b[0m kept")
+        .unwrap();
+
+    assert_eq!(stdout.text(), "plain out");
+    assert_eq!(stderr.text(), "caller \x1b[35mcode\x1b[0m kept");
+}
+
+#[test]
+fn with_color_choice_shares_the_streams_and_keeps_the_original_choice() {
+    let (console, _stdout, stderr) = styled_console(
+        false,
+        false,
+        false,
+        styling_env(None, None, None, None, None),
+        coconsole::ColorChoice::Auto,
+    );
+    let styled = console
+        .clone()
+        .with_color_choice(coconsole::ColorChoice::Always);
+
+    // The original facade is untouched by the derivation...
+    assert_eq!(console.color_choice(), coconsole::ColorChoice::Auto);
+    assert_eq!(styled.color_choice(), coconsole::ColorChoice::Always);
+    console.message(MessageLevel::Info, "plain").unwrap();
+    styled.message(MessageLevel::Info, "bright").unwrap();
+
+    // ...but both write into the same injected stderr sink.
+    assert_eq!(stderr.text(), "plain\n\x1b[36mbright\x1b[0m\n");
+}
+
+#[test]
+fn the_default_choice_is_auto() {
+    let (console, _stdout, _stderr) = injected_console();
+
+    assert_eq!(console.color_choice(), coconsole::ColorChoice::Auto);
+    // The nonterminal default snapshot styles nothing.
+    assert!(!console.stderr_styled());
+}

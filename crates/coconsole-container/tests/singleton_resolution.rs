@@ -1,0 +1,132 @@
+//! Singleton resolution.
+//!
+//! Covers baseline synchronous lazy singleton resolution through the frozen
+//! registry: one shared `Arc<T>` per registry, lazy construction, no
+//! construction on registration/freeze, and clear rejection when a singleton is
+//! requested as an owned transient.
+
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+
+mod common;
+use common::{BUILDS, NEXT_ID, registry_with, reset_singleton_counters};
+
+use coconsole_container::{
+    ConstructorMode, GeneratedServiceDescriptor, RegistryError, ResolveError, ServiceIdentity,
+    ServiceLifetime,
+};
+
+#[derive(Debug)]
+struct Cache {
+    id: usize,
+}
+
+fn build_cache() -> Cache {
+    BUILDS.fetch_add(1, Ordering::SeqCst);
+    Cache {
+        id: NEXT_ID.fetch_add(1, Ordering::SeqCst) + 1,
+    }
+}
+
+#[test]
+fn resolves_singleton_as_shared_arc_lazily_and_rejects_owned_request() {
+    let _guard = common::lock_tests();
+    reset_singleton_counters();
+
+    const CACHE_ID: ServiceIdentity<Cache> = ServiceIdentity::new("cache");
+
+    let descriptor = GeneratedServiceDescriptor::generated(
+        CACHE_ID,
+        ServiceLifetime::Singleton,
+        ConstructorMode::Sync,
+        &[],
+        build_cache as fn() -> Cache,
+    );
+
+    let registry = registry_with(|services| {
+        services.register(descriptor).unwrap();
+    });
+
+    // Registration and freeze must not construct the singleton.
+    assert_eq!(BUILDS.load(Ordering::SeqCst), 0);
+
+    let first: Arc<Cache> = registry
+        .resolver()
+        .resolve_singleton::<Cache, fn() -> Cache>(CACHE_ID)
+        .expect("singleton resolves");
+    let second: Arc<Cache> = registry
+        .resolver()
+        .resolve_singleton::<Cache, fn() -> Cache>(CACHE_ID)
+        .expect("singleton resolves again");
+
+    // Two requests return handles to one allocation.
+    assert!(Arc::ptr_eq(&first, &second));
+    assert_eq!(first.id, 1);
+    assert_eq!(second.id, 1);
+    assert_eq!(BUILDS.load(Ordering::SeqCst), 1);
+
+    // A separate registry creates a distinct instance.
+    let other_registry = registry_with(|services| {
+        services.register(descriptor).unwrap();
+    });
+    let other: Arc<Cache> = other_registry
+        .resolver()
+        .resolve_singleton::<Cache, fn() -> Cache>(CACHE_ID)
+        .expect("singleton resolves in separate registry");
+    assert!(!Arc::ptr_eq(&first, &other));
+    assert_eq!(other.id, 2);
+    assert_eq!(BUILDS.load(Ordering::SeqCst), 2);
+
+    // Requesting an owned singleton fails clearly.
+    let err = registry
+        .resolver()
+        .resolve_transient::<Cache, fn() -> Cache>(CACHE_ID)
+        .expect_err("owned singleton request must fail");
+    assert_eq!(
+        err,
+        ResolveError::Structural(RegistryError::LifetimeMismatch {
+            name: "cache",
+            found: ServiceLifetime::Singleton,
+        })
+    );
+    assert_eq!(
+        format!("{err}"),
+        "service 'cache' has lifetime Singleton, which does not match the requested resolution"
+    );
+}
+
+#[test]
+fn resolving_transient_as_singleton_fails_clearly() {
+    let _guard = common::lock_tests();
+    reset_singleton_counters();
+
+    const LOCAL_ID: ServiceIdentity<Cache> = ServiceIdentity::new("local");
+    let descriptor = GeneratedServiceDescriptor::generated(
+        LOCAL_ID,
+        ServiceLifetime::Transient,
+        ConstructorMode::Sync,
+        &[],
+        build_cache as fn() -> Cache,
+    );
+
+    let registry = registry_with(|services| {
+        services.register(descriptor).unwrap();
+    });
+
+    let err = registry
+        .resolver()
+        .resolve_singleton::<Cache, fn() -> Cache>(LOCAL_ID)
+        .expect_err("transient must not resolve as singleton");
+    assert_eq!(
+        err,
+        ResolveError::Structural(RegistryError::LifetimeMismatch {
+            name: "local",
+            found: ServiceLifetime::Transient,
+        })
+    );
+    assert_eq!(
+        format!("{err}"),
+        "service 'local' has lifetime Transient, which does not match the requested resolution"
+    );
+    assert_eq!(BUILDS.load(Ordering::SeqCst), 0);
+}

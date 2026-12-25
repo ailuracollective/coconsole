@@ -1,0 +1,38 @@
+[package]
+name = "coconsole-macros"
+description = "Shared procedural macro infrastructure for the Coconsole declarative facade."
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["cli", "console", "framework", "declarative"]
+categories = ["command-line-interface"]
+publish.workspace = true
+
+[lib]
+proc-macro = true
+
+[dev-dependencies]
+# UI-test harness for tests/ui.rs. Pinned exactly: the MSRV-aware resolver
+# otherwise downgrades trybuild to 1.0.86 for this workspace, which does
+# not compile against the locked serde split. 1.0.127 needs rustc >= 1.88;
+# this is dev-only and the pinned dev toolchain is newer.
+trybuild = "=1.0.128"
+renamed_facade = { version = "0", package = "coconsole", path = "../coconsole", default-features = false, features = ["validation", "config", "middleware"] }
+# UI-test fixture availability only (#99, 07.03): the Config derive's
+# generated code names the `coconsole_config` trait crate, so trybuild
+# pass fixtures must be able to resolve it. Dev-only; the normal
+# macros graph stays free of workspace edges.
+coconsole-config = { version = "0", path = "../coconsole-config", features = ["validation"] }
+
+[lints]
+workspace = true
+
+[dependencies]
+
+proc-macro-crate = "3"
+proc-macro2 = "1"
+quote = "1"
+syn = { version = "3", features = ["full"] }

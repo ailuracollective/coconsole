@@ -1,0 +1,36 @@
+//! Application configuration.
+//!
+//! Settings are declared once and loaded from `coconsole.toml`, when
+//! present, over their declared defaults.
+
+use coconsole::{
+    CommandError,
+    config::{Loader, from_merged},
+};
+
+/// Application settings.
+#[derive(coconsole::Config, serde::Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    /// Greeting prefix.
+    #[config(default = "Hello".to_string())]
+    pub greeting: String,
+}
+
+/// Loads the effective settings.
+///
+/// # Errors
+///
+/// Returns a classified error when the configuration sources cannot be
+/// loaded or the merged values do not fit [`Settings`].
+pub fn load() -> Result<Settings, CommandError> {
+    let merged = Loader::new()
+        .project_file("coconsole.toml")
+        .load()
+        .map_err(|error| {
+            CommandError::general(format!("cannot load configuration: {error}")).with_source(error)
+        })?;
+    from_merged(&merged).map_err(|error| {
+        CommandError::general(format!("invalid configuration: {error}")).with_source(error)
+    })
+}

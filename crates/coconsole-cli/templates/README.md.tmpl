@@ -1,0 +1,25 @@
+# {{name}}
+
+A [Coconsole](https://github.com/ailuracollective/coconsole) application.
+
+```sh
+cargo run -- --help
+```
+
+## Layout
+
+- `src/main.rs` composes the application and runs it.
+- `src/commands/`, `src/services/` and `src/hooks/` each own one declarative
+  module.
+
+## Adding items
+
+```sh
+coconsole generate command <name>
+coconsole generate service <name>
+coconsole generate singleton <name>
+coconsole generate hook <name>
+```
+
+Generated items are inserted between the `coconsole:generated-*` markers;
+keep every marker pair.

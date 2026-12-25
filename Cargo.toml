@@ -1,0 +1,38 @@
+[workspace]
+members = [
+    "crates/coconsole",
+    "crates/coconsole-core",
+    "crates/coconsole-container",
+    "crates/coconsole-runtime",
+    "crates/coconsole-macros",
+    "crates/coconsole-config",
+    "crates/coconsole-validation",
+    "crates/coconsole-testing",
+    "crates/coconsole-cli",
+]
+exclude = ["tools", "crates/coconsole-macros/tests/fixtures/probe"]
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.91"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/ailuracollective/coconsole"
+publish = true
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+dbg_macro = "deny"
+
+# SonarScanner for Cargo reads this table at the virtual-workspace root. The
+# host URL and token are never committed: they come from the environment
+# (SONAR_HOST_URL / SONAR_TOKEN) when running locally, which resolves
+# ahead of this table. project-key must be unique in the team instance.
+[workspace.metadata.sonar]
+project-key = "ailuracollective_coconsole"
+project-name = "coconsole"
+sources = ["crates"]
+exclusions = ["target/**", "**/tests/fixtures/**"]

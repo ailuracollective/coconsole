@@ -1,0 +1,37 @@
+error: missing `replaces = path::to::SERVICE`
+  --> tests/fixtures/invalid-testing-doubles.rs:12:1
+   |
+12 | #[test_service]
+   | ^^^^^^^^^^^^^^^
+   |
+   = note: this error originates in the attribute macro `test_service` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error: duplicate `replaces` option
+  --> tests/fixtures/invalid-testing-doubles.rs:18:63
+   |
+18 | #[test_service(replaces = crate::production::target::SERVICE, replaces = crate::production::target::SERVICE)]
+   |                                                               ^^^^^^^^
+
+error: a test double needs #[service] or #[singleton] declaring its lifetime
+  --> tests/fixtures/invalid-testing-doubles.rs:25:4
+   |
+25 | fn missing_activation() -> u32 {
+   |    ^^^^^^^^^^^^^^^^^^
+
+error: test doubles cannot be combined with another declarative attribute
+  --> tests/fixtures/invalid-testing-doubles.rs:30:1
+   |
+30 | #[::renamed_facade::command]
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: #[test_singleton] requires #[singleton]
+  --> tests/fixtures/invalid-testing-doubles.rs:36:1
+   |
+36 | #[::renamed_facade::service]
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: expected only `replaces = path::to::SERVICE`
+  --> tests/fixtures/invalid-testing-doubles.rs:41:16
+   |
+41 | #[test_service(bogus = crate::production::target::SERVICE)]
+   |                ^^^^^

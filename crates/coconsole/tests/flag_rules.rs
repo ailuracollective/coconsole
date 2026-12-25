@@ -1,0 +1,294 @@
+//! Isolated normalized parser fixture; no production argument syntax is implied.
+
+mod common;
+use crate::common::FlagSpec;
+use std::{cell::Cell, collections::BTreeMap};
+
+use crate::common::{
+    CommandError, CommandName, FlagInput, FlagMode, FlagRules, InputKind, PublicInput,
+    ValidationRepresentability, bind_value_flag, flag_switch, prepare_value_flag,
+    validate_flag_rules,
+};
+
+const fn option(
+    name: &'static str,
+    mode: FlagMode,
+    validation: ValidationRepresentability,
+) -> PublicInput<'static> {
+    PublicInput::new(
+        CommandName::new(name),
+        InputKind::Flag(FlagSpec::new(
+            mode,
+            None,
+            &[],
+            matches!(mode, FlagMode::Value),
+            false,
+        )),
+        validation,
+    )
+}
+
+const PUBLISH: PublicInput<'static> = option(
+    "publish",
+    FlagMode::Switch,
+    ValidationRepresentability::None,
+)
+.with_flag_rules(FlagRules::new(
+    None,
+    &[CommandName::new("target")],
+    &[CommandName::new("format")],
+));
+const FORMAT: PublicInput<'static> =
+    option("format", FlagMode::Value, ValidationRepresentability::None).with_flag_rules(
+        FlagRules::new(Some("text"), &[CommandName::new("profile")], &[]),
+    );
+const TARGET: PublicInput<'static> = option(
+    "target",
+    FlagMode::Value,
+    ValidationRepresentability::CustomUnrepresentable,
+)
+.with_flag_rules(FlagRules::new(Some("staging"), &[], &[]));
+const JOBS: PublicInput<'static> =
+    option("jobs", FlagMode::Value, ValidationRepresentability::None)
+        .with_flag_rules(FlagRules::new(Some("4"), &[], &[]));
+const PROFILE: PublicInput<'static> = option(
+    "profile",
+    FlagMode::Switch,
+    ValidationRepresentability::None,
+);
+const INPUTS: &[PublicInput<'static>] = &[PUBLISH, FORMAT, TARGET, JOBS, PROFILE];
+
+fn run(
+    explicit: BTreeMap<&str, FlagInput<'_>>,
+    calls: &Cell<u32>,
+) -> Result<(String, String, u16, bool), CommandError> {
+    // Resolve declaration defaults before consulting the invocation, even when values are explicit.
+    let target_option = prepare_value_flag::<String>(&TARGET)?;
+    let jobs_option = prepare_value_flag::<u16>(&JOBS)?;
+    let format_option = prepare_value_flag::<String>(&FORMAT)?;
+    validate_flag_rules(INPUTS, |name| explicit.contains_key(name))?;
+    let mut explicit = explicit;
+    let publish = flag_switch("publish", explicit.remove("publish"))?;
+    let target = target_option.bind(explicit.remove("target"))?;
+    let jobs = jobs_option.bind(explicit.remove("jobs"))?;
+    let format = format_option.bind(explicit.remove("format"))?;
+    // An application-specific validator with no representable metadata rule.
+    if target == "blocked" {
+        return Err(CommandError::invalid_usage(
+            "target rejected by the fixture validator",
+        ));
+    }
+    calls.set(calls.get() + 1);
+    Ok((target, format, jobs, publish))
+}
+
+#[test]
+fn defaults_and_explicit_values_follow_the_same_metadata_as_help() {
+    let calls = Cell::new(0);
+    // The format default must not activate its profile requirement.
+    assert_eq!(
+        run(BTreeMap::new(), &calls).unwrap(),
+        ("staging".into(), "text".into(), 4, false)
+    );
+    // Supplied values must override defaults and still use typed conversion.
+    let explicit = BTreeMap::from([
+        ("format", FlagInput::Value("json")),
+        ("jobs", FlagInput::Value("12")),
+        ("profile", FlagInput::Present),
+    ]);
+    assert_eq!(
+        run(explicit, &calls).unwrap(),
+        ("staging".into(), "json".into(), 12, false)
+    );
+    assert_eq!(calls.get(), 2);
+}
+
+#[test]
+fn only_explicit_occurrences_participate_in_requires_and_conflicts() {
+    let calls = Cell::new(0);
+    // The target default cannot satisfy a requirement from an explicit switch.
+    let err = run(BTreeMap::from([("publish", FlagInput::Present)]), &calls).unwrap_err();
+    assert_eq!(coconsole::exit_code(&err), 2);
+    assert_eq!(err.message(), "option '--publish' requires '--target'");
+    // An explicit format activates its own requirement.
+    let err = run(
+        BTreeMap::from([("format", FlagInput::Value("json"))]),
+        &calls,
+    )
+    .unwrap_err();
+    assert_eq!(err.message(), "option '--format' requires '--profile'");
+    // Supplying both mutually incompatible inputs is rejected before any handler activity.
+    let err = run(
+        BTreeMap::from([
+            ("publish", FlagInput::Present),
+            ("target", FlagInput::Value("prod")),
+            ("profile", FlagInput::Present),
+            ("format", FlagInput::Value("json")),
+        ]),
+        &calls,
+    )
+    .unwrap_err();
+    assert_eq!(coconsole::exit_code(&err), 2);
+    assert_eq!(
+        err.message(),
+        "option '--publish' conflicts with '--format'"
+    );
+    assert_eq!(calls.get(), 0);
+    // The absent format does not conflict merely because it acquires a default.
+    let explicit = BTreeMap::from([
+        ("publish", FlagInput::Present),
+        ("target", FlagInput::Value("prod")),
+    ]);
+    assert_eq!(
+        run(explicit, &calls).unwrap(),
+        ("prod".into(), "text".into(), 4, true)
+    );
+    assert_eq!(calls.get(), 1);
+}
+
+#[test]
+fn invalid_explicit_values_never_fall_back_or_invoke_the_handler() {
+    let calls = Cell::new(0);
+    for (raw, message) in [
+        (
+            FlagInput::Value("many"),
+            "invalid value 'many' for '--jobs <JOBS>': invalid digit found in string",
+        ),
+        (FlagInput::Present, "missing option '--jobs'"),
+    ] {
+        let err = run(BTreeMap::from([("jobs", raw)]), &calls).unwrap_err();
+        assert_eq!(coconsole::exit_code(&err), 2);
+        assert_eq!(err.message(), message);
+    }
+    // The opaque validator still rejects its input even though help cannot express its rule.
+    let err = run(
+        BTreeMap::from([("target", FlagInput::Value("blocked"))]),
+        &calls,
+    )
+    .unwrap_err();
+    assert_eq!(coconsole::exit_code(&err), 2);
+    assert_eq!(calls.get(), 0);
+}
+
+#[test]
+fn declaration_errors_are_distinct_from_user_input_errors() {
+    // Bad defaults must be reported as declaration errors, not blamed on the CLI user.
+    let broken = option("jobs", FlagMode::Value, ValidationRepresentability::None)
+        .with_flag_rules(FlagRules::new(Some("many"), &[], &[]));
+    let err = bind_value_flag::<u16>(&broken, None).unwrap_err();
+    assert_eq!(coconsole::exit_code(&err), 1);
+    assert_eq!(err.message(), "invalid default for option '--jobs'");
+    // Reject a nonexistent requirement even when its source is absent.
+    let targets = [CommandName::new("typo")];
+    let broken = option(
+        "publish",
+        FlagMode::Switch,
+        ValidationRepresentability::None,
+    )
+    .with_flag_rules(FlagRules::new(None, &targets, &[]));
+    let err = validate_flag_rules(&[broken], |_| false).unwrap_err();
+    assert_eq!(coconsole::exit_code(&err), 1);
+    assert_eq!(
+        err.message(),
+        "option '--publish' has an invalid constraint target '--typo'"
+    );
+    // Boolean switches do not accept a configurable value default.
+    let broken = option(
+        "publish",
+        FlagMode::Switch,
+        ValidationRepresentability::None,
+    )
+    .with_flag_rules(FlagRules::new(Some("true"), &[], &[]));
+    assert_eq!(
+        coconsole::exit_code(&validate_flag_rules(&[broken], |_| false).unwrap_err()),
+        1
+    );
+}
+
+#[test]
+fn group_members_resolve_constraint_targets_in_the_enclosing_scope() {
+    // Group labels add no CLI spelling; relations can target a group member.
+    let group = PublicInput::new(
+        CommandName::new("options"),
+        InputKind::Group {
+            members: &[TARGET],
+            help: None,
+        },
+        ValidationRepresentability::None,
+    );
+    assert!(
+        validate_flag_rules(&[PUBLISH, group, FORMAT, PROFILE], |name| {
+            matches!(name, "publish" | "target")
+        })
+        .is_ok()
+    );
+}
+
+#[test]
+fn explicit_input_cannot_hide_a_malformed_default() {
+    let malformed = option("jobs", FlagMode::Value, ValidationRepresentability::None)
+        .with_flag_rules(FlagRules::new(Some("many"), &[], &[]));
+    // A valid supplied number must not turn a broken declaration into a successful invocation.
+    for raw in [None, Some(FlagInput::Value("4"))] {
+        let error = bind_value_flag::<u16>(&malformed, raw).unwrap_err();
+        assert_eq!(coconsole::exit_code(&error), 1);
+        assert_eq!(error.message(), "invalid default for option '--jobs'");
+    }
+    // Well-formed defaults still yield to an explicit value.
+    let valid = prepare_value_flag::<u16>(&JOBS).unwrap();
+    assert_eq!(valid.bind(Some(FlagInput::Value("8"))).unwrap(), 8);
+}
+
+#[test]
+fn direct_contradictions_are_rejected_before_reading_explicit_input() {
+    const REQUIRES_TARGET: &[CommandName<'static>] = &[CommandName::new("target")];
+    const CONFLICTS_PUBLISH: &[CommandName<'static>] = &[CommandName::new("publish")];
+    let publish = option(
+        "publish",
+        FlagMode::Switch,
+        ValidationRepresentability::None,
+    );
+    let target = option("target", FlagMode::Value, ValidationRepresentability::None);
+    let direct = publish.with_flag_rules(FlagRules::new(None, REQUIRES_TARGET, REQUIRES_TARGET));
+    let reverse = publish.with_flag_rules(FlagRules::new(None, REQUIRES_TARGET, &[]));
+    let conflicting_target = target.with_flag_rules(FlagRules::new(None, &[], CONFLICTS_PUBLISH));
+
+    // Both the same-declaration conflict and a conflict declared on the required option are invalid.
+    for inputs in [[direct, target], [conflicting_target, reverse]] {
+        let error =
+            validate_flag_rules(&inputs, |_| panic!("invocation must not be read")).unwrap_err();
+        assert_eq!(coconsole::exit_code(&error), 1);
+        assert_eq!(
+            error.message(),
+            "option '--publish' requires '--target' but the two options conflict"
+        );
+    }
+}
+
+#[test]
+fn custom_type_invalid_value_reports_value_and_reason() {
+    #[derive(Debug)]
+    struct Port(u16);
+
+    impl core::str::FromStr for Port {
+        type Err = String;
+
+        fn from_str(s: &str) -> Result<Self, Self::Err> {
+            s.parse::<u16>()
+                .map(Port)
+                .map_err(|error| format!("not a port: {error}"))
+        }
+    }
+
+    let input = option("port", FlagMode::Value, ValidationRepresentability::None);
+    let err = bind_value_flag::<Port>(&input, Some(FlagInput::Value("bad"))).unwrap_err();
+    assert_eq!(coconsole::exit_code(&err), 2);
+    assert_eq!(
+        err.message(),
+        "invalid value 'bad' for '--port <PORT>': not a port: invalid digit found in string"
+    );
+
+    let port =
+        bind_value_flag::<Port>(&input, Some(FlagInput::Value("8080"))).expect("valid port parses");
+    assert_eq!(port.0, 8080);
+}

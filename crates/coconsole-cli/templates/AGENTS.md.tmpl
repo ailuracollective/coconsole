@@ -1,0 +1,16 @@
+# Agent instructions
+
+This is a [Coconsole](https://github.com/ailuracollective/coconsole)
+application. Read the Coconsole documentation before changing its
+declarative surface.
+
+## Rules
+
+- Commands, services and hooks are annotated functions; register them through
+  the generated companions, never by hand-writing descriptors.
+- `src/main.rs` composes the application; keep `app!` in sync when moving
+  modules.
+- Generated items live between the `coconsole:generated-*` markers; keep
+  every marker pair.
+- Run `cargo fmt`, `cargo clippy --all-targets -- -D warnings` and
+  `cargo test` before finishing.

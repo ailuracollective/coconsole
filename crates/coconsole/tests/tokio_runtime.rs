@@ -1,0 +1,129 @@
+//! Optional Tokio integration: the framework-owned entry creates a
+//! `current_thread` runtime outside any existing runtime, refuses nested
+//! use instead of silently creating a second runtime, and leaves help and
+//! the synchronous contract runtime-free. Reuse of a caller-owned runtime
+//! stays on the awaited `run()` path.
+
+#![cfg(feature = "tokio")]
+
+mod common;
+use crate::common::{
+    assert_help_inside_runtime, assert_nested_runtime_rejected, flavor, outer_runtime, plain_leaf,
+    returned, show,
+};
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use crate::common::{TokioFlavor, execute_nested_tokio, execute_root_async};
+use coconsole::{Application, command};
+
+#[test]
+fn tokio_nested_creates_a_current_thread_runtime() {
+    let commands = crate::common::commands_of(show::COMMAND);
+
+    let outcome = execute_nested_tokio(
+        "tool",
+        &commands,
+        &[],
+        None,
+        None,
+        None,
+        TokioFlavor::CurrentThread,
+        ["tool", "show"],
+    )
+    .unwrap();
+    assert_eq!(returned(outcome), "current_thread");
+}
+
+#[test]
+fn tokio_nested_sync_leaf_keeps_the_synchronous_result() {
+    let commands = crate::common::commands_of(plain_leaf::COMMAND);
+
+    let outcome = execute_nested_tokio(
+        "tool",
+        &commands,
+        &[],
+        None,
+        None,
+        None,
+        TokioFlavor::CurrentThread,
+        ["tool", "plain"],
+    )
+    .unwrap();
+    assert_eq!(returned(outcome), "plain");
+}
+
+#[test]
+fn tokio_entry_rejects_a_nested_runtime_without_polling() {
+    static CALLS: AtomicUsize = AtomicUsize::new(0);
+
+    #[command]
+    async fn greet() -> String {
+        CALLS.fetch_add(1, Ordering::SeqCst);
+        "polled".to_owned()
+    }
+
+    let app = Application::new("tool").root(greet::COMMAND).unwrap();
+    assert_nested_runtime_rejected(&app);
+    assert_eq!(CALLS.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn help_inside_an_existing_runtime_starts_no_runtime() {
+    static CALLS: AtomicUsize = AtomicUsize::new(0);
+
+    #[command]
+    async fn greet() -> String {
+        CALLS.fetch_add(1, Ordering::SeqCst);
+        "polled".to_owned()
+    }
+
+    let app = Application::new("tool").root(greet::COMMAND).unwrap();
+    assert_help_inside_runtime(&app);
+    assert_eq!(CALLS.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn caller_runtime_reuse_polls_the_async_path_on_its_own_runtime() {
+    #[command]
+    async fn greet() -> String {
+        flavor().to_owned()
+    }
+
+    let app = Application::new("tool").root(greet::COMMAND).unwrap();
+    outer_runtime().block_on(async {
+        let outcome = execute_root_async(&app, None, ["tool"]).await.unwrap();
+        assert_eq!(returned(outcome), "current_thread");
+    });
+}
+
+// The declared multithread choice is never silently downgraded: without
+// the tokio-multithread feature the call fails before polling.
+#[cfg(not(feature = "tokio-multithread"))]
+#[test]
+fn multithread_flavor_without_the_feature_fails_without_polling() {
+    static CALLS: AtomicUsize = AtomicUsize::new(0);
+
+    #[command]
+    async fn greet() -> String {
+        CALLS.fetch_add(1, Ordering::SeqCst);
+        "polled".to_owned()
+    }
+
+    let commands = crate::common::commands_of(greet::COMMAND);
+
+    let error = execute_nested_tokio(
+        "tool",
+        &commands,
+        &[],
+        None,
+        None,
+        None,
+        TokioFlavor::MultiThread,
+        ["tool", "greet"],
+    )
+    .unwrap_err();
+    assert!(error.message().contains("tokio-multithread"), "{error}");
+    assert_eq!(coconsole::exit_code(&error), 1);
+    assert_eq!(CALLS.load(Ordering::SeqCst), 0);
+}

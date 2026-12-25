@@ -1,0 +1,210 @@
+error: #[middleware] does not accept options
+  --> tests/fixtures/invalid-middleware.rs:15:14
+   |
+15 | #[middleware(options)]
+   |              ^^^^^^^
+
+error: #[middleware] requires a function
+  --> tests/fixtures/invalid-middleware.rs:22:1
+   |
+22 | struct NotAFunction;
+   | ^^^^^^^^^^^^^^^^^^^^
+
+error: middleware cannot be unsafe
+  --> tests/fixtures/invalid-middleware.rs:26:1
+   |
+26 | unsafe fn unsafety<T>(#[next] next: Next<'_, T>) -> Outcome<T> {
+   | ^^^^^^
+
+error: middleware cannot be const functions
+  --> tests/fixtures/invalid-middleware.rs:31:1
+   |
+31 | const fn constness<T>(#[next] next: Next<'_, T>) -> Outcome<T> {
+   | ^^^^^
+
+error: middleware cannot declare an explicit ABI
+  --> tests/fixtures/invalid-middleware.rs:36:1
+   |
+36 | extern "C" fn abi<T>(#[next] next: Next<'_, T>) -> Outcome<T> {
+   | ^^^^^^^^^^
+
+error: middleware cannot be variadic
+  --> tests/fixtures/invalid-middleware.rs:41:54
+   |
+41 | extern "C" fn variadic<T>(#[next] next: Next<'_, T>, _: ...) -> Outcome<T> {
+   |                                                      ^^^^^^
+
+error: middleware cannot have a where clause
+  --> tests/fixtures/invalid-middleware.rs:47:1
+   |
+47 | / where
+48 | |     T: Clone,
+   | |_____________^
+
+error: middleware must declare one type parameter for the handler output
+  --> tests/fixtures/invalid-middleware.rs:55:4
+   |
+55 | fn no_type_parameter<'a>(#[next] next: Next<'_, u32>) -> Outcome<u32> {
+   |    ^^^^^^^^^^^^^^^^^
+
+error: middleware must declare one type parameter for the handler output
+  --> tests/fixtures/invalid-middleware.rs:61:4
+   |
+61 | fn lifetime_first<'a, T>(#[next] next: Next<'_, T>) -> Outcome<T> {
+   |    ^^^^^^^^^^^^^^
+
+error: middleware must declare one type parameter for the handler output
+  --> tests/fixtures/invalid-middleware.rs:66:18
+   |
+66 | fn two_parameters<T, U>(#[next] next: Next<'_, T>) -> Outcome<T> {
+   |                  ^^^^^^
+
+error: the middleware type parameter must be unbounded
+  --> tests/fixtures/invalid-middleware.rs:71:12
+   |
+71 | fn bounded<T: Clone>(#[next] next: Next<'_, T>) -> Outcome<T> {
+   |            ^^^^^^^^
+
+error: middleware must return Outcome<T> for its type parameter T
+  --> tests/fixtures/invalid-middleware.rs:76:50
+   |
+76 | fn wrong_return<T>(#[next] next: Next<'_, T>) -> String {
+   |                                                  ^^^^^^
+
+error: middleware must return Outcome<T>
+  --> tests/fixtures/invalid-middleware.rs:81:4
+   |
+81 | fn missing_return<T>(#[next] next: Next<'_, T>) {}
+   |    ^^^^^^^^^^^^^^
+
+error: middleware must return Outcome<T> for its type parameter T
+  --> tests/fixtures/invalid-middleware.rs:84:51
+   |
+84 | fn wrong_outcome<T>(#[next] next: Next<'_, T>) -> Outcome<u32> {
+   |                                                   ^^^^^^^^^^^^
+
+error: declare only one #[next] parameter
+  --> tests/fixtures/invalid-middleware.rs:90:44
+   |
+90 | fn two_next<T>(#[next] first: Next<'_, T>, #[next] second: Next<'_, T>) -> Outcome<T> {
+   |                                            ^^^^^^^
+
+error: use bare #[next]
+  --> tests/fixtures/invalid-middleware.rs:95:20
+   |
+95 | fn next_options<T>(#[next(other)] next: Next<'_, T>) -> Outcome<T> {
+   |                    ^^^^^^^^^^^^^^
+
+error: the #[next] parameter must be Next<'_, T> for the middleware's type parameter T
+   --> tests/fixtures/invalid-middleware.rs:100:35
+    |
+100 | fn next_not_next<T>(#[next] next: u32) -> Outcome<T> {
+    |                                   ^^^
+
+error: the #[next] parameter must be Next<'_, T> for the middleware's type parameter T
+   --> tests/fixtures/invalid-middleware.rs:106:39
+    |
+106 | fn next_wrong_output<T>(#[next] next: Next<'_, u32>) -> Outcome<T> {
+    |                                       ^^^^^^^^^^^^^
+
+error: use bare #[cancellation] for the invocation cancellation token
+   --> tests/fixtures/invalid-middleware.rs:115:5
+    |
+115 |     #[cancellation(token)] token: CancellationToken,
+    |     ^^^^^^^^^^^^^^^^^^^^^^
+
+error: declare only one #[cancellation] parameter
+   --> tests/fixtures/invalid-middleware.rs:125:5
+    |
+125 |     #[cancellation] second: CancellationToken,
+    |     ^^^^^^^^^^^^^^^
+
+error: the #[cancellation] middleware parameter must be a CancellationToken
+   --> tests/fixtures/invalid-middleware.rs:134:28
+    |
+134 |     #[cancellation] value: String,
+    |                            ^^^^^^
+
+error: #[context] is not valid on middleware
+   --> tests/fixtures/invalid-middleware.rs:143:5
+    |
+143 |     #[context] context: ExecutionContext,
+    |     ^^^^^^^^^^
+
+error: #[positional] is not valid on middleware
+   --> tests/fixtures/invalid-middleware.rs:150:47
+    |
+150 | fn input_marker<T>(#[next] next: Next<'_, T>, #[positional] value: String) -> Outcome<T> {
+    |                                               ^^^^^^^^^^^^^
+
+error: only the #[next] parameter may mention the middleware's type parameter
+   --> tests/fixtures/invalid-middleware.rs:157:57
+    |
+157 | fn mentions_output<T>(#[next] next: Next<'_, T>, state: Vec<T>) -> Outcome<T> {
+    |                                                         ^^^^^^
+
+error: middleware needs an explicit type; opaque, inferred and macro types are unsupported
+   --> tests/fixtures/invalid-middleware.rs:163:48
+    |
+163 | fn opaque<T>(#[next] next: Next<'_, T>, value: impl std::fmt::Display) -> Outcome<T> {
+    |                                                ^^^^^^^^^^^^^^^^^^^^^^
+
+error: borrowed middleware parameters are unsupported; use an owned parameter type
+   --> tests/fixtures/invalid-middleware.rs:169:50
+    |
+169 | fn borrowed<T>(#[next] next: Next<'_, T>, value: &'static str) -> Outcome<T> {
+    |                                                  ^^^^^^^^^^^^
+
+error: conditional middleware parameters are not supported
+   --> tests/fixtures/invalid-middleware.rs:175:46
+    |
+175 | fn conditional<T>(#[next] next: Next<'_, T>, #[cfg(feature = "x")] value: u32) -> Outcome<T> {
+    |                                              ^^^^^^^^^^^^^^^^^^^^^
+
+error: middleware cannot take a self receiver
+   --> tests/fixtures/invalid-middleware.rs:182:16
+    |
+182 | fn receiver<T>(self, #[next] next: Next<'_, T>) -> Outcome<T> {
+    |                ^^^^
+
+error: use a named middleware parameter without destructuring
+   --> tests/fixtures/invalid-middleware.rs:187:20
+    |
+187 | fn destructured<T>((first, second): (u32, u32), #[next] next: Next<'_, T>) -> Outcome<T> {
+    |                    ^^^^^^^^^^^^^^^
+
+error: use a plain or mutable middleware parameter name
+   --> tests/fixtures/invalid-middleware.rs:193:14
+    |
+193 | fn by_ref<T>(ref value: u32, #[next] next: Next<'_, T>) -> Outcome<T> {
+    |              ^^^^^^^^^
+
+error: middleware cannot be combined with another declarative attribute on the same function
+   --> tests/fixtures/invalid-middleware.rs:199:1
+    |
+199 | #[command]
+    | ^^^^^^^^^^
+
+error: duplicate command middleware option
+   --> tests/fixtures/invalid-middleware.rs:205:36
+    |
+205 | #[command(middleware = [composed], middleware = [composed])]
+    |                                    ^^^^^^^^^^
+
+error: command middleware must be an array of middleware module paths
+   --> tests/fixtures/invalid-middleware.rs:210:24
+    |
+210 | #[command(middleware = composed)]
+    |                        ^^^^^^^^
+
+error: each middleware entry must be a module path
+   --> tests/fixtures/invalid-middleware.rs:215:25
+    |
+215 | #[command(middleware = ["composed"])]
+    |                         ^^^^^^^^^^
+
+error: middleware on async handlers is not supported yet; use a synchronous handler
+   --> tests/fixtures/invalid-middleware.rs:220:25
+    |
+220 | #[command(middleware = [composed])]
+    |                         ^^^^^^^^

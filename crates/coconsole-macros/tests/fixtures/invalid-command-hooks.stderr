@@ -1,0 +1,17 @@
+error: command hooks must be an array of hook module paths
+ --> tests/fixtures/invalid-command-hooks.rs:8:19
+  |
+8 | #[command(hooks = 1)]
+  |                   ^
+
+error: each hook entry must be a module path
+  --> tests/fixtures/invalid-command-hooks.rs:11:20
+   |
+11 | #[command(hooks = [1])]
+   |                    ^
+
+error: duplicate command hooks option
+  --> tests/fixtures/invalid-command-hooks.rs:14:30
+   |
+14 | #[command(hooks = [observe], hooks = [observe])]
+   |                              ^^^^^

@@ -1,0 +1,5 @@
+error: duplicate positional argument name
+ --> tests/fixtures/positional-conflicts.rs:5:55
+  |
+5 | fn duplicate(#[positional] value: bool, #[positional] r#value: bool) {}
+  |                                                       ^^^^^^^

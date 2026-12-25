@@ -1,0 +1,48 @@
+---
+name: Contribution policy
+
+"on":
+  pull_request:
+    types: [opened, synchronize, reopened, edited, labeled, unlabeled, ready_for_review]
+permissions: {}
+
+concurrency:
+  group: policy-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+
+  pull-request-policy:
+    name: Pull request policy
+    # Automation pull requests are exempt by head ref: release-please and standards/sync;
+    # Dependabot through skip-actors. Same repository only: a fork can name its head
+    # branch anything.
+    # TODO: the action will get a way to skip this case; until then, exempt by head ref.
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.state == 'open' &&
+      github.event.pull_request.draft == false &&
+      (github.event.pull_request.head.repo.full_name != github.repository ||
+      (!startsWith(github.event.pull_request.head.ref, 'release-please--branches--') &&
+      !startsWith(github.event.pull_request.head.ref, 'standards/sync')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pull-requests: read
+      contents: read
+    steps:
+      - uses: ailuracollective/actions/pull-request@644733f7193d4993ba8949c8fad11730585ed883  # v2
+        with:
+          type-labels: type:feature,type:bug,type:documentation,type:improvement,type:task
+          # Also the filenames of the body-structure templates.
+          title-types: feat,fix,chore,docs,style,refactor,perf,test,build,ci,revert,breaking-change
+          title-min: 15
+          title-max: 72
+          approved-label: status:ready
+          # The action's default template path is beside the directory, which does not exist here.
+          template-dir: .github/PULL_REQUEST_TEMPLATE
+          default-template: .github/PULL_REQUEST_TEMPLATE/PULL_REQUEST_TEMPLATE.md
+          # Automation only (Dependabot): never a human account.
+          skip-actors: 'dependabot[bot]'
+          # Use the check summary; no comment credential is required.
+          enable-status-comment: false

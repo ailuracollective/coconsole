@@ -1,0 +1,25 @@
+---
+name: Issue triage
+
+"on":
+  issues:
+    types: [opened]
+permissions: {}
+
+concurrency:
+  group: triage-${{ github.event.issue.number }}
+  cancel-in-progress: true
+
+jobs:
+
+  triage:
+    name: Issue triage
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      issues: write
+    steps:
+      - uses: ailuracollective/actions/triage@644733f7193d4993ba8949c8fad11730585ed883  # v2
+        with:
+          # Covers issues opened without a template.
+          auto-label-name: status:needs-review
