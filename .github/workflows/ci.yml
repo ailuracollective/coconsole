@@ -237,7 +237,7 @@ jobs:
         uses: ailuracollective/actions/rust-code-analysis@cc49c262aa2059fefcf25872eaee1cd7e2c53cce # rust-code-analysis/v2
         with:
           paths: crates
-          excludes: "**/target/** **/tests/** **/tests.rs **/tests/fixtures/**"
+          excludes: "**/target/**,**/tests.rs,**/tests/*.rs,**/tests/**/*.rs"
           cognitive-threshold: "140"
           cyclomatic-threshold: "180"
           sloc-threshold: "850"
