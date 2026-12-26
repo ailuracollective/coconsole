@@ -17,8 +17,13 @@ re-exports every item below under `#[cfg(feature = "prompter")]`.
   `write_stderr(&self, &[u8]) -> io::Result<()>`,
   `read_line(&self, &mut String) -> io::Result<usize>` and
   `is_cancelled(&self) -> bool` (defaults to `false`). `LinePrompter`
-  consults it before and after each blocking read; `CliclackPrompter`
+  consults it before writing, after writing, and after each blocking
+  read returns; a cancellation that arrives while the read is blocked
+  is therefore observed only once the read returns. `CliclackPrompter`
   ignores `PromptTerminal` and relies on its caller's pre-call check.
+  `map_io` maps `io::ErrorKind::Interrupted` to
+  `PromptError::Cancelled` and `Unsupported`/`NotConnected` to
+  `PromptError::Unavailable`.
 - `SpinnerHandle: Send` — `start`, `stop`, `error` and `message`, each
   taking `&str`.
 - `ProgressHandle: Send` — `start`, `stop`, `error` and `message` (`&str`)
@@ -85,6 +90,21 @@ uses static `AutocompleteOptions::suggestions`, and returns
 | Feature | Default | Effect |
 | --- | --- | --- |
 | `cliclack` | Off | Adds `CliclackPrompter` and `cliclack` dependency. |
+
+## Cancellation and I/O
+
+- `PromptTerminal::is_cancelled` defaults to `false`; backends consult it
+  at the points noted above. A blocking `read_line` is not interrupted
+  by cancellation: the read runs to completion (or EOF) and the
+  cancellation is observed afterwards.
+- `LinePrompter` performs no interactivity detection and owns no streams;
+  it relies entirely on the supplied `PromptTerminal`.
+- `CliclackPrompter` uses `cliclack`'s own process-terminal I/O and
+  cannot observe `PromptTerminal::is_cancelled`; callers must check
+  cancellation before invoking it.
+- `Escape` is not treated specially by `LinePrompter` (it is ordinary
+  input); `Ctrl+C` surfaces as `io::ErrorKind::Interrupted` and maps to
+  `PromptError::Cancelled` when the platform delivers it that way.
 
 See [design notes](design.md) for boundaries, error mapping and the
 facade integration.

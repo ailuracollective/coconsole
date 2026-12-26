@@ -71,7 +71,16 @@ return `confirmation_declined` (exit 130) with message `"invocation cancelled"`
 when it is already cancelled; `Console::is_cancelled()` exposes the check and
 `Console::cancelled_error()` returns the same error for callers reporting
 cancellation directly. A cancellation reported by a backend as
-`PromptError::Cancelled` maps to `confirmation_declined` (exit 130). See the
+`PromptError::Cancelled` maps to `confirmation_declined` (exit 130).
+
+Cancellation is observed by `LinePrompter` before writing, after writing,
+and after a blocking read returns; a read that is already blocked is not
+interrupted and completes (or reaches EOF) first. `CliclackPrompter`
+cannot observe cancellation itself, so callers must check
+`Console::is_cancelled()` before invoking it. Progress and spinner
+handles are not cancelled automatically; callers stop them explicitly.
+
+See the
 [prompt how-to](how-to.md) and the
 [`coconsole-prompter` reference](../../coconsole-prompter/docs/reference.md).
 
