@@ -14,7 +14,7 @@ the optional runtime integrations.
 | Module | Responsibility |
 | --- | --- |
 | `application` | Composition (`Application` draft, unified `App`) and process entry points |
-| `capability` | Optional capability classes and availability boundaries |
+| `capability` | Optional capability classes and availability boundaries, including the derived `Interactive` capability |
 | `commands` | Command registration, typed invokers (`Command`, `Invoker`, `ExecutionMode`), the validated `CommandSet` and generated descriptors |
 | `compose` | Declarative composition helpers (`Composable`, `compose_registry`) |
 | `console` | Injectable streams, styling, terminal capabilities, diagnostics |
@@ -59,6 +59,26 @@ the optional runtime integrations.
 | `config` | Re-exports `coconsole-config` as `coconsole::config` |
 | `schema` | JSON Schema for the metadata document (implies `json`) |
 | `daemon` | Daemon control scope (`Daemon`, `Shutdown`, `Reload`) and loop helper |
+
+## Cancellation observation
+
+- `dispatch_leaf_sync`/`dispatch_leaf_async` register the invocation's
+  `CancellationToken` on a thread-local stack for the duration of the
+  dispatch, mirroring `DiagnosticCapture`. `Console::is_cancelled()` reads
+  the top of that stack.
+- Sync: the token stays registered for the whole synchronous dispatch.
+- Async: the token is entered around every poll of the dispatch future
+  (`ActiveCancellationFuture`), so it is observable only during a poll
+  segment, exactly like diagnostic capture. Between polls (or on a thread
+  that did not run the dispatch, such as a `tokio::spawn`ed task)
+  `Console::is_cancelled()` returns `false`.
+- Prompt methods check the token first and return
+  `CommandError::confirmation_declined()` with message
+  `"invocation cancelled"` (exit 130) when it is already cancelled
+  before the backend is called.
+- `Console::cancelled_error()` returns the same
+  `confirmation_declined` + `"invocation cancelled"` error for callers
+  that report cancellation directly.
 
 The default feature set is empty: text-only, no Tokio.
 

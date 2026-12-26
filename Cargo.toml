@@ -9,6 +9,7 @@ members = [
     "crates/coconsole-validation",
     "crates/coconsole-testing",
     "crates/coconsole-cli",
+    "crates/coconsole-prompter",
 ]
 exclude = ["tools", "crates/coconsole-macros/tests/fixtures/probe"]
 resolver = "3"

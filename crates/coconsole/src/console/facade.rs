@@ -4,6 +4,7 @@
 use std::io::{self, Write};
 use std::sync::Arc;
 
+use crate::CommandErrorKind;
 use crate::core_contracts::capability::{Availability, Capability, CapabilityBoundary};
 use crate::core_contracts::error::CommandError;
 
@@ -11,6 +12,11 @@ use super::diagnostic_capture::{machine_invocation_active, record_diagnostic};
 use super::styling::{ColorChoice, MessageLevel, styling_decision};
 use super::terminal_capabilities::TerminalCapabilities;
 use super::vt_activation::VtRestore;
+#[cfg(feature = "prompter")]
+use super::{
+    AutocompleteOptions, CliclackPrompter, InputOptions, LinePrompter, PasswordOptions,
+    ProgressHandle, PromptError, PromptTerminal, Prompter, SelectOption, SpinnerHandle,
+};
 use super::{ConsoleInput, Streams};
 use crate::sync::lock;
 
@@ -26,6 +32,38 @@ fn vt_restore_for(inner: &ConsoleInner) -> VtRestore {
         styled(inner.terminal_capabilities.stdout_is_terminal()),
         styled(inner.terminal_capabilities.stderr_is_terminal()),
     )
+}
+
+#[cfg(feature = "prompter")]
+fn default_prompter(process_owned: bool) -> Arc<dyn Prompter> {
+    if process_owned {
+        return Arc::new(CliclackPrompter);
+    }
+    Arc::new(LinePrompter)
+}
+
+#[cfg(feature = "prompter")]
+fn map_prompt_error(err: PromptError) -> CommandError {
+    match err {
+        PromptError::Unavailable => CommandError::confirmation_required(),
+        PromptError::Cancelled => CommandError::confirmation_declined(),
+        PromptError::Other(msg) => CommandError::general(msg),
+    }
+}
+
+#[cfg(feature = "prompter")]
+impl PromptTerminal for Console {
+    fn write_stderr(&self, buf: &[u8]) -> io::Result<()> {
+        Console::write_stderr(self, buf)
+    }
+
+    fn read_line(&self, buf: &mut String) -> io::Result<usize> {
+        Console::read_line(self, buf)
+    }
+
+    fn is_cancelled(&self) -> bool {
+        Console::is_cancelled(self)
+    }
 }
 
 /// Composed console facade: the handler-facing owner of the
@@ -71,6 +109,13 @@ struct ConsoleInner {
     terminal_capabilities: TerminalCapabilities,
     color_choice: ColorChoice,
     interactive: bool,
+    /// Optional cancellation source consulted by [`Console::is_cancelled`]
+    /// when no token is registered on the current thread's dispatch
+    /// stack. Lets a facade handed to a spawned task observe the
+    /// invocation's cancellation.
+    cancellation_token: Option<Arc<dyn crate::execution::CancellationSource>>,
+    #[cfg(feature = "prompter")]
+    prompter: Arc<dyn Prompter>,
     // Held only for its Drop: releases this facade's Windows VT
     // registrations; a handle's saved mode restores when its last
     // holder drops.
@@ -92,6 +137,9 @@ impl Console {
             Vec::new(),
             TerminalCapabilities::process(),
             ColorChoice::Auto,
+            None,
+            #[cfg(feature = "prompter")]
+            None,
         )
     }
 
@@ -127,6 +175,29 @@ impl Console {
         })
     }
 
+    /// Derives a facade sharing this one's streams/snapshots with the
+    /// given cancellation source instead. Passing `None` clears any
+    /// injected source. The source is consulted by
+    /// [`is_cancelled`](Console::is_cancelled) when no token is
+    /// registered on the current thread's dispatch stack, so a facade
+    /// handed to a spawned task can observe the invocation's
+    /// cancellation.
+    #[must_use]
+    pub fn with_cancellation_token(self, token: impl IntoCancellationSource) -> Self {
+        let token = token.into_cancellation_source();
+        if token.is_none() && self.inner.cancellation_token.is_none() {
+            return self;
+        }
+        if let (Some(a), Some(b)) = (&token, &self.inner.cancellation_token)
+            && Arc::ptr_eq(a, b)
+        {
+            return self;
+        }
+        self.derive(|inner| {
+            inner.cancellation_token = token;
+        })
+    }
+
     /// Derives a facade sharing streams/snapshots, registering styled
     /// handles with the VT registry so they activate now.
     fn derive(self, change: impl FnOnce(&mut ConsoleInner)) -> Self {
@@ -136,6 +207,9 @@ impl Console {
             terminal_capabilities: self.inner.terminal_capabilities.clone(),
             color_choice: self.inner.color_choice,
             interactive: self.inner.interactive,
+            cancellation_token: self.inner.cancellation_token.clone(),
+            #[cfg(feature = "prompter")]
+            prompter: Arc::clone(&self.inner.prompter),
             _vt_restore: Arc::new(VtRestore::enable(
                 self.inner.streams.is_process_owned(),
                 false,
@@ -154,6 +228,8 @@ impl Console {
         capabilities: Vec<CapabilityBoundary>,
         terminal_capabilities: TerminalCapabilities,
         color_choice: ColorChoice,
+        cancellation_token: Option<Arc<dyn crate::execution::CancellationSource>>,
+        #[cfg(feature = "prompter")] prompter: Option<Arc<dyn Prompter>>,
     ) -> Self {
         let streams = Arc::new(streams);
         // VT activates only for a styled, composition-owned terminal
@@ -165,6 +241,8 @@ impl Console {
             styled(terminal_capabilities.stdout_is_terminal()),
             styled(terminal_capabilities.stderr_is_terminal()),
         ));
+        #[cfg(feature = "prompter")]
+        let prompter = prompter.unwrap_or_else(|| default_prompter(streams.is_process_owned()));
         Self {
             inner: Arc::new(ConsoleInner {
                 streams,
@@ -172,8 +250,11 @@ impl Console {
                 terminal_capabilities,
                 color_choice,
                 // Interactive by default; the caller opts out
-                // explicitly at composition ().
+                // explicitly at composition.
                 interactive: true,
+                cancellation_token,
+                #[cfg(feature = "prompter")]
+                prompter,
                 _vt_restore: vt_restore,
             }),
         }
@@ -190,8 +271,27 @@ impl Console {
     /// When the snapshot repeats a capability, the first boundary
     /// wins. A facade
     /// composed with `with_streams` has an empty snapshot, so every
-    /// capability resolves to `None` there.
+    /// capability resolves to `None` there, except `Capability::Interactive`,
+    /// which is derived from the feature flag and the invocation's
+    /// interactive/machine state.
     pub fn capability(&self, capability: Capability) -> Option<Availability> {
+        // `Interactive` is derived from the feature flag and the
+        // invocation's interactive/machine state rather than from the
+        // caller-supplied capability snapshot, so it is reported even
+        // when `capabilities()` is empty.
+        if capability == Capability::Interactive {
+            #[cfg(feature = "prompter")]
+            {
+                if self.inner.interactive && !machine_invocation_active() {
+                    return Some(Availability::Available);
+                }
+                return Some(Availability::Unavailable);
+            }
+            #[cfg(not(feature = "prompter"))]
+            {
+                return Some(Availability::Unavailable);
+            }
+        }
         self.inner
             .capabilities
             .iter()
@@ -301,31 +401,176 @@ impl Console {
         lock(&self.inner.streams.input).read_line(buf)
     }
 
-    /// Builds a planned-execution confirmer that asks `prompt` on stderr
-    /// and reads one line from this console.
+    /// Whether the current invocation's cancellation token has been
+    /// cancelled.
     ///
-    /// `y`/`yes` (case-insensitive) approves; anything else, including
-    /// EOF, declines. A noninteractive console or an active machine
-    /// invocation reports the classified read failure instead of
-    /// pretending to prompt.
+    /// Reads the token registered for this thread's invocation; returns
+    /// `false` when no token is registered (for example in tests or
+    /// outside dispatch). The token is registered on the dispatch thread
+    /// for synchronous dispatch and entered around every poll for
+    /// asynchronous dispatch, mirroring `DiagnosticCapture`: a prompt
+    /// invoked from a thread that did not run the dispatch (such as a
+    /// `tokio::spawn`ed task) or between poll segments observes
+    /// `false` even when the invocation is cancelled.
+    pub fn is_cancelled(&self) -> bool {
+        if crate::console::active_cancellation::is_cancelled() {
+            return true;
+        }
+        self.inner
+            .cancellation_token
+            .as_ref()
+            .is_some_and(|token| token.is_cancelled())
+    }
+
+    /// The canonical `CommandError` for an invocation that has been
+    /// cancelled: a declined confirmation (exit 130) carrying the
+    /// message `"invocation cancelled"`. Exposed so callers that observe
+    /// [`Self::is_cancelled`] can report the same failure the facade
+    /// uses internally.
+    pub fn cancelled_error() -> CommandError {
+        CommandError::from_parts_for_facade(
+            CommandErrorKind::ConfirmationDeclined,
+            "invocation cancelled",
+        )
+    }
+
+    #[cfg(feature = "prompter")]
+    fn ensure_not_cancelled(&self) -> Result<(), CommandError> {
+        if self.is_cancelled() {
+            return Err(CommandError::from_parts_for_facade(
+                CommandErrorKind::ConfirmationDeclined,
+                "invocation cancelled",
+            ));
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "prompter")]
+    fn ensure_interactive(&self) -> Result<(), CommandError> {
+        if !self.inner.interactive || machine_invocation_active() {
+            return Err(CommandError::confirmation_required());
+        }
+        Ok(())
+    }
+
+    /// Builds a planned-execution confirmer that asks `prompt` and
+    /// returns whether the user approved.
+    ///
+    /// The actual prompt UI is delegated to the configured
+    /// [`Prompter`](super::Prompter). Process consoles default to the
+    /// built-in cliclack adapter (when enabled); injected/test consoles
+    /// default to [`LinePrompter`](super::LinePrompter).
+    ///
+    /// A noninteractive console or an active machine invocation fails
+    /// closed with [`CommandError::confirmation_required`] before any
+    /// prompt is shown.
+    #[cfg(feature = "prompter")]
     pub fn confirmer<'a, P>(
         &'a self,
         prompt: &'a str,
     ) -> impl FnMut(&P) -> Result<bool, CommandError> + 'a {
-        move |_plan: &P| {
-            self.write_stderr(format!("{prompt} [y/N] ").as_bytes())
-                .map_err(|error| CommandError::general(error.to_string()))?;
-            let mut line = String::new();
-            self.read_line(&mut line)
-                .map_err(|error| match error.kind() {
-                    io::ErrorKind::Unsupported => CommandError::confirmation_required(),
-                    _ => CommandError::general(error.to_string()),
-                })?;
-            Ok(matches!(
-                line.trim().to_ascii_lowercase().as_str(),
-                "y" | "yes"
-            ))
+        move |_plan: &P| self.confirm(prompt)
+    }
+
+    /// Asks for confirmation.
+    ///
+    /// Returns `Ok(true)` when approved, `Ok(false)` when declined.
+    #[cfg(feature = "prompter")]
+    pub fn confirm(&self, prompt: &str) -> Result<bool, CommandError> {
+        self.ensure_not_cancelled()?;
+        self.ensure_interactive()?;
+        self.inner
+            .prompter
+            .confirm(self as &dyn PromptTerminal, prompt)
+            .map_err(map_prompt_error)
+    }
+
+    /// Asks for a text value.
+    #[cfg(feature = "prompter")]
+    pub fn input(&self, prompt: &str, options: &InputOptions) -> Result<String, CommandError> {
+        self.ensure_not_cancelled()?;
+        self.ensure_interactive()?;
+        self.inner
+            .prompter
+            .input(self as &dyn PromptTerminal, prompt, options)
+            .map_err(map_prompt_error)
+    }
+
+    /// Asks for a password/secret value.
+    #[cfg(feature = "prompter")]
+    pub fn password(
+        &self,
+        prompt: &str,
+        options: &PasswordOptions,
+    ) -> Result<String, CommandError> {
+        self.ensure_not_cancelled()?;
+        self.ensure_interactive()?;
+        self.inner
+            .prompter
+            .password(self as &dyn PromptTerminal, prompt, options)
+            .map_err(map_prompt_error)
+    }
+
+    /// Asks the user to select one option.
+    #[cfg(feature = "prompter")]
+    pub fn select(&self, prompt: &str, options: &[SelectOption]) -> Result<String, CommandError> {
+        self.ensure_not_cancelled()?;
+        self.ensure_interactive()?;
+        self.inner
+            .prompter
+            .select(self as &dyn PromptTerminal, prompt, options)
+            .map_err(map_prompt_error)
+    }
+
+    /// Asks the user to select zero or more options.
+    #[cfg(feature = "prompter")]
+    pub fn multiselect(
+        &self,
+        prompt: &str,
+        options: &[SelectOption],
+        required: bool,
+    ) -> Result<Vec<String>, CommandError> {
+        self.ensure_not_cancelled()?;
+        self.ensure_interactive()?;
+        self.inner
+            .prompter
+            .multiselect(self as &dyn PromptTerminal, prompt, options, required)
+            .map_err(map_prompt_error)
+    }
+
+    /// Asks for a text value with autocomplete suggestions.
+    #[cfg(feature = "prompter")]
+    pub fn autocomplete(
+        &self,
+        prompt: &str,
+        options: &AutocompleteOptions,
+    ) -> Result<String, CommandError> {
+        self.ensure_not_cancelled()?;
+        self.ensure_interactive()?;
+        self.inner
+            .prompter
+            .autocomplete(self as &dyn PromptTerminal, prompt, options)
+            .map_err(map_prompt_error)
+    }
+
+    /// Creates a spinner indicator.
+    #[cfg(feature = "prompter")]
+    pub fn spinner(&self) -> Box<dyn SpinnerHandle> {
+        if !self.inner.interactive || machine_invocation_active() || self.is_cancelled() {
+            return Box::new(NoopSpinnerHandle);
         }
+        self.inner.prompter.spinner(self as &dyn PromptTerminal)
+    }
+
+    /// Creates a progress bar.
+    #[cfg(feature = "prompter")]
+    pub fn progress_bar(&self, total: u64) -> Box<dyn ProgressHandle> {
+        if !self.inner.interactive || machine_invocation_active() || self.is_cancelled() {
+            return Box::new(NoopProgressHandle { _total: total });
+        }
+        self.inner
+            .prompter
+            .progress_bar(self as &dyn PromptTerminal, total)
     }
 
     /// Writes all of `buf` to stdout (the primary-results role) and
@@ -420,6 +665,66 @@ fn write_and_flush(stream: &std::sync::Mutex<Box<dyn Write + Send>>, buf: &[u8])
     out.flush()
 }
 
+#[cfg(feature = "prompter")]
+struct NoopSpinnerHandle;
+#[cfg(feature = "prompter")]
+impl SpinnerHandle for NoopSpinnerHandle {
+    fn start(&self, _message: &str) {}
+    fn stop(&self, _message: &str) {}
+    fn error(&self, _message: &str) {}
+    fn message(&self, _message: &str) {}
+}
+
+#[cfg(feature = "prompter")]
+struct NoopProgressHandle {
+    _total: u64,
+}
+#[cfg(feature = "prompter")]
+impl ProgressHandle for NoopProgressHandle {
+    fn start(&self, _message: &str) {}
+    fn inc(&self, _delta: u64) {}
+    fn stop(&self, _message: &str) {}
+    fn error(&self, _message: &str) {}
+    fn message(&self, _message: &str) {}
+}
+
+/// Converts a value into an optional cancellation source for
+/// [`Console`] composition.
+pub trait IntoCancellationSource {
+    /// Performs the conversion.
+    fn into_cancellation_source(self) -> Option<Arc<dyn crate::execution::CancellationSource>>;
+}
+
+impl IntoCancellationSource for Option<Arc<dyn crate::execution::CancellationSource>> {
+    fn into_cancellation_source(self) -> Option<Arc<dyn crate::execution::CancellationSource>> {
+        self
+    }
+}
+
+impl IntoCancellationSource for Arc<dyn crate::execution::CancellationSource> {
+    fn into_cancellation_source(self) -> Option<Arc<dyn crate::execution::CancellationSource>> {
+        Some(self)
+    }
+}
+
+impl<T> IntoCancellationSource for T
+where
+    T: crate::execution::CancellationSource + Send + Sync + 'static,
+{
+    fn into_cancellation_source(self) -> Option<Arc<dyn crate::execution::CancellationSource>> {
+        Some(Arc::new(self))
+    }
+}
+
+impl<T> IntoCancellationSource for Arc<T>
+where
+    T: crate::execution::CancellationSource + Send + Sync + 'static,
+{
+    fn into_cancellation_source(self) -> Option<Arc<dyn crate::execution::CancellationSource>> {
+        Some(self as Arc<dyn crate::execution::CancellationSource>)
+    }
+}
+
 /// The process console used when no console service is registered.
 ///
 /// Cached for the process: the terminal snapshot is taken once. A
@@ -444,6 +749,9 @@ pub struct ConsoleBuilder {
     terminal_capabilities: Option<TerminalCapabilities>,
     color_choice: Option<ColorChoice>,
     interactive: Option<bool>,
+    cancellation_token: Option<Arc<dyn crate::execution::CancellationSource>>,
+    #[cfg(feature = "prompter")]
+    prompter: Option<Arc<dyn Prompter>>,
 }
 
 impl ConsoleBuilder {
@@ -493,6 +801,28 @@ impl ConsoleBuilder {
         self
     }
 
+    /// Sets a cancellation source consulted by
+    /// [`Console::is_cancelled`] when no token is registered on the
+    /// current thread's dispatch stack. Accepts a source or `None`.
+    #[must_use]
+    pub fn cancellation_token(mut self, token: impl IntoCancellationSource) -> Self {
+        self.cancellation_token = token.into_cancellation_source();
+        self
+    }
+
+    /// Sets the interactive prompt backend.
+    ///
+    /// Use this to adapt another interactive console/prompt library.
+    /// When unset, process consoles default to the built-in cliclack
+    /// adapter (when enabled) and injected consoles default to
+    /// [`LinePrompter`].
+    #[cfg(feature = "prompter")]
+    #[must_use]
+    pub fn prompter(mut self, prompter: impl Prompter + 'static) -> Self {
+        self.prompter = Some(Arc::new(prompter));
+        self
+    }
+
     /// Builds the console.
     pub fn build(self) -> Console {
         let (streams, terminal_capabilities) = match (self.streams, self.terminal_capabilities) {
@@ -506,6 +836,9 @@ impl ConsoleBuilder {
             self.capabilities,
             terminal_capabilities,
             self.color_choice.unwrap_or(ColorChoice::Auto),
+            self.cancellation_token,
+            #[cfg(feature = "prompter")]
+            self.prompter,
         );
         match self.interactive {
             Some(interactive) => console.with_interactive(interactive),

@@ -5,6 +5,7 @@ use super::{
     AsyncAdapter, ExecOutcome, ExecutionContext, GlobalFlags, SyncAdapter,
     generated_invocation_cancellation,
 };
+use crate::console::active_cancellation::{ActiveCancellation, ActiveCancellationFuture};
 use crate::console::{DiagnosticCapture, DiagnosticCaptureFuture};
 use crate::dispatch::{AsyncDispatch, SyncDispatch, invoke, invoke_async};
 use crate::hooks::HookSet;
@@ -31,9 +32,11 @@ pub(crate) fn dispatch_leaf_sync(
 ) -> ExecOutcome {
     let capture = DiagnosticCapture::for_mode(output_mode);
     let _capture_guard = capture.enter();
+    let cancellation = generated_invocation_cancellation();
+    let _active_guard = ActiveCancellation::for_token(cancellation.clone()).enter();
     let (result, secondary) = invoke(SyncDispatch {
         context,
-        cancellation: generated_invocation_cancellation(),
+        cancellation,
         input,
         globals,
         services,
@@ -64,20 +67,25 @@ pub(crate) async fn dispatch_leaf_async(
     output_mode: OutputMode,
 ) -> ExecOutcome {
     let capture = DiagnosticCapture::for_mode(output_mode);
+    let cancellation = generated_invocation_cancellation();
+    let active = ActiveCancellation::for_token(cancellation.clone());
     let (result, secondary) = DiagnosticCaptureFuture::new(
         capture.clone(),
-        invoke_async(AsyncDispatch {
-            cancellation: generated_invocation_cancellation(),
-            context,
-            input,
-            globals,
-            services,
-            hooks,
-            command_hooks,
-            sync_adapter,
-            async_adapter,
-            output_mode,
-        }),
+        ActiveCancellationFuture::new(
+            active,
+            invoke_async(AsyncDispatch {
+                cancellation,
+                context,
+                input,
+                globals,
+                services,
+                hooks,
+                command_hooks,
+                sync_adapter,
+                async_adapter,
+                output_mode,
+            }),
+        ),
     )
     .await;
     (result, secondary, output_mode, capture.take())
