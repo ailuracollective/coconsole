@@ -282,7 +282,11 @@ impl LinePrompter {
         if terminal.is_cancelled() {
             return Err(PromptError::Cancelled);
         }
-        read_line_string(terminal)
+        let line = read_line_string(terminal)?;
+        if terminal.is_cancelled() {
+            return Err(PromptError::Cancelled);
+        }
+        Ok(line)
     }
 }
 
