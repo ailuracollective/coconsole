@@ -725,15 +725,6 @@ where
     }
 }
 
-impl<T> IntoCancellationSource for Option<Arc<T>>
-where
-    T: crate::execution::CancellationSource + Send + Sync + 'static,
-{
-    fn into_cancellation_source(self) -> Option<Arc<dyn crate::execution::CancellationSource>> {
-        self.map(|t| t as Arc<dyn crate::execution::CancellationSource>)
-    }
-}
-
 /// The process console used when no console service is registered.
 ///
 /// Cached for the process: the terminal snapshot is taken once. A

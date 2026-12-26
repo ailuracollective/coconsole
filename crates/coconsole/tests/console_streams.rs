@@ -210,6 +210,43 @@ fn stored_cancellation_token_fallback_observes_cancelled() {
 }
 
 #[test]
+fn cancellation_token_builder_accepts_various_forms() {
+    use coconsole::{CancellationToken, Console};
+    use std::sync::Arc;
+
+    // bare token
+    let t = CancellationToken::new();
+    let c = Console::builder().cancellation_token(t.clone()).build();
+    assert!(!c.is_cancelled());
+    t.cancel();
+    assert!(c.is_cancelled());
+
+    // Some(arc dyn token)
+    let t2 = CancellationToken::new();
+    let c2 = Console::builder()
+        .cancellation_token(Some(
+            Arc::new(t2.clone()) as Arc<dyn coconsole::CancellationSource>
+        ))
+        .build();
+    assert!(!c2.is_cancelled());
+
+    // None clears
+    let c3 = Console::builder()
+        .cancellation_token(Arc::new(CancellationToken::new()))
+        .cancellation_token(None)
+        .build();
+    assert!(!c3.is_cancelled());
+
+    // with_cancellation_token
+    let t3 = CancellationToken::new();
+    let base = Console::builder().build();
+    let c4 = base.with_cancellation_token(t3.clone());
+    assert!(!c4.is_cancelled());
+    t3.cancel();
+    assert!(c4.is_cancelled());
+}
+
+#[test]
 fn terminal_environment_values_are_carried_as_supplied() {
     use coconsole::{TerminalCapabilities, TerminalEnvironment};
 
