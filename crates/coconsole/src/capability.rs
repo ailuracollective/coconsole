@@ -18,6 +18,13 @@ pub enum Capability {
     JsonSchema,
     /// Configuration loading support.
     Configuration,
+    /// Interactive prompt support (the `prompter` feature).
+    ///
+    /// Unlike the other capabilities, this is not read from the
+    /// caller-supplied capability snapshot: it is derived from the
+    /// feature flag and the facade's interactive/machine state, so it
+    /// resolves to `Some` even on an empty snapshot.
+    Interactive,
 }
 
 /// Availability of an optional capability at the contract boundary.

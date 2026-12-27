@@ -1,0 +1,21 @@
+[package]
+name = "coconsole-prompter"
+description = "Interactive prompt abstraction and adapters for coconsole."
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+publish.workspace = true
+
+[features]
+default = []
+# Cliclack-backed adapter for real terminals.
+cliclack = ["dep:cliclack"]
+
+[dependencies]
+cliclack = { version = "0.5", optional = true }
+
+[lints]
+workspace = true

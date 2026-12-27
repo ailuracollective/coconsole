@@ -14,6 +14,7 @@ RUNTIME = "coconsole-runtime"
 CONFIG = "coconsole-config"
 VALIDATION = "coconsole-validation"
 MACROS = "coconsole-macros"
+PROMPTER = "coconsole-prompter"
 TESTING = "coconsole-testing"
 CLI = "coconsole-cli"
 ALLOWED = {
@@ -22,10 +23,11 @@ ALLOWED = {
     RUNTIME: (set(), set()),
     CONFIG: ({CORE, VALIDATION}, {CORE, VALIDATION}),
     VALIDATION: (set(), set()),
+    PROMPTER: (set(), set()),
     # Macros own their host-side validation grammar; dev-only
     # facade/config/validation edges serve the trybuild UI tests.
     MACROS: (set(), {FACADE, CONFIG, VALIDATION}),
-    FACADE: ({CORE, CONTAINER, CONFIG, MACROS, VALIDATION}, {CORE, CONTAINER, CONFIG, MACROS}),
+    FACADE: ({CORE, CONTAINER, CONFIG, MACROS, VALIDATION, PROMPTER}, {CORE, CONTAINER, CONFIG, MACROS}),
     TESTING: ({FACADE, CORE}, {FACADE, CORE}),
     CLI: ({FACADE}, {FACADE, TESTING}),
 }

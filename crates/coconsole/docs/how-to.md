@@ -608,7 +608,7 @@ fn sync(#[args] args: SyncArgs, console: Arc<Console>) -> Result<String, Command
 `Authorization` (the parameter type must be `Authorization`). `ExecutablePlan`
 adds the simulation and apply steps to a `Plan`, and `run_plan` is the one
 runner. `PlannedOutcome::fold` maps either side, and `Console::confirmer`
-prompts on stderr and reads a line; `--yes` skips it.
+calls `Console::confirm` through the configured prompter; `--yes` skips it.
 
 The pipeline simulates first (dry run never applies), then blocks on the plan's
 protection error even under force, then asks for confirmation, then applies.
@@ -713,6 +713,65 @@ A registered console wins over the default. Handlers and hooks share its
 per-stream locks; injected streams make output capturable in tests without
 touching process globals; in noninteractive mode, reads fail closed with
 `Unsupported`.
+
+## Ask for interactive input
+
+```rust
+// Requires the `prompter` feature (enabled by default).
+use std::sync::Arc;
+
+use coconsole::prelude::*;
+use coconsole::{InputOptions, SelectOption};
+
+#[command]
+fn configure(console: Arc<Console>) -> Result<String, CommandError> {
+    if !console.confirm("Write default settings?")? {
+        return Ok("aborted".to_string());
+    }
+    let name = console.input(
+        "Project name",
+        &InputOptions::default().default_value("app"),
+    )?;
+    let formats = [
+        SelectOption::new("json", "JSON").hint("machine-readable"),
+        SelectOption::new("toml", "TOML"),
+    ];
+    let format = console.select("Settings format", &formats)?;
+    let spinner = console.spinner();
+    spinner.start("Writing settings");
+    // Write the file here.
+    spinner.stop("Settings written");
+    Ok(format!("{name}.{format}"))
+}
+```
+
+`Console` exposes `confirm`, `input`, `password`, `select`, `multiselect`,
+`autocomplete`, `spinner` and `progress_bar` under the `prompter` feature
+(enabled by default; `--no-default-features` removes them). Option and
+handle types are re-exported at the crate root.
+
+The facade checks interactivity before calling the backend: an unavailable
+prompt fails with `confirmation_required` (64), cancellation with
+`confirmation_declined` (130), and any other backend error with general
+failure (1). `spinner()` and `progress_bar()` return no-op handles when
+interaction is disallowed.
+
+Process-owned streams use `CliclackPrompter` (terminal UI) and injected
+streams use `LinePrompter` (plain line prompts) by default. Override the
+backend with `ConsoleBuilder::prompter`, for example to force line-based
+prompts on a terminal:
+
+```rust
+#[singleton]
+fn console() -> Console {
+    Console::builder().prompter(LinePrompter).build()
+}
+```
+
+Implement `Prompter` for another backend. The prompt contract, adapter
+behavior and error mapping live in
+[`coconsole-prompter` design notes](../../coconsole-prompter/docs/design.md)
+and [reference](../../coconsole-prompter/docs/reference.md).
 
 ## Classify a secret input
 

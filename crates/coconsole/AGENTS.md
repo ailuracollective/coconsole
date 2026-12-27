@@ -11,7 +11,8 @@ Rules for the `coconsole` facade crate. Read the root
 - Normal internal dependencies: `coconsole-core`, `coconsole-container`,
   `coconsole-macros`; `coconsole-config` is an optional normal dependency
   behind the `config` feature (re-export only; the facade loads no
-  configuration).
+  configuration); `coconsole-prompter` is an optional normal dependency
+  behind the `prompter` feature (enabled by default).
   The allowlist is
   crate boundaries.
 - Module map and rationale: [design notes](docs/design.md).
@@ -30,8 +31,11 @@ Rules for the `coconsole` facade crate. Read the root
 - Sync and async paths stay separate: sync execution never inserts a hidden
   `block_on`, and async execution is caller-polled unless the `tokio` feature
   is enabled.
-- Optional capabilities stay optional: default features are empty, and a build
-  without `tokio` resolves no Tokio dependency.
+- Optional capabilities stay optional. The `prompter` feature (enabled by
+  default) wires the independent `coconsole-prompter` crate (default adapter:
+  cliclack). Builds with `--no-default-features` compile without interactive
+  prompt support/dependencies. A build without `tokio` resolves no Tokio
+  dependency.
 - Output commits only after dispatch completes, finally hooks included; exit
   status and output precedence follow [exit_policy](src/exit_policy.rs).
 

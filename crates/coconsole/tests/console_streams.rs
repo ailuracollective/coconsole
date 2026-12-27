@@ -178,6 +178,9 @@ fn with_streams_facade_has_an_empty_capability_snapshot() {
 
     assert!(console.capabilities().is_empty());
     assert_eq!(console.capability(Capability::Async), None);
+    // Interactive is derived, not read from the snapshot, so an empty
+    // snapshot still resolves to Some.
+    assert!(console.capability(Capability::Interactive).is_some());
 }
 
 #[test]
@@ -189,6 +192,58 @@ fn terminal_capabilities_inject_true_and_false_per_stream_role() {
     assert!(capabilities.stdin_is_terminal());
     assert!(!capabilities.stdout_is_terminal());
     assert!(capabilities.stderr_is_terminal());
+}
+
+#[test]
+fn stored_cancellation_token_fallback_observes_cancelled() {
+    use coconsole::{CancellationToken, Console};
+    use std::sync::Arc;
+
+    let token = CancellationToken::new();
+    let console = Console::builder()
+        .cancellation_token(Arc::new(token.clone()))
+        .build();
+
+    assert!(!console.is_cancelled());
+    token.cancel();
+    assert!(console.is_cancelled());
+}
+
+#[test]
+fn cancellation_token_builder_accepts_various_forms() {
+    use coconsole::{CancellationToken, Console};
+    use std::sync::Arc;
+
+    // bare token
+    let t = CancellationToken::new();
+    let c = Console::builder().cancellation_token(t.clone()).build();
+    assert!(!c.is_cancelled());
+    t.cancel();
+    assert!(c.is_cancelled());
+
+    // Some(arc dyn token)
+    let t2 = CancellationToken::new();
+    let c2 = Console::builder()
+        .cancellation_token(Some(
+            Arc::new(t2.clone()) as Arc<dyn coconsole::CancellationSource>
+        ))
+        .build();
+    assert!(!c2.is_cancelled());
+
+    // None clears
+    let c3 = Console::builder()
+        .cancellation_token(Arc::new(CancellationToken::new()))
+        .cancellation_token(None)
+        .build();
+    assert!(!c3.is_cancelled());
+
+    // with_cancellation_token
+    let t3 = CancellationToken::new();
+    let base = Console::builder().build();
+    let c4 = base.with_cancellation_token(t3.clone());
+    assert!(!c4.is_cancelled());
+    t3.cancel();
+    assert!(c4.is_cancelled());
 }
 
 #[test]

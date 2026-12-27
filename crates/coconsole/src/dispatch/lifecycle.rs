@@ -2,7 +2,9 @@
 //! recording shared by the sync and async dispatch paths.
 
 use crate::core_contracts::{
-    error::CommandError, lifecycle::LifecyclePhase, outcome::SecondaryFailure,
+    error::{CommandError, CommandErrorKind},
+    lifecycle::LifecyclePhase,
+    outcome::SecondaryFailure,
 };
 use crate::execution::CancellationSource;
 use crate::output::OutputMode;
@@ -64,7 +66,10 @@ pub(super) fn check_not_cancelled(
     cancellation: &dyn CancellationSource,
 ) -> Result<(), CommandError> {
     if cancellation.is_cancelled() {
-        Err(CommandError::general("invocation cancelled"))
+        Err(CommandError::from_parts_for_facade(
+            CommandErrorKind::ConfirmationDeclined,
+            "invocation cancelled",
+        ))
     } else {
         Ok(())
     }

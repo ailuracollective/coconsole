@@ -121,6 +121,7 @@ fn vt_activation_never_fires_for_injected_streams() {
     assert!(!restore.is_active());
 }
 
+#[cfg(feature = "prompter")]
 #[test]
 fn confirmer_prompts_reads_and_accepts_yes() {
     let console = Console::builder()
@@ -136,6 +137,7 @@ fn confirmer_prompts_reads_and_accepts_yes() {
     assert!(!confirmer(&2).unwrap());
 }
 
+#[cfg(feature = "prompter")]
 #[test]
 fn confirmer_reports_a_noninteractive_console() {
     use crate::core_contracts::error::CommandErrorKind;
@@ -151,4 +153,155 @@ fn confirmer_reports_a_noninteractive_console() {
     let mut confirmer = console.confirmer::<u32>("Apply?");
     let error = confirmer(&1).unwrap_err();
     assert_eq!(error.kind(), CommandErrorKind::ConfirmationRequired);
+}
+
+#[cfg(feature = "prompter")]
+#[test]
+fn custom_prompter_can_drive_confirmation() {
+    struct AlwaysYes;
+    struct NoopSpin;
+    impl SpinnerHandle for NoopSpin {
+        fn start(&self, _: &str) {}
+        fn stop(&self, _: &str) {}
+        fn error(&self, _: &str) {}
+        fn message(&self, _: &str) {}
+    }
+    struct NoopProgress;
+    impl ProgressHandle for NoopProgress {
+        fn start(&self, _: &str) {}
+        fn inc(&self, _: u64) {}
+        fn stop(&self, _: &str) {}
+        fn error(&self, _: &str) {}
+        fn message(&self, _: &str) {}
+    }
+
+    impl Prompter for AlwaysYes {
+        fn confirm(&self, _t: &dyn PromptTerminal, _p: &str) -> Result<bool, PromptError> {
+            Ok(true)
+        }
+        fn input(
+            &self,
+            _t: &dyn PromptTerminal,
+            _p: &str,
+            _o: &InputOptions,
+        ) -> Result<String, PromptError> {
+            Ok(String::new())
+        }
+        fn password(
+            &self,
+            _t: &dyn PromptTerminal,
+            _p: &str,
+            _o: &PasswordOptions,
+        ) -> Result<String, PromptError> {
+            Ok(String::new())
+        }
+        fn select(
+            &self,
+            _t: &dyn PromptTerminal,
+            _p: &str,
+            o: &[SelectOption],
+        ) -> Result<String, PromptError> {
+            o.first()
+                .map(|x| x.value.clone())
+                .ok_or_else(|| PromptError::other("no options"))
+        }
+        fn multiselect(
+            &self,
+            _t: &dyn PromptTerminal,
+            _p: &str,
+            _o: &[SelectOption],
+            _r: bool,
+        ) -> Result<Vec<String>, PromptError> {
+            Ok(Vec::new())
+        }
+        fn autocomplete(
+            &self,
+            _t: &dyn PromptTerminal,
+            _p: &str,
+            o: &AutocompleteOptions,
+        ) -> Result<String, PromptError> {
+            Ok(o.default.clone())
+        }
+        fn spinner(&self, _t: &dyn PromptTerminal) -> Box<dyn SpinnerHandle> {
+            Box::new(NoopSpin)
+        }
+        fn progress_bar(&self, _t: &dyn PromptTerminal, _total: u64) -> Box<dyn ProgressHandle> {
+            Box::new(NoopProgress)
+        }
+    }
+
+    let console = Console::builder()
+        .streams(Streams::new(
+            io::Cursor::new(Vec::new()),
+            io::Cursor::new(Vec::new()),
+            io::Cursor::new(Vec::new()),
+        ))
+        .prompter(AlwaysYes)
+        .build();
+    let mut confirmer = console.confirmer::<u32>("Apply?");
+    assert!(confirmer(&1).unwrap());
+}
+
+#[cfg(test)]
+mod cancellation_console_tests {
+    use super::super::Console;
+    use crate::{Availability, Capability};
+
+    #[test]
+    fn is_cancelled_is_false_outside_dispatch() {
+        let console = Console::new();
+        assert!(!console.is_cancelled());
+    }
+
+    #[test]
+    fn interactive_capability_reflects_feature_and_state() {
+        let console = Console::new();
+        #[cfg(feature = "prompter")]
+        assert_eq!(
+            console.capability(Capability::Interactive),
+            Some(Availability::Available)
+        );
+        #[cfg(not(feature = "prompter"))]
+        assert_eq!(
+            console.capability(Capability::Interactive),
+            Some(Availability::Unavailable)
+        );
+    }
+
+    #[test]
+    fn injected_cancellation_token_is_observed() {
+        use crate::CancellationToken;
+        use std::sync::Arc;
+        let token = CancellationToken::new();
+        let console = Console::builder()
+            .cancellation_token(Arc::new(token.clone()))
+            .build();
+        assert!(!console.is_cancelled());
+        token.cancel();
+        assert!(console.is_cancelled());
+    }
+
+    #[test]
+    fn empty_snapshot_reports_interactive_not_none() {
+        use crate::Streams;
+        use std::io::Cursor;
+        let console = Console::builder()
+            .streams(Streams::new(
+                Cursor::new(Vec::new()),
+                Vec::<u8>::new(),
+                Vec::<u8>::new(),
+            ))
+            .build();
+        assert!(console.capabilities().is_empty());
+        #[cfg(feature = "prompter")]
+        assert_eq!(
+            console.capability(Capability::Interactive),
+            Some(Availability::Available)
+        );
+        #[cfg(not(feature = "prompter"))]
+        assert_eq!(
+            console.capability(Capability::Interactive),
+            Some(Availability::Unavailable)
+        );
+    }
 }

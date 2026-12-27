@@ -44,12 +44,14 @@ Each workspace crate's README is its entry point:
   primitive validation rules.
 - [coconsole-testing](crates/coconsole-testing/README.md) — consumer testing
   support.
+- [coconsole-prompter](crates/coconsole-prompter/README.md) — backend-agnostic
+  interactive prompt abstraction and adapters.
 - [coconsole-cli](crates/coconsole-cli/README.md) — developer CLI.
 
 ## What this repository does not do
 
 - It is not a released API: version 0.0.0, no crates.io publication yet.
-- No TUI and no mandatory Tokio.
+- No TUI and no mandatory Tokio or prompt backend.
 
 ## License
 
