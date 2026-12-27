@@ -74,10 +74,13 @@ cancellation directly. A cancellation reported by a backend as
 `PromptError::Cancelled` maps to `confirmation_declined` (exit 130).
 
 Cancellation is observed by `LinePrompter` before writing, after writing,
-and after a blocking read returns; a read that is already blocked is not
-interrupted and completes (or reaches EOF) first. `CliclackPrompter`
-cannot observe cancellation itself, so callers must check
-`Console::is_cancelled()` before invoking it. Progress and spinner
+and during a blocking read: `Console::read_line` (which backs
+`LinePrompter` when it runs on a `Console`) polls the invocation's
+cancellation token while the read is in flight and returns `Interrupted`
+(mapped to `Cancelled`) instead of waiting for EOF/input. Other
+`PromptTerminal` implementations may still block until EOF/input.
+`CliclackPrompter` cannot observe cancellation itself, so callers must
+check `Console::is_cancelled()` before invoking it. Progress and spinner
 handles are not cancelled automatically; callers stop them explicitly.
 
 See the
@@ -147,6 +150,10 @@ but never bindable to a handler; parse failures always stay on the text path.
   `ServiceKey`, `ServiceLifetime`,
   `RegistrationFailure`, `Services`, `SyncTransientConstructor`,
   `TraitResolveError`, `TypedInvokeError`.
+- From `coconsole-prompter` (feature `prompter`): `Prompter`,
+  `PromptTerminal`, `PromptError`, `LinePrompter`, `CliclackPrompter`,
+  `InputOptions`, `PasswordOptions`, `AutocompleteOptions`,
+  `SelectOption`, `SpinnerHandle`, `ProgressHandle`.
 - `coconsole::prelude` re-exports the everyday surface; it is a convenience,
   not a closed list.
 
@@ -154,6 +161,7 @@ but never bindable to a handler; parse failures always stay on the text path.
 
 | Feature | Effect |
 | --- | --- |
+| `prompter` | Interactive prompts (`Console::confirm`/`input`/...) and re-exported `coconsole-prompter` types; default adapter is cliclack (default) |
 | `json` | Reserved `--json` global flag and machine rendering (serde-backed) |
 | `tokio` | Enables the Tokio dependency and captured-runtime machinery; no flavor change by itself |
 | `tokio-multithread` | Declarative multi-thread opt-in for captured execution (implies `tokio`) |
@@ -165,7 +173,8 @@ but never bindable to a handler; parse failures always stay on the text path.
 | `daemon` | Daemon control scope: shared shutdown/reload tokens and one loop helper |
 | `middleware` | Typed per-command middleware (`Next`, `Outcome`) |
 
-The default set is empty: text only, no Tokio.
+The default set enables `prompter` (interactive prompts via cliclack); Tokio
+remains opt-in.
 
 ## Limits
 
@@ -179,7 +188,9 @@ The default set is empty: text only, no Tokio.
   a nested runtime, never creates one.
 - No `#[globals]` or `#[cancellation]` inside `Args` fields: they are command
   parameters; shared flags use a flag-only globals group.
-- No configuration loading yet: `coconsole-config` is not wired into the facade.
+- No framework-owned configuration loading: the `config` feature re-exports
+  `coconsole-config` as `coconsole::config`, but the facade loads no
+  configuration; consumers assemble their own layers.
 - No framework-owned loop, scheduler or supervisor for persistent applications;
   the consumer owns them.
 - `__internal` is a coordinated generated-code ABI, not a supported extension

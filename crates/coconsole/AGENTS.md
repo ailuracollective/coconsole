@@ -11,7 +11,8 @@ Rules for the `coconsole` facade crate. Read the root
 - Normal internal dependencies: `coconsole-core`, `coconsole-container`,
   `coconsole-macros`; `coconsole-config` is an optional normal dependency
   behind the `config` feature (re-export only; the facade loads no
-  configuration).
+  configuration); `coconsole-prompter` is an optional normal dependency
+  behind the `prompter` feature (enabled by default).
   The allowlist is
   crate boundaries.
 - Module map and rationale: [design notes](docs/design.md).

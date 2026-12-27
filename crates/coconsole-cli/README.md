@@ -60,9 +60,9 @@ overwritten, and the command fails instead.
 - [Crate design notes](docs/design.md) — status, role and invariants.
 - [Crate reference](docs/reference.md) — the binary's exact behavior.
 - [Template architectures](docs/templates.md) — project layouts and tiers.
-- Crate boundaries — allowed
+- [Crate boundaries](../../AGENTS.md) — allowed
   dependency graph.
-- Development — toolchain setup.
+- [Development](../../AGENTS.md#commands) — toolchain setup.
 
 ## What this crate does not do
 

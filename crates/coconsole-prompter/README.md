@@ -34,9 +34,12 @@ cargo test -p coconsole-prompter --all-features --locked
   `cliclack`) by default.
 - **Cancellation is cooperative and thread-local**:
   `PromptTerminal::is_cancelled` defaults to `false`. `LinePrompter` consults it
-  before and after each blocking read; `CliclackPrompter` relies on its caller's
-  pre-call check. A prompt invoked from a thread that did not run the dispatch
-  (or between async poll segments) observes `false`.
+  before writing, after writing and after a blocking read returns; when backed
+  by `coconsole::Console`, a blocking read is polled for cancellation and
+  returns `Interrupted` (mapped to `Cancelled`) instead of waiting for
+  EOF/input. `CliclackPrompter` relies on its caller's pre-call check. A
+  prompt invoked from a thread that did not run the dispatch (or between
+  async poll segments) observes `false`.
 
 ## License
 

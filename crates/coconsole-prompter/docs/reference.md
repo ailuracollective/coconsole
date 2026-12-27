@@ -95,8 +95,10 @@ uses static `AutocompleteOptions::suggestions`, and returns
 
 - `PromptTerminal::is_cancelled` defaults to `false`; backends consult it
   at the points noted above. A blocking `read_line` is not interrupted
-  by cancellation: the read runs to completion (or EOF) and the
-  cancellation is observed afterwards.
+  by cancellation for arbitrary `PromptTerminal` implementations: the read
+  runs to completion (or EOF) and the cancellation is observed afterwards.
+  `coconsole::Console` overrides this and polls cancellation while the
+  read is in flight, returning `Interrupted` (mapped to `Cancelled`).
 - `LinePrompter` performs no interactivity detection and owns no streams;
   it relies entirely on the supplied `PromptTerminal`.
 - `CliclackPrompter` uses `cliclack`'s own process-terminal I/O and

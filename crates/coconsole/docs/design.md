@@ -6,8 +6,9 @@ is the entry point.
 ## What the crate owns
 
 The declarative public surface and the wiring behind it: composition, parsing
-through Clap, dispatch, the single output pipeline, console streams, hooks and
-the optional runtime integrations.
+through Clap, dispatch, the single output pipeline, console streams, hooks,
+interactive prompts (via `coconsole-prompter`) and the optional runtime
+integrations.
 
 ## Module map
 
@@ -49,6 +50,7 @@ the optional runtime integrations.
 
 | Feature | Effect |
 | --- | --- |
+| `prompter` | Interactive prompts (`Console::confirm`/`input`/...) and re-exported `coconsole-prompter` types; default adapter is cliclack (default) |
 | `json` | Machine rendering and the reserved `--json` global flag (serde-backed) |
 | `tokio` | Enables Tokio dependency and captured-runtime machinery; no flavor change by itself |
 | `tokio-multithread` | Opt-in multi-thread flavor for captured execution (implies `tokio`) |
@@ -80,7 +82,8 @@ the optional runtime integrations.
   `confirmation_declined` + `"invocation cancelled"` error for callers
   that report cancellation directly.
 
-The default feature set is empty: text-only, no Tokio.
+The default feature set enables `prompter` (interactive prompts via
+cliclack); Tokio remains opt-in.
 
 ## Invariants
 

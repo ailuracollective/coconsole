@@ -30,10 +30,10 @@ the token via `Console::builder().cancellation_token(...)`.
 - [Tutorial](docs/tutorial.md) — build one application step by step.
 - [How-to guides](docs/how-to.md) — one task per recipe.
 - [Crate testing](docs/testing.md) — test layers, fixtures and commands.
-- Architecture and crate boundaries —
+- [Architecture and crate boundaries](../../AGENTS.md) —
   workspace split and dependency rules.
-- Development and
-  quality checks — toolchain and commands.
+- [Development and quality checks](../../AGENTS.md#commands) —
+  toolchain and commands.
 
 ## What this crate does not do
 
@@ -44,6 +44,8 @@ the token via `Console::builder().cancellation_token(...)`.
   `tokio` feature is enabled.
 - **No mandatory Tokio**: builds without the `tokio` feature resolve no Tokio
   dependency.
+- **No mandatory prompt backend**: the `prompter` feature is enabled by
+  default but can be disabled with `--no-default-features`.
 - **No manual argument groups**: `#[args]` is supported only on
   `#[derive(Args)]` types; a handwritten binder or metadata provider is not a
   supported declaration path.
