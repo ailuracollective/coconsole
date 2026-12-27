@@ -62,7 +62,8 @@ pub fn command_output(item: TokenStream) -> TokenStream {
 
 /// Declares a command on a function, or a named reuse on a unit struct.
 /// `#[command(hooks = [module, ...])]` attaches lifecycle hook modules
-/// declared with [`before`], [`after`], or [`finally`] to this command only;
+/// declared with [`after`] or [`finally`] to this command only (`before`
+/// hooks are not allowed on a single command: use [`middleware`] instead);
 /// they compose with application-wide hooks in registration order
 /// (application-wide first, then the listed command hooks). A duplicate
 /// `(kind, name)` in that list is rejected when commands compose.
@@ -208,8 +209,9 @@ pub fn console(_args: TokenStream, _item: TokenStream) -> TokenStream {
 /// `#[cancellation] token: CancellationToken`; command input markers,
 /// `#[context]`, borrowed or opaque parameters are rejected. The generated
 /// companion module exposes `invoke::<T>`, composed by
-/// `#[command(middleware = [module, ...])]`, outermost first. Async
-/// middleware and middleware on async handlers are not supported yet.
+/// `#[command(middleware = [module, ...])]`, outermost first. Middleware may
+/// be synchronous or asynchronous; an async handler requires async middleware
+/// and a sync handler requires sync middleware.
 ///
 /// The facade's `middleware` feature must be enabled: the expansion names
 /// `Next` and `Outcome`, which the facade gates on it.
@@ -323,9 +325,9 @@ fn expand_service(
 /// infallible. Hooks receive no command inputs and cannot request
 /// cancellation. The generated `<name>::HOOK` companion registers through
 /// `Hooks::register` for every invocation, or through
-/// `#[command(hooks = [name, ...])]` for one command only: before hooks then
-/// run in registration order before the handler, and a failure prevents
-/// handler execution.
+/// `#[command(hooks = [name, ...])]` for one command only: after and finally
+/// hooks run in registration order around the handler; before hooks are not
+/// allowed on a single command (use [`middleware`] instead).
 #[proc_macro_attribute]
 pub fn before(args: TokenStream, item: TokenStream) -> TokenStream {
     expand_hook(args, item, "before")

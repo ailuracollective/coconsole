@@ -47,7 +47,7 @@ names add a second axis (`group_with_aliases`).
 | `ExecutionMode` | Typed sync/async boundary of a declaration; `ExecutionContext::mode()` reports it. |
 | `RegistrationError` | Rejected declarations: duplicate or invalid spellings, misplaced globals, inherited collisions, and invalid command-scoped hooks (`InvalidHooks`). |
 | `Hooks`, `HookSet`, `HookEntry`, `HookRegistrationError` | Public assembly layer for hooks: `Hooks::default()`, `register` and `compose` publish a validated `HookSet`; `#[hooks]`/`app!` remain canonical. |
-| `HookKind`, `LifecyclePhase` | Phase names from `coconsole-core`. Hooks are application-wide through `Application::hooks(HookSet)` (`#[hooks]`/`app!`) and command-scoped through `#[command(hooks = [...])]`; a command's hooks run only for that leaf and compose after the application-wide set (before order; reverse for after/finally). |
+| `HookKind`, `LifecyclePhase` | Phase names from `coconsole-core`. Hooks are application-wide through `Application::hooks(HookSet)` (`#[hooks]`/`app!`) and command-scoped through `#[command(hooks = [...])]` (only `after` and `finally`; `before` is not allowed on a single command, use middleware); a command's hooks run only for that leaf and compose after the application-wide set (before order; reverse for after/finally). |
 
 ## Console
 

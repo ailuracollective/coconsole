@@ -91,8 +91,10 @@ impl Application {
 
     /// Supplies the validated lifecycle hook set for every invocation.
     ///
-    /// These hooks are application-wide; a command can add hooks of its own
-    /// with `#[command(hooks = [module, ...])]`. For a command that does, the
+    /// These hooks are application-wide; a command can add `after` or
+    /// `finally` hooks of its own with `#[command(hooks = [module, ...])]`
+    /// (`before` hooks are not allowed on a single command: use middleware).
+    /// For a command that does, the
     /// active registration order is this set first, then the command's hooks
     /// in listed order: before hooks run application-wide first, while after
     /// and finally hooks run in reverse (command hooks first).

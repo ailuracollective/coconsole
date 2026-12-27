@@ -16,7 +16,7 @@ pub use crate::{
     before, cli, command, commands, compose_hooks, compose_services, finally, hooks, middleware,
     service, services, singleton, test_service, test_singleton,
 };
+#[cfg(feature = "middleware")]
+pub use crate::{AsyncNext, Next, Outcome};
 #[cfg(feature = "daemon")]
 pub use crate::{Daemon, Reload, Shutdown};
-#[cfg(feature = "middleware")]
-pub use crate::{Next, Outcome};

@@ -152,6 +152,13 @@ fn input_marker<T>(#[next] next: Next<'_, T>, #[positional] value: String) -> Ou
     next.run()
 }
 
+// Cancellation observer is read-only: cancel() is not available.
+#[middleware]
+fn observer_cancels<T>(#[next] next: Next<'_, T>, #[cancellation] obs: CancellationObserver) -> Outcome<T> {
+    obs.cancel();
+    next.run()
+}
+
 // Parameter tail shared with hooks.
 #[middleware]
 fn mentions_output<T>(#[next] next: Next<'_, T>, state: Vec<T>) -> Outcome<T> {

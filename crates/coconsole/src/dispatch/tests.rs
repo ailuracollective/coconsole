@@ -653,6 +653,7 @@ fn record_sync_handler(
     _bound: Option<Box<dyn Any>>,
     _services: Option<&Registry>,
     _token: Arc<dyn CancellationSource>,
+    _context: &crate::execution::ExecutionContext,
     _output_mode: crate::output::OutputMode,
 ) -> Result<Box<dyn Any>, CommandError> {
     record_call("handler");
@@ -667,6 +668,7 @@ fn cancelling_async_handler<'a>(
     _bound: Option<Box<dyn Any>>,
     _services: Option<&'a Registry>,
     token: Arc<dyn CancellationSource>,
+    _context: &'a crate::execution::ExecutionContext,
     _output_mode: crate::output::OutputMode,
 ) -> HandlerFuture<'a> {
     Box::pin(async move {
@@ -790,6 +792,7 @@ fn record_async_handler<'a>(
     _bound: Option<Box<dyn Any>>,
     _services: Option<&'a Registry>,
     _token: Arc<dyn CancellationSource>,
+    _context: &'a crate::execution::ExecutionContext,
     _output_mode: crate::output::OutputMode,
 ) -> HandlerFuture<'a> {
     Box::pin(async move {

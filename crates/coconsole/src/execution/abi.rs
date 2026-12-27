@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use super::cancellation::CancellationSource;
 use crate::core_contracts::error::CommandError;
+use crate::execution::context::ExecutionContext;
 use crate::output::OutputMode;
 use crate::parser::Invocation;
 use coconsole_container::Registry;
@@ -45,6 +46,7 @@ pub type SyncAdapter = fn(
     Option<Box<dyn Any>>,
     Option<&Registry>,
     Arc<dyn CancellationSource>,
+    &ExecutionContext,
     OutputMode,
 ) -> Result<Box<dyn Any>, CommandError>;
 
@@ -61,6 +63,7 @@ pub type AsyncAdapter = for<'a> fn(
     Option<Box<dyn Any>>,
     Option<&'a Registry>,
     Arc<dyn CancellationSource>,
+    &'a ExecutionContext,
     OutputMode,
 ) -> Pin<
     Box<dyn Future<Output = Result<Box<dyn Any>, CommandError>> + Send + 'a>,

@@ -1,16 +1,11 @@
 use ::renamed_facade::prelude::*;
 
-#[before]
-fn observe() -> Result<(), CommandError> {
-    Ok(())
-}
-
 #[after]
 fn note(#[context] _context: ExecutionContext) -> Result<(), CommandError> {
     Ok(())
 }
 
-#[command(hooks = [observe, note])]
+#[command(hooks = [note])]
 fn run() -> String {
     "ok".to_string()
 }

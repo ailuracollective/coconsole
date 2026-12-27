@@ -9,14 +9,16 @@
 //! through [`Hooks`] preserves registration order in a validated
 //! [`HookSet`], which applications supply through
 //! [`Application::hooks`](crate::Application::hooks), or which a command
-//! attaches to itself with `#[command(hooks = [module, ...])]`. Command-scoped
-//! hooks run only for that command and compose after the application-wide set
-//! in registration order: before hooks run application-wide first, then the
-//! command's hooks; after and finally hooks run in reverse (command hooks
-//! first, then application-wide). Before hooks are dispatched in registration
-//! order before the handler; after hooks are dispatched in reverse
-//! registration order once the handler outcome exists; finally hooks run in
-//! reverse registration order on every initiated lifecycle path.
+//! attaches to itself with `#[command(hooks = [module, ...])]` (only
+//! `after` and `finally` hooks; `before` hooks are not allowed on a single
+//! command, use middleware instead). Command-scoped
+//! hooks run only for that command and compose after the application-wide set:
+//! application-wide before hooks run first; after and finally hooks run in
+//! reverse (command hooks first, then application-wide). Before hooks are
+//! dispatched in registration order before the handler; after hooks are
+//! dispatched in reverse registration order once the handler outcome exists;
+//! finally hooks run in reverse registration order on every initiated
+//! lifecycle path.
 
 use std::future::Future;
 use std::pin::Pin;
@@ -292,6 +294,14 @@ pub enum HookRegistrationError {
         /// The disputed lifecycle kind.
         kind: HookKind,
         /// The disputed Rust function name.
+        name: &'static str,
+    },
+    /// A before-hook was attached to a single command; use middleware instead.
+    #[error(
+        "before hook '{name}' cannot be attached to a command; use middleware for per-command before logic"
+    )]
+    BeforeHookNotAllowedOnCommand {
+        /// The disputed hook's declared name.
         name: &'static str,
     },
 }

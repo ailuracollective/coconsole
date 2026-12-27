@@ -31,11 +31,8 @@ fn global_finally() -> Result<(), CommandError> {
 }
 
 #[before]
-fn scoped_before(label: String, #[context] context: ExecutionContext) -> Result<(), CommandError> {
-    common::record(format!(
-        "scoped before {label}:{}",
-        context.command_path().join("/")
-    ));
+fn scoped_before() -> Result<(), CommandError> {
+    common::record("scoped before");
     Ok(())
 }
 
@@ -51,25 +48,13 @@ fn scoped_finally() -> Result<(), CommandError> {
     Ok(())
 }
 
-#[before]
-fn reject() -> Result<(), CommandError> {
-    common::record("reject");
-    Err(CommandError::general("blocked by command hook"))
-}
-
-#[finally]
-fn reject_finally() -> Result<(), CommandError> {
-    common::record("reject finally");
-    Ok(())
-}
-
-#[command(hooks = [scoped_before, scoped_after, scoped_finally])]
+#[command(hooks = [scoped_after, scoped_finally])]
 fn work() -> String {
     common::record("handler");
     "done".to_string()
 }
 
-#[command(hooks = [scoped_before, scoped_after, scoped_finally])]
+#[command(hooks = [scoped_after, scoped_finally])]
 async fn async_work() -> String {
     common::record("async handler");
     "async done".to_string()
@@ -81,14 +66,13 @@ fn other() -> String {
     "other".to_string()
 }
 
-#[command(hooks = [reject, reject_finally])]
-fn blocked() -> String {
-    common::record("blocked handler");
-    "never".to_string()
-}
-
-#[command(hooks = [scoped_before, scoped_before])]
+#[command(hooks = [scoped_after, scoped_after])]
 fn duplicate() {}
+
+#[command(hooks = [scoped_before])]
+fn before_cmd() -> String {
+    "no".to_string()
+}
 
 fn global_hooks() -> HookSet {
     Hooks::compose(|hooks| {
@@ -109,7 +93,6 @@ fn app() -> App {
             commands.register(async_work::COMMAND);
         });
         commands.register(other::COMMAND);
-        commands.register(blocked::COMMAND);
     })
     .unwrap();
     Application::new("tool")
@@ -129,7 +112,6 @@ fn scoped_hooks_run_only_for_their_command_and_nest_inside_global_hooks() {
         common::take_calls(),
         [
             "global before",
-            "scoped before svc:task/work",
             "handler",
             "scoped after",
             "global after",
@@ -162,28 +144,10 @@ fn scoped_hooks_also_run_on_the_async_dispatch_path() {
         common::take_calls(),
         [
             "global before",
-            "scoped before svc:task/async-work",
             "async handler",
             "scoped after",
             "global after",
             "scoped finally",
-            "global finally",
-        ]
-    );
-}
-
-#[test]
-fn failing_scoped_before_skips_the_handler_and_still_finalizes() {
-    let _serial = common::lock_serial();
-    let outcome = app().capture(["tool", "blocked"]).run();
-    assert_eq!(outcome.exit_code, std::process::ExitCode::FAILURE);
-    assert!(outcome.stderr.contains("blocked by command hook"));
-    assert_eq!(
-        common::take_calls(),
-        [
-            "global before",
-            "reject",
-            "reject finally",
             "global finally",
         ]
     );
@@ -207,7 +171,6 @@ fn standalone_root_runs_its_declared_hooks() {
         common::take_calls(),
         [
             "global before",
-            "scoped before svc:",
             "handler",
             "scoped after",
             "global after",
@@ -232,12 +195,7 @@ fn command_hooks_run_without_an_application_wide_set() {
     assert_eq!(outcome.stdout, "done\n");
     assert_eq!(
         common::take_calls(),
-        [
-            "scoped before svc:",
-            "handler",
-            "scoped after",
-            "scoped finally",
-        ]
+        ["handler", "scoped after", "scoped finally",]
     );
 
     let outcome = app.capture(["tool", "--help"]).run();
@@ -253,8 +211,8 @@ fn duplicate_scoped_hooks_are_rejected_at_composition() {
         RegistrationError::InvalidHooks {
             command: "duplicate",
             source: HookRegistrationError::DuplicateRegistration {
-                kind: HookKind::Before,
-                name: "scoped_before",
+                kind: HookKind::After,
+                name: "scoped_after",
             },
         }
     );
@@ -273,9 +231,21 @@ fn duplicate_scoped_hooks_are_rejected_at_composition() {
         RegistrationError::InvalidHooks {
             command: "duplicate",
             source: HookRegistrationError::DuplicateRegistration {
-                kind: HookKind::Before,
-                name: "scoped_before",
+                kind: HookKind::After,
+                name: "scoped_after",
             },
+        }
+    ));
+}
+
+#[test]
+fn before_hook_on_command_is_rejected_at_composition() {
+    let error = Commands::compose(|commands| commands.register(before_cmd::COMMAND)).unwrap_err();
+    assert!(matches!(
+        error,
+        RegistrationError::InvalidHooks {
+            source: HookRegistrationError::BeforeHookNotAllowedOnCommand { .. },
+            ..
         }
     ));
 }

@@ -22,6 +22,7 @@ pub(crate) fn ok_sync(
     _bound: Option<Box<dyn Any>>,
     _services: Option<&Registry>,
     _cancellation: Arc<dyn CancellationSource>,
+    _context: &crate::execution::ExecutionContext,
     _output_mode: OutputMode,
 ) -> Result<Box<dyn Any>, CommandError> {
     Ok(Box::new("ok"))

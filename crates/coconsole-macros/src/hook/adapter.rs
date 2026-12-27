@@ -36,6 +36,8 @@ pub(super) fn adapter(
                     name,
                     ty,
                     cancellation: *cancellation,
+                    cancellation_observer: true,
+                    cancellation_from_source: false,
                     context: *context,
                 })
             },
