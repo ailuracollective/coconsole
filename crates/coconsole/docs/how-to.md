@@ -547,6 +547,7 @@ hooks within one command are rejected when the commands compose.
 A per-command before hook becomes a middleware:
 
 Before:
+
 ```rust
 #[before]
 fn check() -> Result<(), CommandError> { Ok(()) }
@@ -556,6 +557,7 @@ fn guarded() -> String { "ok".to_string() }
 ```
 
 After:
+
 ```rust
 #[middleware]
 fn check<T>(#[next] next: Next<'_, T>) -> Outcome<T> {
