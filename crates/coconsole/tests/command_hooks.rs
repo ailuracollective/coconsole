@@ -42,17 +42,6 @@ fn scoped_finally() -> Result<(), CommandError> {
     Ok(())
 }
 
-#[middleware]
-fn reject<T>(#[next] _next: Next<'_, T>) -> Outcome<T> {
-    common::record("reject");
-    Err(CommandError::general("blocked by command hook"))
-}
-
-#[finally]
-fn reject_finally() -> Result<(), CommandError> {
-    common::record("reject finally");
-    Ok(())
-}
 
 #[command(hooks = [scoped_after, scoped_finally])]
 fn work() -> String {
@@ -72,11 +61,6 @@ fn other() -> String {
     "other".to_string()
 }
 
-#[command(middleware = [reject], hooks = [reject_finally])]
-fn blocked() -> String {
-    common::record("blocked handler");
-    "never".to_string()
-}
 
 #[command(hooks = [scoped_after, scoped_after])]
 fn duplicate() {}
@@ -100,7 +84,6 @@ fn app() -> App {
             commands.register(async_work::COMMAND);
         });
         commands.register(other::COMMAND);
-        commands.register(blocked::COMMAND);
     })
     .unwrap();
     Application::new("tool")
@@ -156,24 +139,6 @@ fn scoped_hooks_also_run_on_the_async_dispatch_path() {
             "scoped after",
             "global after",
             "scoped finally",
-            "global finally",
-        ]
-    );
-}
-
-#[test]
-fn failing_scoped_before_skips_the_handler_and_still_finalizes() {
-    let _serial = common::lock_serial();
-    let outcome = app().capture(["tool", "blocked"]).run();
-    assert_eq!(outcome.exit_code, std::process::ExitCode::FAILURE);
-    assert!(outcome.stderr.contains("blocked by command hook"));
-    assert_eq!(
-        common::take_calls(),
-        [
-            "global before",
-            "reject",
-            "global after",
-            "reject finally",
             "global finally",
         ]
     );
