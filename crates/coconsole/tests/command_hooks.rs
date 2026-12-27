@@ -42,7 +42,6 @@ fn scoped_finally() -> Result<(), CommandError> {
     Ok(())
 }
 
-
 #[command(hooks = [scoped_after, scoped_finally])]
 fn work() -> String {
     common::record("handler");
@@ -60,7 +59,6 @@ fn other() -> String {
     common::record("other handler");
     "other".to_string()
 }
-
 
 #[command(hooks = [scoped_after, scoped_after])]
 fn duplicate() {}
