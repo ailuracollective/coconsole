@@ -294,6 +294,14 @@ pub enum HookRegistrationError {
         /// The disputed Rust function name.
         name: &'static str,
     },
+    /// A before-hook was attached to a single command; use middleware instead.
+    #[error(
+        "before hook '{name}' cannot be attached to a command; use middleware for per-command before logic"
+    )]
+    BeforeHookNotAllowedOnCommand {
+        /// The disputed hook's declared name.
+        name: &'static str,
+    },
 }
 
 /// A typed hook invoker: the single [`Invoker`] contract shared with

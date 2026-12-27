@@ -92,7 +92,14 @@ pub(crate) fn invoke(dispatch: SyncDispatch<'_>) -> DispatchOutcome {
         if let Err(error) = advance_phase(&mut phase, LifecyclePhase::Handler) {
             return (Err(error), Vec::new());
         }
-        let returned = adapter(input, bound, services, cancellation.clone(), output_mode);
+        let returned = adapter(
+            input,
+            bound,
+            services,
+            cancellation.clone(),
+            context,
+            output_mode,
+        );
         // The handler outcome now exists, which is the `After` boundary:
         // after hooks observe it in reverse registration order here. The
         // primary outcome is returned verbatim below; after failures are

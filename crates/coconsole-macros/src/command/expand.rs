@@ -157,9 +157,17 @@ pub(crate) fn expand(args: TokenStream, mut function: ItemFn) -> Result<TokenStr
                 #facade::HookSet,
                 #facade::HookRegistrationError,
             > {
-                #facade::Hooks::compose(|hooks| {
+                let set = #facade::Hooks::compose(|hooks| {
                     #(#hook_registrations)*
-                })
+                })?;
+                if let Some(entry) = set.for_kind(#facade::HookKind::Before).next() {
+                    return ::core::result::Result::Err(
+                        #facade::HookRegistrationError::BeforeHookNotAllowedOnCommand {
+                            name: entry.declared_name(),
+                        },
+                    );
+                }
+                ::core::result::Result::Ok(set)
             }
         }
     };

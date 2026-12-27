@@ -30,12 +30,15 @@ struct MiddlewareParameter {
     ty: Type,
     next: bool,
     cancellation: bool,
+    cancellation_observer: bool,
+    context: bool,
 }
 
 fn expand(mut function: ItemFn) -> syn::Result<TokenStream> {
     let facade = support::facade_path(function.sig.ident.span())?;
     let name = function.sig.ident.clone();
     let vis = function.vis.clone();
+    let context = syn::Ident::new("context", name.span());
 
     // Another declarative attribute would generate a second `mod <name>`.
     if let Some(activation) = function.attrs.iter().find(|attr| {
@@ -51,12 +54,7 @@ fn expand(mut function: ItemFn) -> syn::Result<TokenStream> {
         ));
     }
 
-    if let Some(asyncness) = &function.sig.asyncness {
-        return Err(support::unsupported(
-            asyncness,
-            "async middleware is not supported yet; declare a synchronous middleware",
-        ));
-    }
+    let is_async = function.sig.asyncness.is_some();
     crate::signature::validate_head(
         &function.sig,
         &crate::signature::HeadRules {
@@ -74,7 +72,7 @@ fn expand(mut function: ItemFn) -> syn::Result<TokenStream> {
         if let syn::FnArg::Typed(typed) = input {
             support::reject_foreign_param_markers(
                 &typed.attrs,
-                &["next", "cancellation"],
+                &["next", "cancellation", "context"],
                 "middleware",
             )?;
         }
@@ -82,6 +80,7 @@ fn expand(mut function: ItemFn) -> syn::Result<TokenStream> {
     let mut params = Vec::new();
     let mut next_seen = false;
     let mut cancellation_seen = false;
+    let mut context_seen = false;
     for input in &function.sig.inputs {
         let (input, binding) = crate::signature::named_typed_param(
             input,
@@ -91,6 +90,8 @@ fn expand(mut function: ItemFn) -> syn::Result<TokenStream> {
         )?;
         let mut is_next = false;
         let mut is_cancellation = false;
+        let mut cancellation_observer = false;
+        let mut is_context = false;
         for attr in &input.attrs {
             if attr.path().is_ident("next") {
                 support::require_bare_marker(attr, "use bare #[next]")?;
@@ -100,7 +101,7 @@ fn expand(mut function: ItemFn) -> syn::Result<TokenStream> {
                         "declare only one #[next] parameter",
                     ));
                 }
-                if !next_type_argument(&input.ty, &output) {
+                if !next_type_argument(&input.ty, &output, is_async) {
                     return Err(support::unsupported(
                         &input.ty,
                         "the #[next] parameter must be Next<'_, T> for the middleware's type parameter T",
@@ -119,19 +120,35 @@ fn expand(mut function: ItemFn) -> syn::Result<TokenStream> {
                         "declare only one #[cancellation] parameter",
                     ));
                 }
-                if !crate::signature::is_cancellation_token_type(&input.ty) {
+                if crate::signature::is_cancellation_token_type(&input.ty) {
+                    // writable token (default)
+                } else if crate::signature::is_cancellation_observer_type(&input.ty) {
+                    cancellation_observer = true;
+                } else {
+                    let _ = &input.ty;
                     return Err(support::unsupported(
                         &input.ty,
-                        "the #[cancellation] middleware parameter must be a CancellationToken",
+                        "the #[cancellation] middleware parameter must be a CancellationToken or CancellationObserver",
                     ));
                 }
                 cancellation_seen = true;
                 is_cancellation = true;
             } else if attr.path().is_ident("context") {
-                return Err(support::unsupported(
-                    attr,
-                    "middleware does not receive the invocation context; use a lifecycle hook",
-                ));
+                support::require_bare_marker(attr, "use bare #[context]")?;
+                if context_seen {
+                    return Err(support::unsupported(
+                        attr,
+                        "declare only one #[context] parameter",
+                    ));
+                }
+                if !crate::signature::is_execution_context_type(&input.ty) {
+                    return Err(support::unsupported(
+                        &input.ty,
+                        "the #[context] middleware parameter must be an ExecutionContext",
+                    ));
+                }
+                context_seen = true;
+                is_context = true;
             } else if InputMarker::from_path(attr.path()).is_some_and(InputMarker::is_command_input)
             {
                 return Err(support::unsupported(
@@ -153,6 +170,8 @@ fn expand(mut function: ItemFn) -> syn::Result<TokenStream> {
             ty: (*input.ty).clone(),
             next: is_next,
             cancellation: is_cancellation,
+            cancellation_observer,
+            context: is_context,
         });
     }
     if !next_seen {
@@ -176,7 +195,9 @@ fn expand(mut function: ItemFn) -> syn::Result<TokenStream> {
     for argument in &mut function.sig.inputs {
         if let FnArg::Typed(argument) = argument {
             argument.attrs.retain(|attr| {
-                !attr.path().is_ident("next") && !attr.path().is_ident("cancellation")
+                !attr.path().is_ident("next")
+                    && !attr.path().is_ident("cancellation")
+                    && !attr.path().is_ident("context")
             });
         }
     }
@@ -191,22 +212,24 @@ fn expand(mut function: ItemFn) -> syn::Result<TokenStream> {
                 name: &parameter.name,
                 ty: &parameter.ty,
                 cancellation: parameter.cancellation,
-                context: false,
+                cancellation_observer: parameter.cancellation_observer,
+                cancellation_from_source: true,
+                context: parameter.context,
             })
         }),
         &facade,
         &services,
         &cancellation,
-        None,
+        Some(&context),
         &found,
-        false,
+        is_async,
     )?;
     let precheck = crate::dependency::sync_precheck(
         &facade,
         &services,
         &support::declared_name(&name),
         &wired.roots,
-        false,
+        is_async,
     );
     let assertions = wired.assertions;
     let resolutions = wired.resolutions;
@@ -227,19 +250,41 @@ fn expand(mut function: ItemFn) -> syn::Result<TokenStream> {
     let locals: Vec<TokenStream> = arguments.into_iter().flatten().collect();
 
     let gates = support::conditional_attrs(&function.attrs)?;
-    let head = quote! {
-        /// The typed middleware entry consumed by
-        /// `#[command(middleware = [...])]`.
-        #[doc(hidden)]
-        pub fn invoke<__T: 'static>(
-            #next: #facade::Next<'_, __T>,
-            #services: ::core::option::Option<&#facade::services::Registry>,
-            #cancellation: ::std::sync::Arc<dyn #facade::__internal::CancellationSource>,
-        ) -> #facade::Outcome<__T> {
-            #precheck
-            #(#assertions)*
-            #(#resolutions)*
-            super::#name(#(#locals),*)
+    let head = if is_async {
+        quote! {
+            /// The typed middleware entry consumed by
+            /// `#[command(middleware = [...])]`.
+            #[doc(hidden)]
+            #[allow(unused_variables)]
+            pub async fn invoke<__T: 'static>(
+                #next: #facade::AsyncNext<'_, __T>,
+                #services: ::core::option::Option<&#facade::services::Registry>,
+                #cancellation: ::std::sync::Arc<dyn #facade::__internal::CancellationSource>,
+                #context: &#facade::__internal::ExecutionContext,
+            ) -> #facade::Outcome<__T> {
+                #precheck
+                #(#assertions)*
+                #(#resolutions)*
+                super::#name(#(#locals),*).await
+            }
+        }
+    } else {
+        quote! {
+            /// The typed middleware entry consumed by
+            /// `#[command(middleware = [...])]`.
+            #[doc(hidden)]
+            #[allow(unused_variables)]
+            pub fn invoke<__T: 'static>(
+                #next: #facade::Next<'_, __T>,
+                #services: ::core::option::Option<&#facade::services::Registry>,
+                #cancellation: ::std::sync::Arc<dyn #facade::__internal::CancellationSource>,
+                #context: &#facade::__internal::ExecutionContext,
+            ) -> #facade::Outcome<__T> {
+                #precheck
+                #(#assertions)*
+                #(#resolutions)*
+                super::#name(#(#locals),*)
+            }
         }
     };
 
@@ -327,7 +372,7 @@ fn outcome_of(ty: &Type, output: &Ident) -> bool {
     }
 }
 
-fn next_type_argument(ty: &Type, output: &Ident) -> bool {
+fn next_type_argument(ty: &Type, output: &Ident, is_async: bool) -> bool {
     let Type::Path(type_path) = support::ungroup(ty) else {
         return false;
     };
@@ -337,7 +382,8 @@ fn next_type_argument(ty: &Type, output: &Ident) -> bool {
     let Some(segment) = type_path.path.segments.last() else {
         return false;
     };
-    if segment.ident != "Next" {
+    let expected = if is_async { "AsyncNext" } else { "Next" };
+    if segment.ident != expected {
         return false;
     }
     let syn::PathArguments::AngleBracketed(arguments) = &segment.arguments else {

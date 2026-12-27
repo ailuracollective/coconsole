@@ -474,9 +474,13 @@ fn greet(#[args] args: GreetArgs) -> String {
 is the rest of the chain, and `next.path()`/`next.positionals()` read the
 normalized invocation. The
 list in `#[command(middleware = [...])]` composes at compile time, outermost
-first. Injected services resolve from the registry and `#[cancellation]`
-receives the invocation token. Middleware is synchronous today: async
-middleware and middleware on async handlers are rejected.
+first. Injected services resolve from the registry. `#[cancellation]` may be
+`CancellationToken` (writable: can request cancellation) or
+`CancellationObserver` (read-only: observe only), chosen by the parameter
+type. Middleware may be synchronous or
+asynchronous: an async handler requires async middleware (`async fn`), and a
+sync handler requires sync middleware. Mixing the two (sync middleware on an
+async handler, or async middleware on a sync handler) is a compile error.
 
 ## Add lifecycle hooks
 
@@ -520,27 +524,51 @@ Attach hooks to one command instead of the whole application with the same
 hook modules, listed on the command:
 
 ```rust
-#[before]
-fn check() -> Result<(), CommandError> {
-    Ok(())
-}
-
 #[finally]
 fn cleanup() -> Result<(), CommandError> {
     Ok(())
 }
 
-#[command(hooks = [check, cleanup])]
+#[command(hooks = [cleanup])]
 fn guarded() -> String {
     "ok".to_string()
 }
 ```
 
-`#[command(hooks = [...])]` runs those hooks only for that command. They
-compose with the application-wide set: application-wide before hooks run
-first, then the command's before hooks in listed order; after and finally
-hooks run in reverse (command hooks first, then application-wide). Duplicate
+`#[command(hooks = [...])]` runs those hooks only for that command. Before
+hooks are not allowed on a single command: use `#[middleware]` for per-command
+before logic (it is typed around the handler output and composes at compile
+time). Application-wide before hooks still run first. After and finally hooks
+run in reverse (command hooks first, then application-wide). Duplicate
 hooks within one command are rejected when the commands compose.
+
+### Migrate per-command before hooks to middleware
+
+A per-command before hook becomes a middleware:
+
+Before:
+```rust
+#[before]
+fn check() -> Result<(), CommandError> { Ok(()) }
+
+#[command(hooks = [check])]
+fn guarded() -> String { "ok".to_string() }
+```
+
+After:
+```rust
+#[middleware]
+fn check<T>(#[next] next: Next<'_, T>) -> Outcome<T> {
+    // before logic here
+    next.run()
+}
+
+#[command(middleware = [check])]
+fn guarded() -> String { "ok".to_string() }
+```
+
+Application-wide before hooks (`Application::hooks`) are unchanged: they remain
+the mechanism for global cross-cutting logic, including before the handler.
 
 ## Plan a destructive command
 

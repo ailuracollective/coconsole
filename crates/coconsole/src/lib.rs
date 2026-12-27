@@ -60,7 +60,7 @@ pub use commands::command_output::CommandOutput;
 #[cfg(feature = "daemon")]
 pub use daemon::{Daemon, Reload, Shutdown};
 #[cfg(feature = "middleware")]
-pub use middleware::{Next, Outcome};
+pub use middleware::{AsyncNext, Next, Outcome};
 
 #[cfg(feature = "config")]
 pub use coconsole_config as config;

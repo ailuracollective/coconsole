@@ -120,8 +120,9 @@ handler output and takes one `#[next] Next<'_, T>` parameter. The generated
 companion module exposes `invoke::<T>`, and
 `#[command(middleware = [module, ...])]` composes the listed middleware
 modules, outermost first. Injected services resolve from the registry and
-`#[cancellation]` receives the invocation token. Async middleware and
-middleware on async handlers are not supported yet.
+`#[cancellation]` receives the invocation token. Middleware may be
+synchronous or asynchronous; an async handler requires async middleware and a
+sync handler requires sync middleware. Mixing the two is a compile error.
 
 The facade's `middleware` feature must be enabled: the expansion names `Next`
 and `Outcome`, which the facade gates on that feature.

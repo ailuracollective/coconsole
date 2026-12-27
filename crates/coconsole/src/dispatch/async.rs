@@ -95,11 +95,24 @@ pub(crate) async fn invoke_async(dispatch: AsyncDispatch<'_>) -> DispatchOutcome
         }
         let returned = match handler {
             Handler::Async(adapter) => {
-                adapter(input, bound, services, cancellation.clone(), output_mode).await
+                adapter(
+                    input,
+                    bound,
+                    services,
+                    cancellation.clone(),
+                    &context,
+                    output_mode,
+                )
+                .await
             }
-            Handler::Sync(adapter) => {
-                adapter(input, bound, services, cancellation.clone(), output_mode)
-            }
+            Handler::Sync(adapter) => adapter(
+                input,
+                bound,
+                services,
+                cancellation.clone(),
+                &context,
+                output_mode,
+            ),
         };
         // Same `After` boundary as the synchronous path: the handler
         // outcome exists for both adapter kinds once either returns, so

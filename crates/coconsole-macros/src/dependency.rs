@@ -173,6 +173,12 @@ pub(crate) struct WiringParameter<'a> {
     /// (the invocation token, or the read-only observer for hooks) instead
     /// of a resolved service.
     pub(crate) cancellation: bool,
+    /// Whether a cancellation parameter receives the read-only observer
+    /// instead of the writable token.
+    pub(crate) cancellation_observer: bool,
+    /// Whether an observer cancellation parameter must be built from an
+    /// `Arc<dyn CancellationSource>` via `CancellationObserver::from_source`.
+    pub(crate) cancellation_from_source: bool,
     /// Whether this parameter receives a clone of the invocation context.
     pub(crate) context: bool,
 }
@@ -207,7 +213,7 @@ pub(crate) fn wire_parameters<'a>(
     facade: &Path,
     services: &Ident,
     cancellation: &Ident,
-    context: Option<&Ident>,
+    _context: Option<&Ident>,
     found: &Ident,
     asynchronous: bool,
 ) -> syn::Result<WiredParameters> {
@@ -216,7 +222,7 @@ pub(crate) fn wire_parameters<'a>(
         facade,
         services,
         cancellation,
-        context,
+        _context,
         found,
         asynchronous,
         CancellationArgument::Token,
@@ -255,10 +261,10 @@ fn wire_parameters_inner<'a>(
     facade: &Path,
     services: &Ident,
     cancellation: &Ident,
-    context: Option<&Ident>,
+    _context: Option<&Ident>,
     found: &Ident,
     asynchronous: bool,
-    cancellation_argument: CancellationArgument,
+    _cancellation_argument: CancellationArgument,
 ) -> syn::Result<WiredParameters> {
     let mut wired = WiredParameters {
         arguments: Vec::new(),
@@ -271,6 +277,8 @@ fn wire_parameters_inner<'a>(
             name,
             ty,
             cancellation: is_cancellation,
+            cancellation_observer: is_observer,
+            cancellation_from_source: from_source,
             context: is_context,
         }) = parameter
         else {
@@ -278,16 +286,22 @@ fn wire_parameters_inner<'a>(
             continue;
         };
         if is_cancellation {
-            wired.arguments.push(Some(match cancellation_argument {
-                CancellationArgument::Observer => quote!(#cancellation.clone()),
-                CancellationArgument::Token => quote!(
+            let observer = is_observer || crate::signature::is_cancellation_observer_type(ty);
+            wired.arguments.push(Some(if observer {
+                if from_source {
+                    quote!(#facade::CancellationObserver::from_source(#cancellation.clone()))
+                } else {
+                    quote!(#cancellation.clone())
+                }
+            } else {
+                quote!(
                     #facade::__internal::CancellationToken::from_source(#cancellation.clone())
-                ),
+                )
             }));
             continue;
         }
         if is_context {
-            let Some(context) = context else {
+            let Some(context) = _context else {
                 return Err(crate::support::unsupported(
                     name,
                     "the invocation context is only available to hook adapters",

@@ -208,8 +208,9 @@ pub fn console(_args: TokenStream, _item: TokenStream) -> TokenStream {
 /// `#[cancellation] token: CancellationToken`; command input markers,
 /// `#[context]`, borrowed or opaque parameters are rejected. The generated
 /// companion module exposes `invoke::<T>`, composed by
-/// `#[command(middleware = [module, ...])]`, outermost first. Async
-/// middleware and middleware on async handlers are not supported yet.
+/// `#[command(middleware = [module, ...])]`, outermost first. Middleware may
+/// be synchronous or asynchronous; an async handler requires async middleware
+/// and a sync handler requires sync middleware.
 ///
 /// The facade's `middleware` feature must be enabled: the expansion names
 /// `Next` and `Outcome`, which the facade gates on it.

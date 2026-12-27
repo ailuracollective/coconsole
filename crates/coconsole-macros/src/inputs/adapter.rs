@@ -46,12 +46,7 @@ fn adapter_impl(
     middlewares: &[Path],
     asynchronous: bool,
 ) -> Result<TokenStream> {
-    if asynchronous && let Some(middleware) = middlewares.first() {
-        return Err(support::unsupported(
-            middleware,
-            "middleware on async handlers is not supported yet; use a synchronous handler",
-        ));
-    }
+    let context = syn::Ident::new("context", handler.span());
     let services = fresh_local("services");
     let cancellation = fresh_local("cancellation");
     let found = fresh_local("services_found");
@@ -64,6 +59,8 @@ fn adapter_impl(
                     name: parameter.name,
                     ty: parameter.ty,
                     cancellation: false,
+                    cancellation_observer: false,
+                    cancellation_from_source: false,
                     context: false,
                 }),
                 _ => None,
@@ -206,13 +203,38 @@ fn adapter_impl(
         } else {
             TokenStream::new()
         };
+        // Async middleware chain: outermost first, innermost awaits the
+        // handler. Each level awaits its invoke.
+        let chained = if middlewares.is_empty() {
+            quote!(::core::result::Result::Ok(#handler(#(#handler_arguments),*).await))
+        } else {
+            middlewares.iter().rev().enumerate().fold(
+                quote!(::core::result::Result::Ok(#handler(#(#handler_arguments),*).await)),
+                |inner, (index, middleware)| {
+                    let token = fresh_local(&format!("middleware_cancellation_{index}"));
+                    quote! {
+                        {
+                            let #token = #cancellation.clone();
+                            #middleware::invoke(
+                                #facade::AsyncNext::new(#input, move |_input| ::std::boxed::Box::pin(async move { #inner })),
+                                #services,
+                                #token,
+                                #context,
+                            ).await
+                        }
+                    }
+                },
+            )
+        };
         return Ok(quote! {
             #[doc(hidden)]
+            #[allow(unused_variables)]
             fn __invoke_async<'a>(
                 #input: &'a #facade::__internal::Invocation,
                 #globals: ::core::option::Option<::std::boxed::Box<dyn ::std::any::Any>>,
                 #services: ::core::option::Option<&'a #facade::__internal::Registry>,
                 #cancellation: ::std::sync::Arc<dyn #facade::__internal::CancellationSource>,
+                #context: &'a #facade::__internal::ExecutionContext,
                 #output_mode: #facade::__internal::OutputMode,
             ) -> ::core::pin::Pin<::std::boxed::Box<dyn ::core::future::Future<Output = ::core::result::Result<::std::boxed::Box<dyn ::core::any::Any>, #facade::__internal::CommandError>> + ::core::marker::Send + 'a>> {
                 let mut #globals_opt = #globals;
@@ -224,7 +246,7 @@ fn adapter_impl(
                         #globals_unpack
                         #validation_block
                         #(#resolutions)*
-                        ::core::result::Result::Ok(#handler(#(#handler_arguments),*).await)
+                        #chained
                     }).await
                 })
             }
@@ -245,6 +267,7 @@ fn adapter_impl(
                         #facade::Next::new(#input, move |#input| #inner),
                         #services,
                         #token,
+                        #context,
                     )
                 }
             }
@@ -253,11 +276,13 @@ fn adapter_impl(
 
     Ok(quote! {
         #[doc(hidden)]
+        #[allow(unused_variables)]
         fn __invoke_sync(
             #input: &#facade::__internal::Invocation,
             #globals: ::core::option::Option<::std::boxed::Box<dyn ::std::any::Any>>,
             #services: ::core::option::Option<&#facade::__internal::Registry>,
             #cancellation: ::std::sync::Arc<dyn #facade::__internal::CancellationSource>,
+            #context: &#facade::__internal::ExecutionContext,
             #output_mode: #facade::__internal::OutputMode,
         ) -> ::core::result::Result<
             ::std::boxed::Box<dyn ::std::any::Any>,
