@@ -398,6 +398,63 @@ impl Console {
                 INPUT_UNAVAILABLE_MESSAGE,
             ));
         }
+        if self.is_cancelled() {
+            return Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "invocation cancelled",
+            ));
+        }
+
+        // A blocking read cannot be interrupted by the OS from another
+        // thread, so run it on a helper thread and poll the cancellation
+        // token. On cancellation the helper thread is detached (it
+        // finishes when the read returns or reaches EOF); `Console` is
+        // `Clone` (Arc-backed), so the captured handle stays valid.
+        let console = self.clone();
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut local = String::new();
+            let result = console.read_line_once(&mut local);
+            // Always forward whatever was appended, even on error, so a
+            // failed read keeps the partial bytes the underlying source
+            // produced (matching `BufRead::read_line` semantics).
+            let _ = sender.send((result, local));
+        });
+
+        loop {
+            match receiver.recv_timeout(std::time::Duration::from_millis(25)) {
+                Ok((Ok(read), local)) => {
+                    buf.push_str(&local);
+                    if self.is_cancelled() {
+                        return Err(io::Error::new(
+                            io::ErrorKind::Interrupted,
+                            "invocation cancelled",
+                        ));
+                    }
+                    return Ok(read);
+                }
+                Ok((Err(error), local)) => {
+                    buf.push_str(&local);
+                    return Err(error);
+                }
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                    if self.is_cancelled() {
+                        return Err(io::Error::new(
+                            io::ErrorKind::Interrupted,
+                            "invocation cancelled",
+                        ));
+                    }
+                }
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                    return Err(io::Error::other("prompt input thread disconnected"));
+                }
+            }
+        }
+    }
+
+    /// Reads one line without cancellation polling. Used by the
+    /// cancellable wrapper above.
+    fn read_line_once(&self, buf: &mut String) -> io::Result<usize> {
         lock(&self.inner.streams.input).read_line(buf)
     }
 
