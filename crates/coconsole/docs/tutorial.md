@@ -128,8 +128,9 @@ fn trace<T>(#[next] next: Next<'_, T>) -> Outcome<T> {
 Then annotate `greet` with `#[command(middleware = [trace])]`. Middleware is
 typed around the handler call: `T` is the handler's output, `Next` is the rest
 of the chain, and the list composes at compile time with the first entry
-outermost. It is declared per command and is synchronous today (async
-middleware is rejected).
+outermost. It is declared per command and may be synchronous or
+asynchronous: an async handler requires async middleware, and a sync handler
+requires sync middleware.
 
 ## 7. Compose the application
 

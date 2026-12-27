@@ -30,6 +30,12 @@ fn global_finally() -> Result<(), CommandError> {
     Ok(())
 }
 
+#[before]
+fn scoped_before() -> Result<(), CommandError> {
+    common::record("scoped before");
+    Ok(())
+}
+
 #[after]
 fn scoped_after() -> Result<(), CommandError> {
     common::record("scoped after");
@@ -62,6 +68,11 @@ fn other() -> String {
 
 #[command(hooks = [scoped_after, scoped_after])]
 fn duplicate() {}
+
+#[command(hooks = [scoped_before])]
+fn before_cmd() -> String {
+    "no".to_string()
+}
 
 fn global_hooks() -> HookSet {
     Hooks::compose(|hooks| {
@@ -223,6 +234,18 @@ fn duplicate_scoped_hooks_are_rejected_at_composition() {
                 kind: HookKind::After,
                 name: "scoped_after",
             },
+        }
+    ));
+}
+
+#[test]
+fn before_hook_on_command_is_rejected_at_composition() {
+    let error = Commands::compose(|commands| commands.register(before_cmd::COMMAND)).unwrap_err();
+    assert!(matches!(
+        error,
+        RegistrationError::InvalidHooks {
+            source: HookRegistrationError::BeforeHookNotAllowedOnCommand { .. },
+            ..
         }
     ));
 }
