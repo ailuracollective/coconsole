@@ -28,13 +28,9 @@ pub(crate) enum Kind {
 /// Remove the declaration markers (`#[positional]`/`#[option]`/`#[args]`/`#[globals]`/`#[validate]`/`#[cancellation]`) from a
 /// handler function before it is emitted.
 pub(crate) fn strip_markers(function: &mut ItemFn) {
-    for argument in &mut function.sig.inputs {
-        if let syn::FnArg::Typed(argument) = argument {
-            argument.attrs.retain(|attr| {
-                crate::signature::InputMarker::from_ident_path(attr.path()).is_none()
-                    && !attr.path().is_ident("validate")
-                    && !attr.path().is_ident("secret")
-            });
-        }
-    }
+    crate::domain::support::param_attrs(function, |attr| {
+        crate::domain::signature::InputMarker::from_ident_path(attr.path()).is_none()
+            && !attr.path().is_ident("validate")
+            && !attr.path().is_ident("secret")
+    });
 }

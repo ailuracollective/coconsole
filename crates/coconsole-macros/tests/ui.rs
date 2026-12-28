@@ -29,6 +29,7 @@ const PASS: &[&str] = &[
     "testing.rs",
     "container-gates.rs",
     "testing-doubles.rs",
+    "derive-command.rs",
 ];
 
 const FAIL: &[&str] = &[
@@ -56,6 +57,7 @@ const FAIL: &[&str] = &[
     "invalid-command-parameters.rs",
     "invalid-grammar.rs",
     "invalid-testing-doubles.rs",
+    "invalid-derive-command.rs",
 ];
 
 #[test]

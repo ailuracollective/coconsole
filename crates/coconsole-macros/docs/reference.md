@@ -8,31 +8,32 @@ Rustdoc; [design notes](design.md) describe the module layout.
 
 | Export | Kind | Helper attributes |
 | --- | --- | --- |
-| `command` | attribute | `#[positional]`, `#[option]`, `#[args]`, `#[planned]`, `#[validate]`, `#[secret]`, `#[globals]`, `#[cancellation]`, command options (`name`, `aliases`, `machine`, `reuse`, `middleware`, `hooks`) |
+| `command` | attribute | `#[positional]`, `#[option]`, `#[args]`, `#[planned]`, `#[validate]`, `#[secret]`, `#[globals]`, `#[cancellation]`, command options (`name`, `aliases`, `machine`, `middleware`, `hooks`) |
 | `middleware` | attribute | `#[next]`, `#[cancellation]` |
 | `test` | attribute | `app = path::to::factory`, `#[app]` on the single fixture parameter |
 | `test_service`, `test_singleton` | attribute | `replaces = path::to::SERVICE`; requires an inner `#[service]`/`#[singleton]` |
-| `service`, `singleton` | attribute | `#[inject(key = "...")]`, `bind(key = dyn Trait)` on `singleton` |
+| `service`, `singleton` | attribute | `#[inject(key = "...")]`, `bind(key = "dyn Trait")` on `singleton` |
 | `before`, `after`, `finally` | attribute | `#[cancellation]` (`CancellationObserver` only), `#[context]` (`ExecutionContext` only) |
 | `cli` | attribute | `#[cli(globals = FlagGroup)]`; the old name `console` always fails with a rename error |
+| `Command` | derive | `#[command(...)]` on the struct; `#[option(...)]`, `#[positional(...)]`, `#[args(...)]` on fields |
 | `Args` | derive | `#[positional]`, `#[option]`, `#[args]`, `#[planned]`, `#[validate]`, `#[secret]` |
 | `Config` | derive | `#[config(...)]`, `#[secret]`, `#[validate(...)]` |
 | `CommandOutput` | derive | `#[coconsole(json = ...)]` |
 | `services`, `commands`, `hooks` | attribute (container) | None; require an inline module |
 | `app` | function-like | `app! { ... }` composition grammar |
-| `compose_services`, `compose_hooks` | function-like | Module lists exposing `register_all` |
+| `compose_services`, `compose_commands`, `compose_hooks` | function-like | Module lists exposing `register_all` |
 
-Every `syn::Error` is converted to `compile_error!`; spans point at the
-offending tokens.
+Every macro error is converted to `compile_error!` at the entry point; spans
+point at the offending tokens. Builder failures travel as `MacroError`
+(core's `CoreError` contract over the underlying `syn::Error`).
 
 ## What each expansion produces
 
 - `#[command]` preserves the function (markers stripped), validates the
   signature, and emits sync/async adapters, typed binders, metadata
   (`CommandMetadata`, `SchemaVersion`, `PublicInput`s) and a gated companion
-  module with `COMMAND: __internal::CommandDescriptor<Declaration>`. On a unit
-  struct with `reuse = path` it emits `COMMAND` from the reused registration
-  instead. With `hooks = [module, ...]` the companion also emits a hook-set
+  module with `COMMAND: __internal::CommandDescriptor<Declaration>`. With
+  `hooks = [module, ...]` the companion also emits a hook-set
   builder attached to the descriptor; composition builds and validates it as a
   command-scoped `HookSet` (duplicates reject as
   `RegistrationError::InvalidHooks`).
@@ -44,13 +45,19 @@ offending tokens.
   `Result<(), CommandError>`. Hook `#[cancellation]` parameters must be
   `CancellationObserver` (read-only); command input markers are rejected.
 - `#[services]`, `#[commands]`, `#[hooks]` scan an inline module for tagged
-  functions and append `register_all`: `&mut Services` returning
-  `Result<(), RegistrationFailure>`, `&mut Commands`, and
-  `&mut Hooks` respectively. A `#[commands]` module nested inside another
-  registers as a group named after the module.
+  functions and append a uniform `register_all` staging each companion
+  descriptor through `RegisterDescriptor`: `&mut Services` returning
+  `Result<(), RegistrationFailure>`, `&mut Commands` returning
+  `Result<(), RegistrationError>`, and `&mut Hooks` returning
+  `Result<(), HookRegistrationError>`, respectively. A `#[commands]`
+  module nested inside another registers as a group named after the
+  module.
 - `app!` generates `build`, optional `build_sync` and one `run()` returning
   the facade's dual `Run`, calling the composition macros and
   `Commands::compose`.
+- `#[derive(Command)]` generates `COMMAND_IDENTITY` and `PUBLIC_INPUTS`
+  associated constants on the struct from its annotated fields (closed
+  `values = [...]` sets on options are embedded via `ValueSet`).
 - `#[derive(Args)]` generates `__COCONSOLE_ARGS: ArgumentGroup<Self>` (and
   `GLOBAL_FLAGS` when every field is a flag), binding positionals and flags
   and running field validation before returning `Self`.
@@ -62,11 +69,15 @@ offending tokens.
 
 ## Hidden ABI
 
-Generated code names the consumer's resolved facade alias only. The macro
-crate has no normal workspace dependency: `coconsole` and `coconsole-config`
-appear as dev-dependencies for fixtures only, and validation and configuration
-are reached through the facade's `validation` and `config` features. A new
-generated path must already be guaranteed by the facade.
+Generated code names the consumer's resolved facade alias only, plus — for
+`#[derive(Command)]` only — the consumer's resolved `coconsole-core` alias,
+whose `metadata` types the generated constants name. The macro crate depends
+on `coconsole-core` normally, but only for the shared contracts (`Builder`,
+`CoreError`, lifecycle and metadata types used at expansion time);
+`coconsole` and `coconsole-config` remain dev-dependencies for fixtures only,
+and validation and configuration are reached through the facade's
+`validation` and `config` features. A new generated path must already be
+guaranteed by the facade.
 
 ## `#[validate(...)]` grammar
 
@@ -178,6 +189,10 @@ derive that asks for it fails loudly when the facade lacks it.
 - `Args` accepts named-field, non-generic structs whose fields are
   `#[positional]`, `#[option]`, nested `#[args]` groups or one `#[planned]`
   field (ADR-39).
+- `Command` accepts named-field, non-generic structs whose fields each carry
+  exactly one of `#[option]`, `#[positional]` or `#[args]`; explicit
+  spellings and aliases must be valid CLI tokens (core's `is_cli_token` rule)
+  and are collision-checked at expansion.
 - Handler signatures reject generics, `where` clauses, `self` receivers,
   destructuring, borrowed injected services and duplicate marker attributes.
 - `#[command(machine = ...)]` accepts only literal `false`; a command cannot

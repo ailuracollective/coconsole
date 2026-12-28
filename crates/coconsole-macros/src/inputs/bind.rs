@@ -6,8 +6,8 @@ use syn::{Ident, Path, Type, spanned::Spanned};
 
 use super::metadata_gen::metadata_entry;
 use super::{Input, Kind};
-use crate::support::fresh_local;
-use crate::type_shapes::{option_argument, repeatable_element};
+use crate::domain::support::fresh_local;
+use crate::domain::type_shapes::{option_argument, repeatable_element};
 
 /// The trailing-positionals rejection shared by both binders.
 fn too_many_positionals(values: &Ident, facade: &Path) -> TokenStream {
@@ -203,10 +203,10 @@ pub(crate) fn flag_rules_check(flags: &[&Input<'_>], lookup: &Ident, facade: &Pa
         .map(|input| metadata_entry(input, facade))
         .collect();
     quote! {
-        const __COCONSOLE_FLAG_RULES: &[#facade::__internal::PublicInput<'static>] =
+        const __FLAG_RULES: &[#facade::__internal::PublicInput<'static>] =
             &[#(#entries),*];
         #facade::__internal::validate_flag_presence_only(
-            __COCONSOLE_FLAG_RULES,
+            __FLAG_RULES,
             |name| #lookup(name).is_some(),
         )?;
     }

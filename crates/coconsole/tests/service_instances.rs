@@ -28,7 +28,7 @@ impl Greeter for English {
     }
 }
 
-#[singleton(bind(view = dyn Greeter))]
+#[singleton(bind(view = "dyn Greeter"))]
 fn greeter() -> Spanish {
     Spanish
 }

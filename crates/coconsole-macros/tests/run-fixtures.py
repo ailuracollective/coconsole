@@ -35,7 +35,7 @@ path = "main.rs"
 
 [dependencies]
 {alias} = {{ package = "coconsole", path = {json.dumps((ROOT / "crates/coconsole").as_posix())}, default-features = false{features_dep} }}
-coconsole-macro-probe = {{ path = {json.dumps((TESTS / "fixtures/probe").as_posix())} }}
+coconsole-macro-probe = {{ path = {json.dumps((TESTS / "support/probe").as_posix())} }}
 {extra_deps}
 """,
         encoding="utf-8",

@@ -11,20 +11,14 @@ fn guarded() -> String {
     "guarded".to_string()
 }
 
-// The named-reuse form accepts the same option for this registration only.
-#[command(reuse = plain, name = "plain-off", machine = false)]
-struct PlainOff;
-
 fn main() {
-    // The handler's own descriptor records its refusal; the reused
-    // handler's declaration is unchanged.
+    // The handler's own descriptor records its refusal.
     assert!(guarded::COMMAND.machine_disabled());
     assert!(!plain::COMMAND.machine_disabled());
 
     let commands = Commands::compose(|commands| {
         commands.register(plain::COMMAND);
         commands.register(guarded::COMMAND);
-        commands.register(PlainOff::COMMAND);
     })
     .unwrap();
     let app = Application::new("tool").commands(commands).unwrap();
@@ -37,14 +31,5 @@ fn main() {
         .run();
     assert_eq!(outcome.exit_code, std::process::ExitCode::SUCCESS);
     assert_eq!(outcome.stdout, "guarded\n");
-    assert_eq!(outcome.stderr, "");
-
-    // The reuse registration carries its own refusal.
-    let outcome = app
-        .capture(["tool", "plain-off"])
-        .output_mode(OutputMode::Machine)
-        .run();
-    assert_eq!(outcome.exit_code, std::process::ExitCode::SUCCESS);
-    assert_eq!(outcome.stdout, "plain\n");
     assert_eq!(outcome.stderr, "");
 }

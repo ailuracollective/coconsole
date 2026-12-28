@@ -12,3 +12,17 @@ pub use coconsole_container::{
     RegistryError, ResolveError, Resolver, ServiceCompositionError, ServiceIdentityRef, ServiceKey,
     ServiceLifetime, Services, SyncTransientConstructor, TraitResolveError, TypedInvokeError,
 };
+
+impl<T: ?Sized + 'static, I: 'static + Send + Sync>
+    crate::compose::RegisterDescriptor<coconsole_container::GeneratedServiceDescriptor<T, I>>
+    for Services
+{
+    type Error = RegistrationFailure;
+
+    fn register_descriptor(
+        &mut self,
+        descriptor: coconsole_container::GeneratedServiceDescriptor<T, I>,
+    ) -> Result<(), RegistrationFailure> {
+        self.register(descriptor)
+    }
+}

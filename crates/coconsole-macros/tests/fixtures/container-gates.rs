@@ -49,9 +49,9 @@ mod hooks {
 
 fn main() {
     let mut commands = ::renamed_facade::Commands::new();
-    commands::register_all(&mut commands);
+    let _ = commands::register_all(&mut commands);
     let mut services = ::renamed_facade::services::Services::new();
     svc::register_all(&mut services).unwrap();
     let mut hooks = ::renamed_facade::Hooks::default();
-    hooks::register_all(&mut hooks);
+    let _ = hooks::register_all(&mut hooks);
 }

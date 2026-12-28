@@ -1,8 +1,8 @@
 # coconsole-core
 
 Parser- and runtime-neutral contracts for composing a console application:
-metadata, lifecycle phases, hook declaration metadata, application identity and
-outcomes.
+metadata, lifecycle phases and plans, hook declaration metadata, application
+identity, generic builder/error contracts and outcomes.
 Status: experimental
 
 ## Quick start

@@ -123,7 +123,7 @@ mod traits {
         }
     }
 
-    #[singleton(bind(reader = dyn Greeter))]
+    #[singleton(bind(reader = "dyn Greeter"))]
     pub fn english() -> English {
         English
     }

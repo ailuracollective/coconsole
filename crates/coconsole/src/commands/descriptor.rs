@@ -2,7 +2,7 @@
 //! validation against declared metadata.
 
 use crate::core_contracts::metadata::{
-    CommandMetadata, CommandName, command_identity_collisions, first_input_collision,
+    CommandMetadata, command_identity_collisions, first_input_collision,
 };
 
 use super::RegistrationError;
@@ -25,11 +25,6 @@ pub struct CommandDescriptor<D> {
     read_metadata: fn(&D) -> CommandMetadata<'static>,
     adapter: Option<SyncAdapter>,
     async_adapter: Option<AsyncAdapter>,
-    registration_name: Option<CommandName<'static>>,
-    /// Per-registration machine-mode refusal from the named-reuse form
-    /// (`#[command(machine = false)]` on the registration struct);
-    /// `None` keeps the reused handler's own declaration unchanged.
-    registration_machine_disabled: Option<bool>,
     /// The handler declaration's own machine-mode refusal
     /// (`#[command(machine = false)]` on the handler function).
     declaration_machine_disabled: bool,
@@ -48,15 +43,13 @@ impl<D> CommandDescriptor<D> {
     }
 
     pub(crate) fn metadata(&self) -> CommandMetadata<'static> {
-        (self.read_metadata)(&self.declaration).resolve_names(None, self.registration_name, None)
+        (self.read_metadata)(&self.declaration).resolve_names(None, None, None)
     }
 
-    /// Whether this leaf refuses machine output mode: the
-    /// registration's own `machine` choice when declared, otherwise
-    /// the handler declaration's.
+    /// Whether this leaf refuses machine output mode, from the
+    /// handler declaration's own `machine` choice.
     pub fn machine_disabled(&self) -> bool {
-        self.registration_machine_disabled
-            .unwrap_or(self.declaration_machine_disabled)
+        self.declaration_machine_disabled
     }
 
     /// Builds the command-scoped hook set, when the declaration attached one.
@@ -143,8 +136,6 @@ pub const fn generated_command<D>(
         read_metadata,
         adapter,
         async_adapter,
-        registration_name: None,
-        registration_machine_disabled: None,
         declaration_machine_disabled: machine_disabled,
         command_hooks: None,
     }
@@ -158,22 +149,5 @@ pub const fn generated_command_hooks<D>(
     hooks: fn() -> Result<HookSet, HookRegistrationError>,
 ) -> CommandDescriptor<D> {
     descriptor.command_hooks = Some(hooks);
-    descriptor
-}
-
-/// Applies a naming declaration emitted for composition, not a manual API.
-///
-/// `machine_disabled` carries the registration's own
-/// `#[command(machine = false)]` choice (`Some(true)` when declared,
-/// `None` when absent, leaving the reused handler's declaration
-/// unchanged for this registration).
-#[doc(hidden)]
-pub const fn generated_registration<D>(
-    mut descriptor: CommandDescriptor<D>,
-    name: &'static str,
-    machine_disabled: Option<bool>,
-) -> CommandDescriptor<D> {
-    descriptor.registration_name = Some(CommandName::new(name));
-    descriptor.registration_machine_disabled = machine_disabled;
     descriptor
 }

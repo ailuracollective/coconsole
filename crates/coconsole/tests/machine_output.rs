@@ -118,9 +118,6 @@ fn disabled_text_only_cmd() -> Count {
     Count(3)
 }
 
-#[command(reuse = json_count_cmd, name = "json-count-off", machine = false)]
-struct JsonCountOff;
-
 #[command]
 fn positional_json_cmd(#[positional] json: String) -> String {
     json
@@ -277,7 +274,6 @@ fn app() -> coconsole::App {
         commands.register(usage_cmd::COMMAND);
         commands.register(disabled_cmd::COMMAND);
         commands.register(disabled_text_only_cmd::COMMAND);
-        commands.register(JsonCountOff::COMMAND);
         commands.register(positional_json_cmd::COMMAND);
         commands.register(terminated_text_cmd::COMMAND);
         commands.register(terminated_json_cmd::COMMAND);
@@ -735,12 +731,6 @@ fn command_disable_beats_per_call_and_global() {
     assert_eq!(outcome.stdout, "count: 3\n");
     assert_eq!(outcome.stderr, "");
 
-    // The named-reuse registration applies its own disable to that
-    // registration only; the original registration still answers in
-    // machine mode.
-    let outcome = app().capture(["tool", "--json", "json-count-off"]).run();
-    assert_eq!(outcome.exit_code, ExitCode::SUCCESS);
-    assert_eq!(outcome.stdout, "count: 3\n");
     let outcome = app().capture(["tool", "--json", "json-count-cmd"]).run();
     assert_eq!(outcome.stdout, "{\"count\":3}\n");
 }

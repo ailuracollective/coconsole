@@ -17,7 +17,7 @@ pub use collision::{
 pub use command::CommandMetadata;
 pub use input::{
     FlagMode, FlagRules, FlagSpec, InputKind, PublicInput, ShortFlag, ValidationRepresentability,
-    ValueShapeTag, for_each_group, for_each_leaf,
+    ValueSet, ValueShapeTag, for_each_group, for_each_leaf,
 };
 pub use name::{CommandIdentity, CommandName, CommandSpellingCollision, is_cli_token};
 pub use schema::SchemaVersion;

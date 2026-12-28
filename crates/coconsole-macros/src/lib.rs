@@ -4,28 +4,22 @@ use proc_macro::TokenStream;
 use quote::quote;
 use syn::{Item, parse_macro_input};
 
-mod cli;
-mod command;
-mod companion;
-mod composition;
-mod config_derive;
-mod dependency;
-mod derive_args;
-mod descriptor;
-mod hook;
+#[allow(dead_code, unused_imports)]
+mod components;
+#[allow(dead_code, unused_imports)]
+mod domain;
+#[allow(dead_code, unused_imports)]
+mod error;
+#[allow(dead_code, unused_imports)]
 mod inputs;
-mod middleware;
-mod output_derive;
-mod service;
-mod signature;
-mod support;
-mod test_doubles;
+#[allow(dead_code, unused_imports)]
+mod kernel;
 #[cfg(test)]
 mod test_support;
-mod testing;
-mod type_check;
-mod type_shapes;
+#[allow(dead_code, unused_imports)]
 mod validate;
+
+pub(crate) use components::{cli, command, composition, derives, hook, middleware, service, test};
 
 /// Generates a `CommandOutput` implementation for a custom output type.
 ///
@@ -55,12 +49,21 @@ mod validate;
 #[proc_macro_derive(CommandOutput, attributes(coconsole))]
 pub fn command_output(item: TokenStream) -> TokenStream {
     let item = parse_macro_input!(item as syn::DeriveInput);
-    output_derive::expand(item)
+    derives::command_output::expand(item)
         .unwrap_or_else(|error| error.into_compile_error())
         .into()
 }
 
-/// Declares a command on a function, or a named reuse on a unit struct.
+/// Derives `COMMAND_IDENTITY` and `PUBLIC_INPUTS` from annotated fields.
+#[proc_macro_derive(Command, attributes(command, option, positional, args))]
+pub fn derive_command(item: TokenStream) -> TokenStream {
+    let item = parse_macro_input!(item as syn::DeriveInput);
+    derives::command::expand(item)
+        .unwrap_or_else(|error| error.into_compile_error())
+        .into()
+}
+
+/// Declares a command on a function.
 /// `#[command(hooks = [module, ...])]` attaches lifecycle hook modules
 /// declared with [`after`] or [`finally`] to this command only (`before`
 /// hooks are not allowed on a single command: use [`middleware`] instead);
@@ -88,10 +91,9 @@ pub fn command(args: TokenStream, item: TokenStream) -> TokenStream {
     let item = parse_macro_input!(item as Item);
     let expanded = match item {
         Item::Fn(function) => command::expand(args.into(), function),
-        Item::Struct(registration) => command::expand_registration(args.into(), registration),
-        other => Err(support::unsupported(
+        other => Err(domain::support::unsupported(
             &other,
-            "#[command] requires a handler function or a unit struct for named reuse",
+            "#[command] requires a handler function",
         )),
     };
     expanded
@@ -149,7 +151,7 @@ pub fn command(args: TokenStream, item: TokenStream) -> TokenStream {
 #[proc_macro_derive(Config, attributes(config, secret, validate))]
 pub fn config(item: TokenStream) -> TokenStream {
     let item = parse_macro_input!(item as syn::DeriveInput);
-    config_derive::expand(item)
+    derives::config::expand(item)
         .unwrap_or_else(|error| error.into_compile_error())
         .into()
 }
@@ -166,7 +168,7 @@ pub fn config(item: TokenStream) -> TokenStream {
 #[proc_macro_derive(Args, attributes(positional, option, args, planned, validate, secret))]
 pub fn args(item: TokenStream) -> TokenStream {
     let item = parse_macro_input!(item as syn::DeriveInput);
-    derive_args::expand(item)
+    derives::args::expand(item)
         .unwrap_or_else(|error| error.into_compile_error())
         .into()
 }
@@ -254,7 +256,7 @@ pub fn middleware(args: TokenStream, item: TokenStream) -> TokenStream {
 #[proc_macro_attribute]
 pub fn test(args: TokenStream, item: TokenStream) -> TokenStream {
     let function = parse_macro_input!(item as syn::ItemFn);
-    testing::expand(args.into(), function)
+    test::wrapper::expand(args.into(), function)
         .unwrap_or_else(|error| error.into_compile_error())
         .into()
 }
@@ -269,7 +271,7 @@ pub fn test(args: TokenStream, item: TokenStream) -> TokenStream {
 #[proc_macro_attribute]
 pub fn test_service(args: TokenStream, item: TokenStream) -> TokenStream {
     let function = parse_macro_input!(item as syn::ItemFn);
-    test_doubles::expand(args.into(), function, None)
+    test::doubles::expand(args.into(), function, None)
         .unwrap_or_else(|error| error.into_compile_error())
         .into()
 }
@@ -278,7 +280,7 @@ pub fn test_service(args: TokenStream, item: TokenStream) -> TokenStream {
 #[proc_macro_attribute]
 pub fn test_singleton(args: TokenStream, item: TokenStream) -> TokenStream {
     let function = parse_macro_input!(item as syn::ItemFn);
-    test_doubles::expand(args.into(), function, Some("singleton"))
+    test::doubles::expand(args.into(), function, Some("singleton"))
         .unwrap_or_else(|error| error.into_compile_error())
         .into()
 }
@@ -306,7 +308,7 @@ fn expand_service(
     let item = parse_macro_input!(item as Item);
     let expanded = match item {
         Item::Fn(function) => service::expand(args.into(), function, lifetime, label),
-        other => Err(support::unsupported(
+        other => Err(domain::support::unsupported(
             &other,
             &format!("#[{label}] requires a constructor function"),
         )),
@@ -390,6 +392,13 @@ pub fn app(input: TokenStream) -> TokenStream {
 #[proc_macro]
 pub fn compose_services(input: TokenStream) -> TokenStream {
     composition::compose_services(input)
+}
+
+/// Composes a validated command set from whole modules (each exposing
+/// generated `register_all`).
+#[proc_macro]
+pub fn compose_commands(input: TokenStream) -> TokenStream {
+    composition::compose_commands(input)
 }
 
 /// Composes a validated hook set from whole modules (each exposing generated

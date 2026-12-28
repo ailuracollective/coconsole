@@ -19,22 +19,22 @@ impl Read for Local {
     }
 }
 
-#[singleton(bind(reader = dyn Read))]
+#[singleton(bind(reader = "dyn Read"))]
 fn local() -> Local {
     Local(Arc::new(7))
 }
 
-#[singleton(bind(reader = dyn Read))]
+#[singleton(bind(reader = "dyn Read"))]
 fn other() -> Local {
     local()
 }
 
-#[singleton(bind(duplicate = dyn Read, duplicate = dyn Read))]
+#[singleton(bind(duplicate = "dyn Read", duplicate = "dyn Read"))]
 fn conflicting_aliases() -> Local {
     local()
 }
 
-#[singleton(bind(local_collision = dyn Read))]
+#[singleton(bind(local_collision = "dyn Read"))]
 fn local_collision() -> Local {
     local()
 }
@@ -51,7 +51,7 @@ mod bound_replacement {
     use crate::Local;
     use coconsole::singleton;
 
-    #[singleton(bind(reader = dyn super::Read))]
+    #[singleton(bind(reader = "dyn super::Read"))]
     pub fn local() -> Local {
         Local(Arc::new(9))
     }
@@ -277,7 +277,7 @@ fn optional_resolution_distinguishes_absent_and_incompatible_registered_keys() {
     }
 }
 
-#[singleton(bind(fail = dyn Read))]
+#[singleton(bind(fail = "dyn Read"))]
 fn broken() -> Result<Local, io::Error> {
     Err(io::Error::new(io::ErrorKind::NotFound, "original failure"))
 }
@@ -311,7 +311,7 @@ impl Read for ThreadSafe {
     }
 }
 
-#[singleton(bind(thread_reader = dyn Read + Send + Sync))]
+#[singleton(bind(thread_reader = "dyn Read + Send + Sync"))]
 fn thread_safe() -> ThreadSafe {
     ThreadSafe
 }
@@ -330,7 +330,7 @@ fn explicit_thread_safe_view_does_not_require_a_thread_safe_registry() {
 
 static ATTEMPTS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-#[singleton(bind(retry_reader = dyn Read))]
+#[singleton(bind(retry_reader = "dyn Read"))]
 fn retry() -> Result<Local, &'static str> {
     if ATTEMPTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) == 0 {
         return Err("try again");
@@ -369,7 +369,7 @@ static AFTER_READER_BUILDS: std::sync::atomic::AtomicUsize = std::sync::atomic::
 #[derive(Debug)]
 struct AfterReader;
 
-#[singleton(bind(failing_reader_view = dyn Read))]
+#[singleton(bind(failing_reader_view = "dyn Read"))]
 fn failing_reader() -> Result<Local, io::Error> {
     Err(io::Error::new(
         io::ErrorKind::NotFound,
@@ -396,7 +396,7 @@ impl std::fmt::Display for RcError {
 
 impl Error for RcError {}
 
-#[singleton(bind(nonsync_view = dyn Read))]
+#[singleton(bind(nonsync_view = "dyn Read"))]
 fn nonsync_reader() -> Result<Local, RcError> {
     Err(RcError(std::rc::Rc::from("held")))
 }

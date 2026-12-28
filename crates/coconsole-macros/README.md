@@ -1,8 +1,8 @@
 # coconsole-macros
 
 Procedural macros behind the declarative facade: `#[command]`, `#[service]`,
-`#[singleton]`, lifecycle hooks, argument groups, composition and service
-registration.
+`#[singleton]`, the `Command` derive, lifecycle hooks, argument groups,
+composition and service registration.
 Status: experimental
 
 ## Quick start

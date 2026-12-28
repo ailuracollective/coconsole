@@ -115,21 +115,18 @@ fn ship(#[args] args: ShipArgs) -> String {
     format!("shipped {}", args.target)
 }
 
-// A leaf can refuse machine mode; `reuse` adds another spelling with its own options.
+// A leaf can refuse machine mode.
 #[command(machine = false)]
 fn guarded() -> String {
     "guarded".to_string()
 }
 
-#[command(reuse = guarded, name = "plain-off", machine = false)]
-struct PlainOff;
 ```
 
 Composition rejects duplicate or invalid spellings and aliases that collide
 with a canonical name; the parser reserves `help` as a command spelling.
 `machine = false` makes that leaf
-render text even when machine mode is requested; `reuse` registers an existing
-handler under a new name without changing its declaration.
+render text even when machine mode is requested.
 
 ## Render a custom output as JSON
 
@@ -284,7 +281,7 @@ use coconsole::prelude::*;
 
 let services = compose_services!(service_declarations)?;
 let hooks = compose_hooks!(hooks)?;
-let commands = Commands::compose(|commands| commands::register_all(commands))?;
+let commands = compose_commands!(commands)?;
 ```
 
 ## Read global flags
@@ -430,7 +427,7 @@ fn settings() -> Settings {
     Settings::load()
 }
 
-#[singleton(bind(view = dyn View + Send + Sync))]
+#[singleton(bind(view = "dyn View + Send + Sync"))]
 fn report() -> Report {
     Report::new()
 }
@@ -445,8 +442,8 @@ fn show(
 ```
 
 `Settings`, `View` and `Report` are your own types. A singleton is built
-lazily on first successful resolution and then shared; a `bind(key = dyn
-Trait)` entry resolves through the trait object, and a failed constructor is
+lazily on first successful resolution and then shared; a `bind(key = "dyn
+Trait")` entry resolves through the trait object, and a failed constructor is
 never cached.
 
 ## Middleware around a command

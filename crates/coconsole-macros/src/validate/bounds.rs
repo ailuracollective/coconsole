@@ -11,12 +11,12 @@ use quote::quote;
 use syn::{Expr, Ident, Meta, Result};
 
 use super::{GenCtx, RuleState};
-use crate::support::{parse_options, unsupported};
+use crate::domain::support::{parse_options, unsupported};
 
 /// Parses the parenthesized option list of a `#[validate(...)]`
 /// rule call such as `int(min = 1, max = 9)`, rejecting
 /// non-list options at their span.
-fn list_options(
+fn parse_list(
     option: &Meta,
     rule: &str,
     example: &str,
@@ -29,26 +29,43 @@ fn list_options(
     parse_options(list.tokens.clone())
 }
 
-pub(super) fn parse_numeric_bound(
+fn parse_bound_value(
     option: &Meta,
     slot: &mut Option<Expr>,
     rule: &str,
-    label: &str,
+    example_key: &str,
+    validate: impl Fn(&Expr) -> Result<()>,
 ) -> Result<()> {
     let Meta::NameValue(value) = option else {
-        let message = format!("{rule} bound needs a value; write {rule}(min = ...)");
+        let message = format!("{rule} bound needs a value; write {rule}({example_key} = ...)");
         return Err(unsupported(option, &message));
     };
     if slot.is_some() {
         let message = format!("duplicate `{rule}` bound");
         return Err(unsupported(option.path(), &message));
     }
-    if numeric_literal(&value.value).is_none() {
-        let message = format!("validate `{rule}` bound `{label}` needs a numeric literal");
-        return Err(unsupported(&value.value, &message));
-    }
+    validate(&value.value)?;
     *slot = Some(value.value.clone());
     Ok(())
+}
+
+pub(super) fn parse_numeric_bound(
+    option: &Meta,
+    slot: &mut Option<Expr>,
+    rule: &str,
+    label: &str,
+) -> Result<()> {
+    parse_bound_value(option, slot, rule, "min", |expr| {
+        numeric_literal(expr).map_or_else(
+            || {
+                Err(unsupported(
+                    expr,
+                    &format!("validate `{rule}` bound `{label}` needs a numeric literal"),
+                ))
+            },
+            |_| Ok(()),
+        )
+    })
 }
 
 pub(super) fn parse_length_bound(
@@ -57,20 +74,13 @@ pub(super) fn parse_length_bound(
     rule: &str,
     label: &str,
 ) -> Result<()> {
-    let Meta::NameValue(value) = option else {
-        let message = format!("{rule} bound needs a value; write {rule}(min_length = ...)");
-        return Err(unsupported(option, &message));
-    };
-    if slot.is_some() {
-        let message = format!("duplicate `{rule}` bound");
-        return Err(unsupported(option.path(), &message));
-    }
-    length_literal(
-        &value.value,
-        &format!("validate `{rule}` bound `{label}` needs a non-negative integer length"),
-    )?;
-    *slot = Some(value.value.clone());
-    Ok(())
+    parse_bound_value(option, slot, rule, "min_length", |expr| {
+        length_literal(
+            expr,
+            &format!("validate `{rule}` bound `{label}` needs a non-negative integer length"),
+        )
+        .map(|_| ())
+    })
 }
 
 pub(super) fn check_numeric_ordering(bounds: &BoundsState, rule: &str) -> Result<()> {
@@ -337,42 +347,35 @@ impl RuleState for LengthState {
     }
 }
 
+fn label_from(option: &Meta, labels: &[&'static str], unknown: &str) -> Result<&'static str> {
+    let name = option.path().get_ident().map(|ident| ident.to_string());
+    labels
+        .iter()
+        .copied()
+        .find(|label| Some(*label) == name.as_deref())
+        .ok_or_else(|| unsupported(option.path(), unknown))
+}
+
 pub(super) fn bound_label(option: &Meta, rule: &str) -> Result<&'static str> {
-    match option
-        .path()
-        .get_ident()
-        .map(|ident| ident.to_string())
-        .as_deref()
-    {
-        Some("min") => Ok("min"),
-        Some("max") => Ok("max"),
-        _ => {
-            let message = format!("unknown `{rule}` bound; use `min` or `max`");
-            Err(unsupported(option.path(), &message))
-        }
-    }
+    let message = format!("unknown `{rule}` bound; use `min` or `max`");
+    label_from(option, &["min", "max"], &message)
 }
 
 pub(super) fn length_bound_label(option: &Meta) -> Result<&'static str> {
-    match option
-        .path()
-        .get_ident()
-        .map(|ident| ident.to_string())
-        .as_deref()
-    {
-        Some("min_length") => Ok("min_length"),
-        Some("max_length") => Ok("max_length"),
-        Some("bytes_min_length") => Ok("bytes_min_length"),
-        Some("bytes_max_length") => Ok("bytes_max_length"),
-        Some("utf16_min_length") => Ok("utf16_min_length"),
-        Some("utf16_max_length") => Ok("utf16_max_length"),
-        Some("graphemes_min_length") => Ok("graphemes_min_length"),
-        Some("graphemes_max_length") => Ok("graphemes_max_length"),
-        _ => Err(unsupported(
-            option.path(),
-            "unknown length bound; use `min_length`, `max_length`, `bytes_min_length`, `bytes_max_length`, `utf16_min_length`, `utf16_max_length`, `graphemes_min_length`, or `graphemes_max_length`",
-        )),
-    }
+    label_from(
+        option,
+        &[
+            "min_length",
+            "max_length",
+            "bytes_min_length",
+            "bytes_max_length",
+            "utf16_min_length",
+            "utf16_max_length",
+            "graphemes_min_length",
+            "graphemes_max_length",
+        ],
+        "unknown length bound; use `min_length`, `max_length`, `bytes_min_length`, `bytes_max_length`, `utf16_min_length`, `utf16_max_length`, `graphemes_min_length`, or `graphemes_max_length`",
+    )
 }
 
 /// Shared template for bound-list parsing: duplicate-rule
@@ -390,7 +393,7 @@ fn parse_bound_list(
         let message = format!("duplicate validate option `{rule}`");
         return Err(unsupported(option.path(), &message));
     }
-    let bounds = list_options(option, rule, example)?;
+    let bounds = parse_list(option, rule, example)?;
     if bounds.is_empty() {
         return Err(unsupported(option, needs));
     }

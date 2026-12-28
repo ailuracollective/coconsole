@@ -15,6 +15,9 @@ publish.workspace = true
 proc-macro = true
 
 [dev-dependencies]
+# Fixture availability for `#[derive(Command)]` generated code, which
+# names the consumer's `coconsole-core` alias directly.
+coconsole-core = { version = "0", path = "../coconsole-core" }
 # UI-test harness for tests/ui.rs. Pinned exactly: the MSRV-aware resolver
 # otherwise downgrades trybuild to 1.0.86 for this workspace, which does
 # not compile against the locked serde split. 1.0.127 needs rustc >= 1.88;
@@ -32,6 +35,7 @@ workspace = true
 
 [dependencies]
 
+coconsole-core = { version = "0", path = "../coconsole-core" }
 proc-macro-crate = "3"
 proc-macro2 = "1"
 quote = "1"

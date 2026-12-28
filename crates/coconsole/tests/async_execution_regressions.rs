@@ -542,7 +542,7 @@ fn async_trait_binding_rejected_with_handler_path() {
                 self.0
             }
         }
-        #[singleton(bind(view = dyn View + Send + Sync))]
+        #[singleton(bind(view = "dyn View + Send + Sync"))]
         pub async fn bound() -> Bound {
             Bound(3)
         }
@@ -578,7 +578,7 @@ fn sync_trait_binding_accepted() {
                 self.0
             }
         }
-        #[singleton(bind(view = dyn View))]
+        #[singleton(bind(view = "dyn View"))]
         pub fn owner() -> Owner {
             Owner(7)
         }

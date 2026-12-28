@@ -8,7 +8,7 @@ pub(crate) mod adapter;
 pub(crate) mod metadata_gen;
 pub(crate) mod spellings;
 
-pub(crate) use crate::support::fresh_local;
+pub(crate) use crate::domain::support::fresh_local;
 pub(crate) use adapter::{async_adapter, sync_adapter};
 pub(crate) use bind::{bind_value, flag_binder, group_binder, has_group, positional_binder};
 pub(crate) use collect::collect;

@@ -352,6 +352,7 @@ version = "0.0.0"
 dependencies = [
  "coconsole",
  "coconsole-config",
+ "coconsole-core",
  "proc-macro-crate",
  "proc-macro2",
  "quote",

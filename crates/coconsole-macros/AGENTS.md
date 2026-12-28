@@ -9,16 +9,22 @@ Rules for the `coconsole-macros` crate. Read the root
 - Role: the procedural macros behind the declarative facade (`#[command]`,
   `#[service]`, `#[singleton]`, hooks, `Args`, `Config`, `CommandOutput`,
   composition and registration).
-- Internal dependencies: dev-only fixture edges to `coconsole`,
-  `coconsole-config` and `coconsole-validation`; the normal graph has no
-  workspace edge
-  (crate boundaries).
+- Internal dependencies: a normal dependency on `coconsole-core` limited
+  to the shared contracts (`Builder`, `CoreError`, lifecycle and metadata
+  types used at expansion time), so macro builders implement core's
+  builder protocol without depending on the facade; dev-only fixture
+  edges to `coconsole`, `coconsole-config` and `coconsole-validation`
+  (crate boundaries). This departure from the no-workspace-edge default
+  is recorded here per the root AGENTS.md: the contracts are
+  parser/runtime-neutral, and generated code still names only the
+  facade (plus the core alias for `#[derive(Command)]` constants).
 - Area map and rationale: [design notes](docs/design.md).
 
 ## Invariants
 
 - Expansions reference only the consumer's facade alias (plus the config
-  alias for `Config`) and `std`/`core`;
+  alias for `Config`, and the core alias for `#[derive(Command)]`
+  generated constants) and `std`/`core`;
   `syn`, `quote` and `proc-macro2` are build-host only and never appear in
   generated code.
 - Workspace crates are dev-dependencies for fixture availability only; the
@@ -50,7 +56,8 @@ cargo fmt --all -- --check
 
 ## Do not
 
-- Add a normal dependency on a workspace crate.
+- Add a normal dependency on a workspace crate other than
+  `coconsole-core` (contracts only, see Context).
 - Emit paths into the facade's hidden module that the facade does not
   guarantee.
 - Weaken or delete a fixture expectation instead of explaining the change.

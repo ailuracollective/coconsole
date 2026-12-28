@@ -235,6 +235,33 @@ impl Hooks {
     }
 }
 
+impl<D> crate::compose::RegisterDescriptor<HookDescriptor<D>> for Hooks {
+    type Error = HookRegistrationError;
+
+    fn register_descriptor(
+        &mut self,
+        descriptor: HookDescriptor<D>,
+    ) -> Result<(), HookRegistrationError> {
+        self.register(descriptor);
+        // The entry stays staged, so `validate` at composition reports
+        // the same duplicate; surfacing it here lets generated
+        // `register_all` functions stop at the first conflict.
+        let entry = self.entries.last().expect("just pushed");
+        if self.entries[..self.entries.len() - 1]
+            .iter()
+            .any(|earlier| {
+                earlier.kind == entry.kind && earlier.declared_name == entry.declared_name
+            })
+        {
+            return Err(HookRegistrationError::DuplicateRegistration {
+                kind: entry.kind,
+                name: entry.declared_name,
+            });
+        }
+        Ok(())
+    }
+}
+
 /// A validated set of lifecycle hooks in explicit registration order.
 #[derive(Debug)]
 pub struct HookSet {

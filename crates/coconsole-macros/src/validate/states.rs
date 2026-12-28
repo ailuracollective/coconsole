@@ -11,7 +11,7 @@ use quote::quote;
 use syn::{Expr, Ident, LitStr, Meta, Result};
 
 use super::{GenCtx, RuleState};
-use crate::support::unsupported;
+use crate::domain::support::unsupported;
 
 /// Shared state for repeatable expression options
 /// (`function = <path>`, `custom = <expr>`): each rule

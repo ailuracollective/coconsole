@@ -5,7 +5,7 @@ use quote::{quote, quote_spanned};
 use syn::{Path, Type, spanned::Spanned};
 
 use super::{Input, Kind};
-use crate::type_shapes::{option_argument, repeatable_element};
+use crate::domain::type_shapes::{option_argument, repeatable_element};
 
 /// Generate the canonical `PublicInput` metadata for analyzed inputs.
 pub(crate) fn metadata(inputs: &[Input<'_>], facade: &Path) -> TokenStream {

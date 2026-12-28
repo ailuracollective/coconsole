@@ -1,8 +1,8 @@
-error: use #[singleton(bind(key = dyn Trait))]
- --> tests/fixtures/invalid-singleton.rs:6:4
+error: use #[singleton(bind(Name = "dyn Trait"))]
+ --> tests/fixtures/invalid-singleton.rs:5:13
   |
-6 | fn options() -> u8 {
-  |    ^^^^^^^
+5 | #[singleton(foo)]
+  |             ^^^
 
 error: #[singleton] requires a constructor function
   --> tests/fixtures/invalid-singleton.rs:12:1

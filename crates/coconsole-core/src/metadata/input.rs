@@ -64,6 +64,9 @@ pub struct FlagSpec<'a> {
     pub help: Option<&'a str>,
     /// Validated primitive value shape, when recognized.
     pub value_shape: Option<ValueShapeTag>,
+    /// Closed set of accepted values, when the option restricts its
+    /// domain; absent means any value is accepted.
+    pub allowed_values: Option<ValueSet<'a>>,
 }
 
 impl<'a> FlagSpec<'a> {
@@ -84,6 +87,7 @@ impl<'a> FlagSpec<'a> {
             rules: None,
             help: None,
             value_shape: None,
+            allowed_values: None,
         }
     }
 
@@ -125,6 +129,11 @@ impl<'a> FlagSpec<'a> {
     /// Validated primitive value shape, when recognized.
     pub const fn value_shape(&self) -> Option<ValueShapeTag> {
         self.value_shape
+    }
+
+    /// Closed set of accepted values, when declared.
+    pub const fn allowed_values(&self) -> Option<ValueSet<'a>> {
+        self.allowed_values
     }
 }
 
@@ -175,6 +184,54 @@ const fn str_eq(a: &str, b: &str) -> bool {
         index += 1;
     }
     true
+}
+
+/// A closed set of accepted values for one flag input.
+///
+/// Created through [`ValueSet::new`] so a generated or external
+/// caller cannot build an empty or duplicate-bearing set.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub struct ValueSet<'a> {
+    values: &'a [&'a str],
+}
+
+impl<'a> ValueSet<'a> {
+    /// Creates the closed set when `values` is nonempty and
+    /// duplicate-free; membership stays exact and case-sensitive.
+    pub const fn new(values: &'a [&'a str]) -> Option<Self> {
+        if values.is_empty() {
+            return None;
+        }
+        let mut index = 0;
+        while index < values.len() {
+            let mut other = index + 1;
+            while other < values.len() {
+                if str_eq(values[index], values[other]) {
+                    return None;
+                }
+                other += 1;
+            }
+            index += 1;
+        }
+        Some(Self { values })
+    }
+
+    /// Whether `value` is one of the admitted values.
+    pub const fn contains(&self, value: &str) -> bool {
+        let mut index = 0;
+        while index < self.values.len() {
+            if str_eq(self.values[index], value) {
+                return true;
+            }
+            index += 1;
+        }
+        false
+    }
+
+    /// The admitted values in declaration order.
+    pub const fn as_slice(&self) -> &'a [&'a str] {
+        self.values
+    }
 }
 
 /// The source kind of a public command input.
@@ -301,6 +358,15 @@ impl<'a> PublicInput<'a> {
         self
     }
 
+    /// Restricts this flag input to a closed set of accepted
+    /// values; only flag inputs carry a value domain.
+    pub const fn with_allowed_values(mut self, values: ValueSet<'a>) -> Self {
+        if let InputKind::Flag(spec) = &mut self.kind {
+            spec.allowed_values = Some(values);
+        }
+        self
+    }
+
     /// Attaches author-declared help text for this input.
     pub const fn with_help(mut self, help: &'a str) -> Self {
         match &mut self.kind {
@@ -354,6 +420,15 @@ impl<'a> PublicInput<'a> {
     pub const fn flag_rules(&self) -> Option<FlagRules<'a>> {
         match &self.kind {
             InputKind::Flag(spec) => spec.rules,
+            _ => None,
+        }
+    }
+
+    /// Closed set of accepted values for this flag input, when
+    /// declared.
+    pub const fn allowed_values(&self) -> Option<ValueSet<'a>> {
+        match &self.kind {
+            InputKind::Flag(spec) => spec.allowed_values,
             _ => None,
         }
     }

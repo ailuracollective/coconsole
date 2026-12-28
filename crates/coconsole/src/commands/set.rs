@@ -140,6 +140,20 @@ impl Commands {
     }
 }
 
+impl<D> crate::compose::RegisterDescriptor<CommandDescriptor<D>> for Commands {
+    type Error = RegistrationError;
+
+    fn register_descriptor(
+        &mut self,
+        descriptor: CommandDescriptor<D>,
+    ) -> Result<(), RegistrationError> {
+        // Staging cannot fail; scope validation (duplicate spellings,
+        // invalid names, globals projection) runs at composition.
+        self.register(descriptor);
+        Ok(())
+    }
+}
+
 /// A validated scope of commands and groups in explicit registration order.
 #[derive(Debug)]
 pub struct CommandSet {

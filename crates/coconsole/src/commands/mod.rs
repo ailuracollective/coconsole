@@ -16,9 +16,7 @@ mod invoker;
 mod set;
 mod validate;
 
-pub use descriptor::{
-    CommandDescriptor, generated_command, generated_command_hooks, generated_registration,
-};
+pub use descriptor::{CommandDescriptor, generated_command, generated_command_hooks};
 pub use error::RegistrationError;
 pub use globals::{ProjectedOptions, project_global_options};
 pub use invoker::{AsyncInvoker, Command, Declaration, ExecutionMode, Invoker, SyncInvoker};

@@ -6,8 +6,8 @@ use syn::{LitStr, Meta, Result};
 
 use super::spellings::positional_help;
 use super::{FlagSpellings, Input, Kind, flag_spellings, valid_long_flag};
-use crate::type_shapes::is_bool;
-use crate::{signature, support};
+use crate::domain::type_shapes::is_bool;
+use crate::domain::{signature, support};
 
 /// Classifies marked parameters into inputs, validating spellings and rejecting duplicate names/shorts; injected/globals/cancellation parameters are skipped.
 pub(crate) fn collect<'a>(parameters: &[signature::Parameter<'a>]) -> Result<Vec<Input<'a>>> {
@@ -126,7 +126,7 @@ mod tests {
 
     fn collect(source: &str) -> Result<Vec<String>, String> {
         let function: ItemFn = syn::parse_str(source).expect("fixture fn");
-        let analysis = crate::signature::analyze(&function.sig).expect("analysis");
+        let analysis = crate::domain::signature::analyze(&function.sig).expect("analysis");
         let inputs = super::collect(&analysis.parameters).map_err(|error| error.to_string())?;
         Ok(inputs
             .iter()

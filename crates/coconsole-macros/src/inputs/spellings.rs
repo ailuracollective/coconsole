@@ -2,7 +2,7 @@
 
 use syn::{Attribute, Expr, Lit, LitChar, LitStr, Meta, Result, spanned::Spanned};
 
-use crate::support;
+use crate::domain::support;
 
 /// Whether a long-flag name is lowercase kebab-case segments.
 pub(crate) fn valid_long_flag(name: &str) -> bool {
@@ -23,15 +23,6 @@ pub(crate) struct FlagSpellings {
     pub(crate) requires: Vec<LitStr>,
     pub(crate) default: Option<LitStr>,
     pub(crate) help: Option<LitStr>,
-}
-
-/// Claims one option key, rejecting a second declaration at its path.
-fn claim(seen: &mut bool, pair: &syn::MetaNameValue, message: &str) -> Result<()> {
-    if *seen {
-        return Err(support::unsupported(&pair.path, message));
-    }
-    *seen = true;
-    Ok(())
 }
 
 /// Parse short, aliases, conflicts, requires, default and help from a marker.
@@ -59,9 +50,9 @@ pub(crate) fn flag_spellings(marker: &Attribute) -> Result<FlagSpellings> {
             ));
         };
         if pair.path.is_ident("short") {
-            claim(
+            support::claim_once(
                 &mut short_seen,
-                pair,
+                &pair.path,
                 "short option declared more than once",
             )?;
             let Expr::Lit(syn::ExprLit {
@@ -82,35 +73,39 @@ pub(crate) fn flag_spellings(marker: &Attribute) -> Result<FlagSpellings> {
             }
             spellings.short = Some(value.clone());
         } else if pair.path.is_ident("aliases") {
-            claim(
+            support::claim_once(
                 &mut aliases_seen,
-                pair,
+                &pair.path,
                 "option aliases declared more than once",
             )?;
             spellings.aliases = lit_string_list(pair, "alias", "aliases")?;
         } else if pair.path.is_ident("conflicts") {
-            claim(
+            support::claim_once(
                 &mut conflicts_seen,
-                pair,
+                &pair.path,
                 "option conflicts declared more than once",
             )?;
             spellings.conflicts = lit_string_list(pair, "conflict", "conflicts")?;
         } else if pair.path.is_ident("requires") {
-            claim(
+            support::claim_once(
                 &mut requires_seen,
-                pair,
+                &pair.path,
                 "option requirements declared more than once",
             )?;
             spellings.requires = lit_string_list(pair, "requirement", "requirements")?;
         } else if pair.path.is_ident("default") {
-            claim(
+            support::claim_once(
                 &mut default_seen,
-                pair,
+                &pair.path,
                 "option default declared more than once",
             )?;
             spellings.default = Some(default_literal(pair)?);
         } else if pair.path.is_ident("help") {
-            claim(&mut help_seen, pair, "help option declared more than once")?;
+            support::claim_once(
+                &mut help_seen,
+                &pair.path,
+                "help option declared more than once",
+            )?;
             spellings.help = Some(support::string_literal(
                 &pair.value,
                 "help text must be a string literal",
@@ -196,7 +191,11 @@ pub(super) fn positional_help(marker: &Attribute) -> Result<Option<LitStr>> {
                 "only 'help' is supported on #[positional]",
             ));
         }
-        claim(&mut help_seen, pair, "help option declared more than once")?;
+        support::claim_once(
+            &mut help_seen,
+            &pair.path,
+            "help option declared more than once",
+        )?;
         help = Some(support::string_literal(
             &pair.value,
             "help text must be a string literal",

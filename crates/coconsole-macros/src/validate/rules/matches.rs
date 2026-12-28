@@ -8,7 +8,7 @@ use proc_macro2::TokenStream;
 use quote::quote_spanned;
 use syn::{Expr, Ident, LitStr, Meta, Result};
 
-use crate::support::unsupported;
+use crate::domain::support::unsupported;
 use crate::validate::{Family, GenCtx, Rule, RuleState};
 
 pub(crate) struct MatchesRule;

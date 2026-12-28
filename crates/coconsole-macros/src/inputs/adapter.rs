@@ -5,9 +5,9 @@ use quote::quote;
 use syn::{Ident, Path, Result};
 
 use super::{Input, Kind, fresh_local, has_group};
-use crate::dependency::{WiringParameter, wire_parameters};
-use crate::signature;
-use crate::support;
+use crate::domain::dependency::{WiringParameter, wire_parameters};
+use crate::domain::signature;
+use crate::domain::support;
 
 /// Sync invocation adapter; empty for async handlers.
 pub(crate) fn sync_adapter(
@@ -113,7 +113,9 @@ fn adapter_impl(
             .iter()
             .zip(&arguments)
             .map(|(parameter, local)| crate::validate::Binding {
-                parameter,
+                name: parameter.name,
+                ty: parameter.ty,
+                validators: &parameter.validators,
                 access: quote!(&#local),
             })
             .collect::<Vec<_>>();
@@ -173,7 +175,7 @@ fn adapter_impl(
         .collect::<Vec<_>>();
 
     let handler_name = support::declared_name(handler);
-    let sync_precheck = crate::dependency::sync_precheck(
+    let sync_precheck = crate::domain::dependency::sync_precheck(
         facade,
         &services,
         &handler_name,

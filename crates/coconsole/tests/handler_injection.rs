@@ -127,7 +127,7 @@ fn trait_optional_and_error_paths_resolve_before_handler_effects() {
         pub struct Absent;
         pub struct Broken;
 
-        #[singleton(bind(reader = dyn Read))]
+        #[singleton(bind(reader = "dyn Read"))]
         pub fn local() -> Local {
             READER_BUILDS.fetch_add(1, Ordering::SeqCst);
             Local
@@ -403,7 +403,7 @@ fn command_constructor_failures_preserve_the_source_chain() {
             Top
         }
 
-        #[singleton(bind(reader = dyn Read))]
+        #[singleton(bind(reader = "dyn Read"))]
         pub fn trait_broken() -> Result<TraitLocal, std::io::Error> {
             TRAIT_BUILDS.fetch_add(1, Ordering::SeqCst);
             Err(std::io::Error::new(

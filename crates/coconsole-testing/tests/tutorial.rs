@@ -85,7 +85,9 @@ fn tutorial_app() -> TestApp {
         commands.register(greet::COMMAND);
         commands.register(status::COMMAND);
         commands.register(add::COMMAND);
-        commands.group("task", task::register_all);
+        commands.group("task", |commands| {
+            let _ = task::register_all(commands);
+        });
     })
     .expect("tutorial commands compose");
     TestApp::new(

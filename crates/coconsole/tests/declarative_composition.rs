@@ -48,7 +48,10 @@ fn app_macro_builds_a_runnable_application() {
 
 #[test]
 fn granular_macros_compose_the_same_pieces() {
-    let commands = Commands::compose(commands::register_all).unwrap();
+    let commands = Commands::compose(|commands| {
+        let _ = commands::register_all(commands);
+    })
+    .unwrap();
     let app = Application::new("tool")
         .services(coconsole::compose_services!(services).unwrap())
         .hooks(coconsole::compose_hooks!(hooks).unwrap())

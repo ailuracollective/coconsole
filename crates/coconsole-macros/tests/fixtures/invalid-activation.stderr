@@ -32,4 +32,4 @@ error: unknown command option; use name, aliases, machine, middleware, or hooks
   --> tests/fixtures/invalid-activation.rs:30:11
    |
 30 | #[command(rename = "custom")]
-   |           ^^^^^^^^^^^^^^^^^
+   |           ^^^^^^

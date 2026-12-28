@@ -300,7 +300,7 @@ fn async_handler_resolves_async_singleton_through_a_trait_binding() {
             }
         }
 
-        #[singleton(bind(reader = dyn Read + Send + Sync))]
+        #[singleton(bind(reader = "dyn Read + Send + Sync"))]
         pub async fn local() -> Local {
             Local
         }
@@ -339,7 +339,7 @@ fn async_handler_resolves_supertrait_thread_safe_trait_binding() {
             }
         }
 
-        #[singleton(bind(reader = dyn Read))]
+        #[singleton(bind(reader = "dyn Read"))]
         pub async fn local() -> Local {
             Local
         }

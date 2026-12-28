@@ -6,8 +6,8 @@
 
 use syn::Type;
 
-use crate::support::ungroup;
-use crate::type_shapes::{option_argument, vec_argument};
+use crate::domain::support::ungroup;
+use crate::domain::type_shapes::{option_argument, vec_argument};
 
 use super::Family;
 
@@ -26,7 +26,7 @@ fn spelled_last(ty: &Type) -> Option<String> {
     path.path
         .segments
         .last()
-        .map(|segment| crate::support::ident_text(&segment.ident))
+        .map(|segment| crate::domain::support::ident_text(&segment.ident))
 }
 
 /// The family of a field type, unwrapping one `Option`.

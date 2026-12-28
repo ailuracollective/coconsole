@@ -11,7 +11,7 @@ and the testing catalog.
 | Unit | `#[cfg(test)]` modules in `src/**` | Grammar parsing, signature analysis, dependency classification, generated fragments |
 | UI pass/fail | `tests/ui.rs` + `tests/fixtures/` | Accepted forms and pinned diagnostics through `trybuild` |
 | Feature/alias specials | `tests/run-fixtures.py` + `tests/fixtures/` | Cases needing per-case Cargo features or dependency spellings |
-| Probe crate | `tests/fixtures/probe/` | Re-includes real modules via `#[path]` to unit-test helpers in a proc-macro context |
+| Probe crate | `tests/support/probe/` | Re-includes the real `kernel/`, `domain/`, `error` and `validate` module trees via `#[path]`, at the same crate-root paths `lib.rs` declares, to unit-test helpers in a proc-macro context |
 
 `trybuild` is pinned exactly (`=1.0.128`): the MSRV-aware resolver would
 otherwise pick a version that does not compile against the locked serde split.
@@ -27,7 +27,8 @@ otherwise pick a version that does not compile against the locked serde split.
   `invalid-returns`, `invalid-machine-mode`, `invalid-config-derive`,
   `invalid-command-validate`, `invalid-secret`, `invalid-planned`,
   `invalid-middleware`, `invalid-command-hooks`, `duplicate-preservation`,
-  `invalid-testing`, `invalid-command-parameters`, `invalid-grammar`.
+  `invalid-testing`, `invalid-command-parameters`, `invalid-grammar`,
+  `invalid-derive-command`.
 
 ## Alias and feature specials
 

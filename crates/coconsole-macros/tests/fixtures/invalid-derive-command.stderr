@@ -1,0 +1,17 @@
+error: duplicate name option
+ --> tests/fixtures/invalid-derive-command.rs:4:28
+  |
+4 | #[command(name = "deploy", name = "ship")]
+  |                            ^^^^
+
+error: duplicate spelling `mode`
+  --> tests/fixtures/invalid-derive-command.rs:15:5
+   |
+15 |     other: String,
+   |     ^^^^^
+
+error: field must carry one of #[option], #[positional], or #[args]
+  --> tests/fixtures/invalid-derive-command.rs:20:5
+   |
+20 |     target: String,
+   |     ^^^^^^

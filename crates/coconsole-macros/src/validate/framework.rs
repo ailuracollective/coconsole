@@ -6,7 +6,7 @@ use proc_macro2::TokenStream;
 use quote::{quote, quote_spanned};
 use syn::{Attribute, Expr, Ident, LitStr, Meta, Path, Result, Type};
 
-use crate::support::{declared_name, fresh_local, unsupported};
+use crate::domain::support::{declared_name, fresh_local, unsupported};
 
 use super::generate::family_of;
 use super::rules;
@@ -231,7 +231,7 @@ impl Validators {
         option_source: &TokenStream,
         sibling_access: &dyn Fn(&Ident) -> SiblingAccess,
     ) -> Vec<TokenStream> {
-        let is_option = crate::type_shapes::is_option(ty);
+        let is_option = crate::domain::type_shapes::is_option(ty);
         let mut out = Vec::new();
         for state in self.states.iter().flatten() {
             let scoped = is_option && !state.option_itself();
@@ -296,7 +296,7 @@ pub fn parse_validate_attribute(attrs: &[Attribute], ty: &Type) -> Result<Valida
             ));
         }
         seen = true;
-        let parsed = crate::support::meta_list_options(attr, "validate", "#[validate(...)]")?;
+        let parsed = crate::domain::support::list_options(attr, "validate", "#[validate(...)]")?;
         for option in &parsed {
             validators.apply(option)?;
         }
@@ -314,9 +314,13 @@ pub fn parse_validate_attribute(attrs: &[Attribute], ty: &Type) -> Result<Valida
 /// generation shape the `Config` derive uses.
 /// One bound value to validate: its declared parameter plus the
 /// expression that accesses the bound local.
-pub struct Binding<'p, 'a> {
-    /// The declared parameter carrying the validators.
-    pub parameter: &'p crate::signature::Parameter<'a>,
+pub struct Binding<'p> {
+    /// Declared name of the bound parameter.
+    pub name: &'p Ident,
+    /// Declared type of the bound parameter.
+    pub ty: &'p Type,
+    /// Validators declared on the parameter.
+    pub validators: &'p Validators,
     /// Expression that accesses its bound value.
     pub access: TokenStream,
 }
@@ -328,15 +332,12 @@ pub struct Binding<'p, 'a> {
 /// and `Args` derives. Siblings resolve by declared identifier among
 /// `bindings`; a name outside the set goes through `fallback`.
 pub fn binding_validation_block(
-    bindings: &[Binding<'_, '_>],
+    bindings: &[Binding<'_>],
     validation: &Path,
     facade: &Path,
     fallback: &dyn Fn(&Ident) -> SiblingAccess,
 ) -> TokenStream {
-    if bindings
-        .iter()
-        .all(|binding| binding.parameter.validators.is_empty())
-    {
+    if bindings.iter().all(|binding| binding.validators.is_empty()) {
         return TokenStream::new();
     }
     let error = fresh_local("validation_error");
@@ -344,26 +345,23 @@ pub fn binding_validation_block(
         .iter()
         .map(|binding| {
             (
-                crate::support::ident_text(binding.parameter.name),
+                crate::domain::support::ident_text(binding.name),
                 (
                     binding.access.clone(),
-                    crate::type_shapes::is_option(binding.parameter.ty),
+                    crate::domain::type_shapes::is_option(binding.ty),
                 ),
             )
         })
         .collect();
     let mut statements = Vec::new();
     for binding in bindings {
-        let parameter = binding.parameter;
-        if parameter.validators.is_empty() {
+        if binding.validators.is_empty() {
             continue;
         }
-        let canonical = LitStr::new(
-            &declared_name(parameter.name).value(),
-            parameter.name.span(),
-        );
+        let canonical = LitStr::new(&declared_name(binding.name).value(), binding.name.span());
         let access = &binding.access;
-        let sibling = |other: &Ident| match by_name.get(&crate::support::ident_text(other)) {
+        let sibling = |other: &Ident| match by_name.get(&crate::domain::support::ident_text(other))
+        {
             Some((access, optional)) => SiblingAccess {
                 access: access.clone(),
                 optional: *optional,
@@ -371,9 +369,9 @@ pub fn binding_validation_block(
             None => fallback(other),
         };
         let value = fresh_local("value");
-        statements.extend(parameter.validators.generate_for_binding(
-            parameter.name,
-            parameter.ty,
+        statements.extend(binding.validators.generate_for_binding(
+            binding.name,
+            binding.ty,
             &canonical,
             validation,
             &value,

@@ -157,6 +157,40 @@ impl Error for CommandError {
     }
 }
 
+/// Contract that **all** errors in the application must follow.
+///
+/// Every error type exposed by any crate must implement this trait in
+/// addition to `std::error::Error`. It is intentionally minimal so that it
+/// can be reused by every crate without imposing domain-specific categories.
+///
+/// # Requirements
+///
+/// - Implement `std::error::Error` (and therefore `Display` and `Debug`).
+/// - Be `Send + Sync + 'static` so they can propagate across threads/tasks.
+/// - Expose a stable, machine-readable [`CoreError::code`] unique to that error.
+///
+/// # Example
+///
+/// ```rust
+/// use coconsole_core::CoreError;
+/// use thiserror::Error;
+///
+/// #[derive(Debug, Error)]
+/// #[error("user {0} not found")]
+/// pub struct UserNotFound(pub String);
+///
+/// impl CoreError for UserNotFound {
+///     fn code(&self) -> &'static str { "core.user.not_found" }
+/// }
+/// ```
+pub trait CoreError: std::error::Error + Send + Sync + 'static {
+    /// Stable, machine-readable code identifying this error.
+    ///
+    /// Format: `"<crate>.<domain>.<detail>"`. Must not change between
+    /// compatible versions.
+    fn code(&self) -> &'static str;
+}
+
 #[cfg(test)]
 mod tests {
     use super::{CommandError, CommandErrorKind};

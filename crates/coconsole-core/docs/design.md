@@ -13,9 +13,10 @@ names, hook declaration metadata, normalized outcomes and classified errors.
 
 | Module | Responsibility |
 | --- | --- |
+| `builder` | The `Builder` contract trait every builder in the application implements |
 | `identity` | Application identity and its validated invocation name |
-| `error` | Classified failures |
-| `lifecycle` | Dispatch phases and hook declaration metadata |
+| `error` | Classified failures, plus the `CoreError` contract trait every crate error implements |
+| `lifecycle` | Dispatch phases and hook declaration metadata, the generic `LifecyclePlan`/`LifecycleBuilder`, and the `lifecycle_phases!` table that generates per-phase toggles/accessors for every specialization |
 | `metadata` | Command naming, public inputs, collision detection, the aggregate and its schema version |
 | `outcome` | Normalized command outcomes and secondary failures |
 
@@ -33,6 +34,9 @@ type is re-exported at its module root.
   completion and introspection behavior.
 - `HookKind::phase` is the only link between hook kinds and dispatch phases;
   dispatch ordering is not implemented here.
+- Lifecycle specializations (command dispatch, application) declare only
+  their phase table; per-phase toggles and accessors are generated from
+  the generic base by `lifecycle_phases!`, so the pattern lives once.
 - Panics keep natural Rust behavior and are never represented as command
   errors.
 

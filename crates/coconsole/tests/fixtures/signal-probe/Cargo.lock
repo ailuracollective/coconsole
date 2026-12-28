@@ -93,6 +93,7 @@ dependencies = [
 name = "coconsole-macros"
 version = "0.0.0"
 dependencies = [
+ "coconsole-core",
  "proc-macro-crate",
  "proc-macro2",
  "quote",

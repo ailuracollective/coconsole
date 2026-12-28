@@ -47,7 +47,10 @@ fn main() {
     svc::register_all(&mut Services::new()).unwrap();
     let frozen = compose_services!(svc).unwrap();
     let _ = &frozen;
-    let commands = Commands::compose(|commands| cmds::register_all(commands)).unwrap();
+    let commands = Commands::compose(|commands| {
+        let _ = cmds::register_all(commands);
+    })
+    .unwrap();
     assert_eq!(
         commands.resolve_path(&["task", "add"]).as_deref(),
         Some(&["task", "add"][..])

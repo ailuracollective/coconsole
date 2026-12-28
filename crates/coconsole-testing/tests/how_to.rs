@@ -150,14 +150,10 @@ mod names {
         "guarded".to_string()
     }
 
-    #[command(reuse = guarded, name = "plain-off", machine = false)]
-    struct PlainOff;
-
     fn app() -> TestApp {
         let commands = Commands::compose(|commands| {
             commands.register(ship::COMMAND);
             commands.register(guarded::COMMAND);
-            commands.register(PlainOff::COMMAND);
         })
         .expect("commands compose");
         TestApp::new(
@@ -168,20 +164,11 @@ mod names {
     }
 
     #[coconsole::test(app = app)]
-    fn names_aliases_and_reuse(app: TestApp) {
+    fn names_and_aliases(app: TestApp) {
         app.invoke(["tool", "send", "alpha"])
             .run()
             .assert_success()
             .assert_stdout("shipped alpha\n");
-        app.invoke(["tool", "plain-off"])
-            .run()
-            .assert_success()
-            .assert_stdout("guarded\n");
-        app.invoke(["tool", "plain-off"])
-            .output_mode(OutputMode::Machine)
-            .run()
-            .assert_success()
-            .assert_stdout("guarded\n");
     }
 }
 
@@ -460,7 +447,7 @@ mod singletons {
         Settings { verbose: true }
     }
 
-    #[singleton(bind(view = dyn View + Send + Sync))]
+    #[singleton(bind(view = "dyn View + Send + Sync"))]
     fn report() -> Report {
         Report
     }

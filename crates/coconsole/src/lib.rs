@@ -11,12 +11,12 @@
 //! describes the whole surface.
 
 pub use coconsole_macros::{
-    Args, Config, after, app, before, cli, command, commands, compose_hooks, compose_services,
-    finally, hooks, middleware, service, services, test_service, test_singleton,
+    Args, Config, after, app, before, cli, command, commands, compose_commands, compose_hooks,
+    compose_services, finally, hooks, middleware, service, services, test_service, test_singleton,
 };
 
 /// Declares a singleton constructor. Named trait views use
-/// `#[singleton(bind(key = dyn Trait))]`.
+/// `#[singleton(bind(key = "dyn Trait"))]`.
 ///
 /// Trait conformance is checked by Rust's `Arc` coercion:
 ///
@@ -24,7 +24,7 @@ pub use coconsole_macros::{
 /// use coconsole::singleton;
 /// trait Read {}
 /// struct Unrelated;
-/// #[singleton(bind(reader = dyn Read))]
+/// #[singleton(bind(reader = "dyn Read"))]
 /// fn build() -> Unrelated { Unrelated }
 /// ```
 ///
@@ -36,7 +36,7 @@ pub use coconsole_macros::{
 /// trait Read {}
 /// struct Local(Rc<()>);
 /// impl Read for Local {}
-/// #[singleton(bind(reader = dyn Read + Send + Sync))]
+/// #[singleton(bind(reader = "dyn Read + Send + Sync"))]
 /// fn build() -> Local { Local(Rc::new(())) }
 /// ```
 pub use coconsole_macros::singleton;
@@ -160,8 +160,9 @@ pub mod __internal {
     pub use crate::commands::{AsyncInvoker, Command, ExecutionMode, Invoker, SyncInvoker};
     pub use crate::commands::{
         CommandDescriptor, ProjectedOptions, generated_command, generated_command_hooks,
-        generated_registration, project_global_options,
+        project_global_options,
     };
+    pub use crate::compose::RegisterDescriptor;
     pub use crate::console::default_console;
     pub use crate::execution::{
         AsyncAdapter, CancellationObserver, GlobalFlags, SyncAdapter, SyncOutcome, execute_nested,

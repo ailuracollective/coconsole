@@ -9,8 +9,8 @@ Re-exported from `coconsole-macros`: `app!`, `#[cli]`, `#[command]`,
 `#[commands]`, `#[service]`, `#[singleton]`, `#[middleware]`,
 `#[coconsole::test]`, `#[test_service]`, `#[test_singleton]`, `#[services]`,
 `#[before]`, `#[after]`, `#[finally]`, `#[hooks]`, `compose_hooks!`,
-`compose_services!`, `#[derive(Args)]`, `#[derive(Config)]`,
-`#[derive(CommandOutput)]`.
+`compose_services!`, `compose_commands!`, `#[derive(Args)]`,
+`#[derive(Config)]`, `#[derive(CommandOutput)]`.
 
 ## Application and composition
 
